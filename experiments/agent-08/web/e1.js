@@ -62,7 +62,7 @@
     }else if(kind===12){
       m.operator=q.id();m.counter=q.u64();
       check(m.operator!==ZERO,"operator");
-      m.entries=entries(q.u16(),1,32,()=>{const e=entry();e.persistence=q.u8();e.view=q.u8();e.reason=q.u8();check(e.persistence<=3&&e.view<=4&&e.reason<=7&&(e.persistence===1?e.view!==0:e.view===0),"receipt status");return e;});
+      m.entries=entries(q.u16(),1,32,()=>{const e=entry();e.persistence=q.u8();e.view=q.u8();e.reason=q.u8();check(e.persistence<=3&&e.view<=4&&e.reason<=7&&(e.persistence===1||e.view===0),"receipt status");return e;});
       m.signature=q.take(64);
     }else fail("kind");
     q.done();return m;
@@ -108,7 +108,7 @@
   // Tracks both directions, including completed round nonces (bounded; reconnect on cap).
   class Ledger{
     constructor(scopeValid,now=()=>performance.now()){
-      this.scopeValid=scopeValid;this.now=now;this.rounds=new Map();this.used=new Set();this.regions=new Set();this.counter=-1n;this.busy=false;this.batches=[];
+      this.scopeValid=scopeValid;this.now=now;this.rounds=new Map();this.used=new Set();this.regions=new Set();this.counters={pull:-1n,serve:-1n};this.batches=[];
     }
     start(m,direction){
       check(m.kind===8&&m.request===0&&m.cursor===null&&m.expected===null&&this.scopeValid(m.region),"round start");
@@ -131,12 +131,12 @@
       const s=this.get(m,dir);check(s.phase==="query"&&m.request===s.number,"page context");
       if(m.flags&2){this.rounds.delete(m.round);return null;}
       check((s.snapshot===null||s.snapshot===m.snapshot)&&m.entries.every(e=>s.cursor===null||e.id>s.cursor),"page snapshot/cursor");
-      s.snapshot=m.snapshot;s.offered=m.entries;s.more=Boolean(m.flags&1);s.phase="page";s.degraded=Boolean(m.flags&4);return s;
+      s.snapshot=m.snapshot;s.offered=m.entries;s.nextCursor=m.entries.at(-1)?.id??null;s.more=Boolean(m.flags&1);s.phase="page";s.degraded=Boolean(m.flags&4);return s;
     }
     query(m,dir){
       if(!this.rounds.has(m.round))return this.start(m,dir);
       const s=this.get(m,dir);this.next(s,m,"page");
-      check(s.more&&s.offered.length&&m.cursor===s.offered.at(-1).id&&m.expected===s.snapshot,"continuation");
+      check(s.more&&s.nextCursor&&m.cursor===s.nextCursor&&m.expected===s.snapshot,"continuation");
       s.cursor=m.cursor;s.phase="query";return s;
     }
     request(m,dir){
@@ -154,13 +154,126 @@
       // Receipts describe exact requested entries, including unavailable results.
       check(m.entries.length===s.requested.length&&m.entries.every((e,i)=>sameEntry(e,s.requested[i])),"receipt set");
       check(m.entries.every(e=>e.persistence!==1||s.found.some(x=>sameEntry(x,e))),"receipt for unavailable bytes");
-      check(m.counter>this.counter,"receipt counter replay");
-      this.counter=m.counter;s.phase="page";s.offered=s.offered.filter(e=>!s.requested.some(x=>sameEntry(x,e)));
+      check(m.counter>this.counters[dir],"receipt counter replay");
+      this.counters[dir]=m.counter;s.phase="page";s.offered=s.offered.filter(e=>!s.requested.some(x=>sameEntry(x,e)));
       return s;
     }
     finish(round){this.rounds.delete(round);}
     expire(){for(const [id,s] of this.rounds)if(s.expires<=this.now())this.rounds.delete(id);}
   }
-  const api=Object.freeze({MAX,encode,decode,sizeAllowed,receiptPreimage,verifyReceipt,signReceipt,Ledger});
+  // Storage adapter returns A09 typed results, never a transport ACK. The
+  // receiver may issue durable receipts only in explicit configured operator
+  // mode, after the adapter's durable_batch returns successfully.
+  class Session{
+    constructor({storage,scopeValid,world,localKey,remoteKey,localNonce,remoteNonce,privateKey,operatorGroups,send,onReceipt,onState,clock}){
+      this.storage=storage;this.world=world;this.localKey=localKey;this.remoteKey=remoteKey;this.localNonce=localNonce;this.remoteNonce=remoteNonce;
+      this.privateKey=privateKey;this.groups=new Map(operatorGroups);this.send=send;this.onReceipt=onReceipt;this.onState=onState;this.ledger=new Ledger(scopeValid,clock);
+      this.txReceipt=0n;this.closed=false;this.restarts=new Map();this.serial=Promise.resolve();this.pendingBytes=0;
+    }
+    emit(m){check(!this.closed&&this.send(m.kind,encode(m)),"transport backpressure");}
+    fields(m,kind){return {kind,region:m.region,round:m.round,request:m.request};}
+    async pull(region){
+      check(!this.closed&&this.groups.has(this.localKey),"pull requires configured storage operator");
+      this.ledger.expire();
+      const m={kind:8,region,round:hex(crypto.getRandomValues(new Uint8Array(16))),request:0,cursor:null,expected:null};
+      this.ledger.start(m,"pull");this.emit(m);
+    }
+    async next(m,s){
+      if(s.degraded){this.ledger.finish(m.round);this.onState?.("degraded",m.region);return;}
+      const wants=await this.storage.wants(m.region,s.offered);
+      check(Array.isArray(wants)&&wants.length<=64&&wants.every(e=>s.offered.some(x=>sameEntry(x,e))),"storage wants");
+      if(wants.length){
+        // Rate limiter is per session, not per region; pace requests rather than
+        // asking a peer to exceed the two batches/second limit.
+        const wait=Math.max(0,550-(this.ledger.now()-(this.lastRequest??-Infinity)));
+        if(wait)await new Promise(resolve=>setTimeout(resolve,wait));
+        this.lastRequest=this.ledger.now();
+        const q={...this.fields(m,10),request:s.number+1,entries:wants.slice(0,32)};
+        this.ledger.request(q,"pull");this.emit(q);
+      }else if(s.more){
+        const q={...this.fields(m,8),request:s.number+1,cursor:s.nextCursor,expected:s.snapshot};
+        this.ledger.query(q,"pull");this.emit(q);
+      }else{
+        this.ledger.finish(m.round);this.restarts.delete(m.region.join(","));this.onState?.("complete",m.region);
+      }
+    }
+    receive(kind,bytes){
+      check(bytes instanceof Uint8Array&&sizeAllowed(kind,bytes.length)&&this.pendingBytes+bytes.length<=131072,"receive queue");
+      this.pendingBytes+=bytes.length;
+      const task=this.serial.then(()=>this.handle(decode(kind,bytes)));
+      this.serial=task.catch(()=>{}).finally(()=>{this.pendingBytes-=bytes.length;});
+      return task;
+    }
+    async handle(m){
+      check(!this.closed&&this.ledger.scopeValid(m.region),"scope");this.ledger.expire();
+      if(m.kind===8){
+        const s=this.ledger.query(m,"serve");
+        const p=await this.storage.inventory(m.region,m.cursor,m.expected);
+        const page={...this.fields(m,9),snapshot:p.snapshot,flags:(p.more?1:0)|(p.restart?2:0)|(p.degraded?4:0),entries:p.entries};
+        // Encode/validate storage response before updating the state.
+        decode(9,encode(page));this.ledger.page(page,"serve");this.emit(page);
+        if(!p.more&&!p.entries.length)this.ledger.finish(m.round);
+      }else if(m.kind===9){
+        const s=this.ledger.page(m,"pull");
+        if(!s){
+          const key=m.region.join(","),n=(this.restarts.get(key)||0)+1;this.restarts.set(key,n);
+          if(n>3||m.flags&4){this.onState?.("degraded",m.region);return;}
+          await new Promise(resolve=>setTimeout(resolve,100+Math.floor(Math.random()*150)));
+          await this.pull(m.region);return;
+        }
+        await this.next(m,s);
+      }else if(m.kind===10){
+        const s=this.ledger.request(m,"serve"),entries=[];
+        for(const e of m.entries){
+          const found=await this.storage.exactFrame(m.region,e);
+          if(found instanceof Uint8Array){
+            const digest=hex(new Uint8Array(await crypto.subtle.digest("SHA-256",found)));
+            check(found.length>=232&&found.length<=1512&&digest===e.digest,"storage returned wrong variant");
+            entries.push({...e,result:0,frame:found});
+          }else entries.push({...e,result:found==="changed"?2:1,frame:new Uint8Array()});
+        }
+        const batch={...this.fields(m,11),entries};this.ledger.batch(batch,"serve");this.emit(batch);
+      }else if(m.kind===11){
+        const s=this.ledger.batch(m,"pull");
+        const found=[];
+        for(const e of s.found){
+          const digest=hex(new Uint8Array(await crypto.subtle.digest("SHA-256",e.frame)));
+          check(digest===e.digest,"batch digest");
+          // A09 validates world/region/id/signature again at durable admission.
+          found.push(e);
+        }
+        check(this.groups.has(this.localKey),"storage operator not configured");
+        // I/O failures deliberately escape: no receipt may be generated.
+        const outcomes=found.length?await this.storage.durableBatch(m.region,found):[];
+        check(Array.isArray(outcomes)&&outcomes.length===found.length&&outcomes.every((e,i)=>sameEntry(e,found[i])),"storage outcome set");
+        const map=new Map(outcomes.map(e=>[e.id,e]));
+        const entries=m.entries.map(e=>{
+          if(e.result!==0)return {id:e.id,digest:e.digest,persistence:0,view:0,reason:e.result===2?6:7};
+          const o=map.get(e.id);check(o,"missing outcome");
+          if(o.evidence==="persisted"){
+            const view={pending:1,applied:2,invalid:3,quarantined:4}[o.status];
+            check(view,"A09 status");return {id:e.id,digest:e.digest,persistence:1,view,reason:({pending:4,applied:0,invalid:1,quarantined:5})[o.status]};
+          }
+          const mapping={changed:[0,6],rejected:[2,1],quota:[3,2]}[o.evidence];check(mapping,"A09 evidence");
+          return {id:e.id,digest:e.digest,persistence:mapping[0],view:0,reason:mapping[1]};
+        });
+        check(this.txReceipt<=0xffffffffffffffffn,"receipt counter exhausted");
+        const receipt={...this.fields(m,12),operator:this.localKey,counter:this.txReceipt++,entries};
+        const payload=await signReceipt(receipt,{world:this.world,issuer:this.localKey,recipient:this.remoteKey,recipientNonce:this.remoteNonce,issuerNonce:this.localNonce},this.privateKey);
+        this.ledger.receipt(receipt,"pull");
+        check(this.send(12,payload),"receipt backpressure");
+        if(entries.some(e=>e.persistence!==1)){this.ledger.finish(m.round);this.onState?.("degraded",m.region);return;}
+        await this.next(m,s);
+      }else if(m.kind===12){
+        const s=this.ledger.get(m,"serve");
+        check(s.phase==="batch"&&m.request===s.number,"receipt context");
+        const verified=await verifyReceipt(encode(m),{world:this.world,issuer:this.remoteKey,recipient:this.localKey,recipientNonce:this.localNonce,issuerNonce:this.remoteNonce,operatorGroups:this.groups,round:m.round,request:m.request,region:s.region,lastCounter:this.ledger.counters.serve,entries:s.requested});
+        this.ledger.receipt(verified,"serve");this.onReceipt?.(verified);
+        if(!s.more&&!s.offered.length)this.ledger.finish(m.round);
+      }else fail("unsupported kind");
+    }
+    close(){this.closed=true;this.ledger.rounds.clear();}
+  }
+  const api=Object.freeze({MAX,encode,decode,sizeAllowed,receiptPreimage,verifyReceipt,signReceipt,Ledger,Session});
   if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.StrataE1=api;
 })(typeof globalThis!=="undefined"?globalThis:this);
