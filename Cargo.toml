@@ -1,7 +1,16 @@
 [workspace]
 resolver = "2"
-members = ["crates/strata-core", "crates/strata-math", "crates/strata-world", "crates/strata-web"]
-exclude = ["prototype/core"]
+members = [
+    "crates/strata-core",
+    "crates/strata-math",
+    "crates/strata-world",
+    "crates/strata-web",
+    "crates/strata-terrain",
+    "crates/strata-history",
+    "crates/strata-architecture",
+]
+# A05 grammar is a real path dependency, not a second root member.
+exclude = ["prototype/core", "experiments/agent-05", "experiments/agent-05/s1"]
 
 [workspace.package]
 version = "0.1.0"
