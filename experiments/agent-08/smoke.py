@@ -49,6 +49,35 @@ def wait(page, pred, timeout=40):
                 raise AssertionError(raw)
         page.wait_for_timeout(250)
     raise AssertionError(page.locator("#status").inner_text())
+def crypto_preflight(browser):
+    print("browser", browser.version, flush=True)
+    page = browser.new_page()
+    try:
+        page.goto("http://127.0.0.1:8081")
+        result = page.evaluate("""async () => {
+          if (!isSecureContext || !crypto.subtle) throw Error("secure WebCrypto required");
+          const a=await crypto.subtle.generateKey("Ed25519",false,["sign","verify"]);
+          const b=await crypto.subtle.generateKey("Ed25519",false,["sign","verify"]);
+          const challenge=crypto.getRandomValues(new Uint8Array(32));
+          const sigA=await crypto.subtle.sign("Ed25519",a.privateKey,challenge);
+          const sigB=await crypto.subtle.sign("Ed25519",b.privateKey,challenge);
+          const pubA=await crypto.subtle.exportKey("raw",a.publicKey);
+          const pubB=await crypto.subtle.exportKey("raw",b.publicKey);
+          const importedA=await crypto.subtle.importKey("raw",pubA,"Ed25519",false,["verify"]);
+          const importedB=await crypto.subtle.importKey("raw",pubB,"Ed25519",false,["verify"]);
+          if(!await crypto.subtle.verify("Ed25519",importedA,sigA,challenge)||
+             !await crypto.subtle.verify("Ed25519",importedB,sigB,challenge)||
+             await crypto.subtle.verify("Ed25519",importedA,sigB,challenge))
+            throw Error("Ed25519 positive/negative checks failed");
+          return {keyBytes:pubA.byteLength,signatureBytes:sigA.byteLength,
+                  privateExtractable:a.privateKey.extractable};
+        }""")
+        assert result == {"keyBytes": 32, "signatureBytes": 64, "privateExtractable": False}
+        print("actual browser Ed25519 preflight PASS", result, flush=True)
+    finally:
+        page.close()
+
+
 def dual_bootstrap():
     a=b=None
     try:
@@ -56,6 +85,7 @@ def dual_bootstrap():
         b=launch(8082)
         with sync_playwright() as pw:
             browser=pw.chromium.launch()
+            crypto_preflight(browser)
             pages=[browser.new_context().new_page() for _ in range(3)]
             for page in pages:
                 page.on("pageerror", lambda e: print("PAGE ERROR",e,flush=True))
@@ -188,6 +218,7 @@ def turn_only():
                        "username": user, "credential": password}])
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
+        crypto_preflight(browser)
         pages = [browser.new_context().new_page() for _ in range(3)]
         for page in pages:
             page.on("pageerror", lambda e: print("PAGE ERROR", e, flush=True))
