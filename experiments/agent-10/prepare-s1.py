@@ -40,15 +40,20 @@ def dedup(points):
             out.append(p)
     return out
 
-def route_metadata(physics, handoff, route_csv):
+def route_metadata(physics, handoff, route_csv, handoff_route):
     plan=physics["plan"]
     origin=plan["origin"]
     approach=[point(p) for p in handoff["approach"]]
     need(len(approach)>=2, "missing A04 approach")
     local=[[v-o for v,o in zip(p,origin)] for p in approach]
     rows=list(csv.DictReader(route_csv.splitlines()))
-    inbound=[[int(row[k+"_cm"]) for k in "xyz"] for row in rows if row["phase"]=="road-apartment"]
-    outbound=[[int(row[k+"_cm"]) for k in "xyz"] for row in rows if row["phase"]=="apartment-road"]
+    inbound=[[int(row[k+"_cm"]) for k in "xyz"] for row in rows if row["phase"] in ("street","entry","stairs","apartment")]
+    outbound=[[int(row[k+"_cm"]) for k in "xyz"] for row in rows if row["phase"]=="return"]
+    checkpoints=document(handoff_route)
+    expected=[dict(phase=row["phase"], feet=[int(row[k+"_cm"])+o for k,o in zip("xyz",origin)],
+                   strict=(i+1==len(rows) or rows[i+1]["phase"]!=row["phase"]))
+              for i,row in enumerate(rows) if row["phase"] in ("street","entry","stairs","apartment","return")]
+    need(checkpoints==expected,"A05 route.json differs from route-plan.csv")
     need(len(inbound)>len(local) and inbound[:len(local)]==local and len(outbound)>1 and outbound[-len(local):]==list(reversed(local)), "A05 route/road mismatch")
     target=[room for room in plan["rooms"] if contains(room,inbound[-1])]
     need(len(target)==1,"A05 apartment endpoint is not in exactly one canonical room")
@@ -84,7 +89,7 @@ def route_metadata(physics, handoff, route_csv):
     stairs=[e for e in edges if e["kind"]==2 and e["points"][-1][1]>e["points"][0][1]]
     need(stairs and edges[0]["id"]!=stairs[0]["id"] and stairs[0]["id"]!=edges[-1]["id"],"A05 route missing real stair/room")
     return dict(entryPortal=edges[0]["id"],stairPortal=stairs[0]["id"],roomPortal=edges[-1]["id"],room=target,
-                spawnFeet=approach[0],edges=edges,road=approach)
+                spawnFeet=approach[0],edges=edges,road=approach,checkpoints=checkpoints)
 
 def prepare(args):
     a02=args.render.resolve()
@@ -113,15 +118,28 @@ def prepare(args):
     need(history["schema"]=="a04-s1-v2" and history["world"]==world and history["manifest"]==manifest.hex() and handoff["world"]==world and handoff["manifest"]==manifest.hex() and handoff["parcel"]==projection["parcel"] and handoff["history"]==projection["history"],"A04 canonical handoff mismatch")
     by_id={e["id"]:e for e in history["events"]}
     need(len(by_id)==len(history["events"]),"duplicate A04 event")
-    for event in projection.pop("canonicalEvents"):
+    canonical_events=projection.pop("canonicalEvents")
+    for event in canonical_events:
         need(event["id"] in by_id and all(by_id[event["id"]].get(k)==v for k,v in event.items()),"A04 JSON differs from A01-decoded HistoryGraph")
+    # Only A01-decoded event records may be displayed as historical evidence.
+    canonical_ids={e["id"] for e in canonical_events}
+    need(projection["history"] in canonical_ids,"missing selected canonical history")
+    history["events"]=[e for e in history["events"] if e["id"] in canonical_ids]
     meta=document(args.materials/"material-atlas.json")
     acoustic=document(args.materials/"acoustics.json")
     need(meta["world"]==world and meta["building"]==projection["building"] and meta["source_hash"]==plan_hash and meta["history"]==projection["history"] and meta["parcel"]==projection["parcel"] and meta["history_source"]==projection["historyGraphHash"],"A06 source/lineage mismatch")
     need(meta["albedo"]["sha256"]==rm["atlas"]["albedoSha256"] and meta["roughness"]["sha256"]==rm["atlas"]["roughnessSha256"],"A06/A02 atlas mismatch")
     need(acoustic["world"]==world and acoustic["building"]==projection["building"] and acoustic["source_hash"]==plan_hash and meta["acoustics"]["sha256"]==sha(read(args.materials/"acoustics.json")),"A06 acoustics mismatch")
-    route=route_metadata(projection,handoff,(b/"route-plan.csv").read_text())
+    route=route_metadata(projection,handoff,(b/"route-plan.csv").read_text(),b/"route.json")
     projection["spawn"]=route["spawnFeet"]
+    native=document(b/"physics-scene.json")
+    for k in ("worldId","origin","horizontalLimit","verticalLimit","finalEpoch","spawn","colliders"):
+        need(native[k]==projection[k],"A05 native physics projection mismatch: "+k)
+    for k in ("worldId","sourceHash","origin","components","portals"):
+        need(native["plan"][k]==projection["plan"][k],"A05 native plan mismatch: "+k)
+    actual={tuple(t["chunk"]):t for t in projection["tiles"]}
+    need(native["tiles"] and all(actual.get(tuple(t["chunk"]))==t for t in native["tiles"]),
+         "A05 native TerrainTile differs from actual A02 record")
     sources=sorted(t["sourceHash"] for t in projection["tiles"])
     side=dict(world=world,planHash=plan_hash,terrainHashes=sources)
     scene=dict(stage="s1-offline",world=world,manifestVerified=True,planHash=plan_hash,parcel=projection["parcel"],history=projection["history"],building=projection["building"],render=side,physics=side,
@@ -133,7 +151,7 @@ def prepare(args):
     out.mkdir()
     (out/"render").mkdir()
     # Copy only A02's runtime/record loader and exact data, not its trace demo.
-    for p in ["renderer.js","records.mjs","scene-loader.mjs","strata_a02.wasm","scene.json"]:
+    for p in ["renderer.js","records.mjs","scene-loader.mjs","camera.mjs","strata_a02.wasm","scene.json"]:
         shutil.copyfile(a02/p,out/"render"/p)
     for e in rm["records"]:
         p=e["path"]
@@ -148,8 +166,9 @@ def prepare(args):
     shutil.copyfile(args.physics_module,out/"physics"/"scene.mjs")
     need(read(args.physics_wasm)[:4]==b"\0asm","not actual A07 WASM")
     shutil.copyfile(args.physics_wasm,out/"physics"/"strata_a07_controller.wasm")
-    for src,dst in [(args.manifest,"manifest.bin"),(args.generator,"generator.txt"),(args.parameters,"parameters.txt"),(args.history,"history.json"),(args.materials/"acoustics.json","acoustics.json"),(HERE/"runtime.mjs","runtime.mjs"),(HERE/"s1-route-tracker.mjs","s1-route-tracker.mjs")]:
+    for src,dst in [(args.manifest,"manifest.bin"),(args.generator,"generator.txt"),(args.parameters,"parameters.txt"),(args.materials/"acoustics.json","acoustics.json"),(HERE/"runtime.mjs","runtime.mjs"),(HERE/"s1-route-tracker.mjs","s1-route-tracker.mjs")]:
         shutil.copyfile(src,out/dst)
+    (out/"history.json").write_text(json.dumps(history,ensure_ascii=False))
     (out/"scene.json").write_text(json.dumps(scene,ensure_ascii=False,indent=2))
     (out/"physics.json").write_text(json.dumps(projection,ensure_ascii=False))
     files={p.relative_to(out).as_posix():sha(read(p)) for p in sorted(out.rglob("*")) if p.is_file()}
