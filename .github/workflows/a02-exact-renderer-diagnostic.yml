@@ -61,7 +61,9 @@ jobs:
           for i in {1..30}; do curl -fsS http://127.0.0.1:8082/ >/dev/null && break; sleep 1; done
           python3 smoke.py | tee evidence/browser.log
           cp -r artifacts evidence/source-browser
-          python3 package_pages.py "$PWD/evidence/preview/strata/experiments/a02" | tee evidence/package.log
+          python3 package_pages.py "$RUNNER_TEMP/a02-preview/strata/experiments/a02" | tee evidence/package.log
+          mkdir -p evidence/preview
+          cp -r "$RUNNER_TEMP/a02-preview/strata" evidence/preview/
           python3 -m http.server 8083 --bind 127.0.0.1 --directory evidence/preview > evidence/package-http.log 2>&1 &
           pkg=$!
           trap 'kill "$server" "$pkg" 2>/dev/null || true' EXIT
