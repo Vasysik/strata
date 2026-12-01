@@ -78,9 +78,37 @@ function failPeer(s,p,reason){
   s.retry.set(p.id,{attempts,until:performance.now()+Math.min(8000,500*2**attempts)});
   s.error=String(reason);closePeer(s,p.id);
 }
-function stop(){startupStatus="Disconnected";generation++;if(!run)return;const s=run;run=null;s.abort.abort();for(const id of s.peers.keys())closePeer(s,id);}
+function stop(){startupStatus="Disconnected";generation++;if(!run)return;const s=run;run=null;s.abort.abort();for(const id of s.peers.keys())closePeer(s,id);s.auth.dispose();}
+// Optional A09 EventCodec proof provider for browsers without Ed25519
+// WebCrypto. It signs/verifies the identical C1 transcript, not a bypass.
+// A09 owns the WASM dalek implementation; the random ephemeral seed never
+// leaves this closure except for the synchronous WASM input mailbox.
+async function proofIdentity(config){
+  if(!config?.forceWasmProof){
+    try{
+      const keys=await crypto.subtle.generateKey("Ed25519",false,["sign","verify"]);
+      const key=new Uint8Array(await crypto.subtle.exportKey("raw",keys.publicKey));
+      if(key.length!==32||keys.privateKey.extractable)throw Error("invalid key properties");
+      return {kind:"webcrypto",keys,key,dispose(){},
+        sign:async proof=>new Uint8Array(await crypto.subtle.sign("Ed25519",keys.privateKey,proof)),
+        verify:async (author,proof,sig)=>crypto.subtle.verify("Ed25519",await crypto.subtle.importKey("raw",author,"Ed25519",false,["verify"]),sig,proof)};
+    }catch(error){if(error.name!=="NotSupportedError")throw error;}
+  }
+  const codec=config?.proofCodec;
+  if(!codec||!["publicKey","signSessionProof","verifySessionProof"].every(k=>typeof codec[k]==="function"))throw Error("Ed25519 WebCrypto unsupported: Chromium >=137 or actual A09 WASM proof codec required; authentication is mandatory");
+  if(config.reviewE1)throw Error("E1 review receipts require native WebCrypto Ed25519; A09 fallback is C1 proof only");
+  const seed=crypto.getRandomValues(new Uint8Array(32));let alive=true;
+  try{
+    const key=codec.publicKey(seed);
+    if(!(key instanceof Uint8Array)||key.length!==32)throw Error("A09 public key invalid");
+    return {kind:"a09-wasm",keys:null,key:key.slice(),
+      dispose(){alive=false;seed.fill(0);},
+      sign:async proof=>{if(!alive)throw Error("proof identity closed");const sig=codec.signSessionProof(seed,proof);if(!(sig instanceof Uint8Array)||sig.length!==64)throw Error("A09 proof signature length");return sig;},
+      verify:async (author,proof,sig)=>alive&&codec.verifySessionProof(author,proof,sig)===true};
+  }catch(e){seed.fill(0);throw e;}
+}
 async function start(config=null){
-  stop(); const g=generation; startupStatus="Connecting: checking C1 manifest";
+  stop(); const g=generation; startupStatus="Connecting: checking C1 manifest"; let auth=null;
   try{
     if(!isSecureContext||!crypto.subtle)throw Error("WebCrypto requires secure context");
     const manifest=config?new Uint8Array(config.manifest):bytes(C1_MANIFEST);
@@ -90,16 +118,9 @@ async function start(config=null){
     if(config&&(!adapter||adapter.worldId(manifest)!==world||typeof adapter.encodePose!=="function"||typeof adapter.validatePose!=="function"||typeof adapter.verifyEvent!=="function"))throw Error("Game mode requires canonical A01/A09 codec");
     startupStatus="Connecting: generating Ed25519 key";
     if(!isSecureContext||!crypto.subtle)throw Error("WebCrypto requires secure context");
-    let keys,key;
-    try{
-      keys=await crypto.subtle.generateKey("Ed25519",false,["sign","verify"]);
-      key=new Uint8Array(await crypto.subtle.exportKey("raw",keys.publicKey));
-      if(key.length!==32||keys.privateKey.extractable)throw Error("invalid key properties");
-    }catch(error){
-      if(error.name==="NotSupportedError")throw Error("Ed25519 WebCrypto unsupported: Chromium >=137 or compatible browser required; authentication is mandatory");
-      throw error;
-    }
-    if(g!==generation)return;
+    auth=await proofIdentity(config);
+    let {keys,key}=auth;
+    if(g!==generation){auth.dispose();return false;}
     const endpoints=[...new Set((config?config.endpoints:["a","b"].map(k=>$(k).value)).map(k=>{const u=new URL(k);if(!["http:","https:"].includes(u.protocol)||u.username||u.password)throw Error("Invalid bootstrap URL");return u.origin;}))];
     if(endpoints.length!==2)throw Error("Two distinct bootstrap origins required");
     const iceServers=config?(config.iceServers||[]):JSON.parse($("ice").value);if(!Array.isArray(iceServers)||iceServers.length>8)throw Error("Invalid ICE array");
@@ -110,13 +131,15 @@ async function start(config=null){
         keys=reviewE1.identity;key=new Uint8Array(await crypto.subtle.exportKey("raw",keys.publicKey));
         const probe=crypto.getRandomValues(new Uint8Array(32));
         if(keys.privateKey.extractable||key.length!==32||!await crypto.subtle.verify("Ed25519",keys.publicKey,await crypto.subtle.sign("Ed25519",keys.privateKey,probe),probe))throw Error("E1 review identity mismatch");
+        auth={kind:"webcrypto",keys,key,dispose(){},sign:async proof=>new Uint8Array(await crypto.subtle.sign("Ed25519",keys.privateKey,proof)),verify:async (author,proof,sig)=>crypto.subtle.verify("Ed25519",await crypto.subtle.importKey("raw",author,"Ed25519",false,["verify"]),sig,proof)};
       }
     }
     const relay=config?!!config.relayOnly:$("relay").checked;if(relay&&!iceServers.some(x=>[x.urls].flat().some(u=>typeof u==="string"&&/^turns?:/.test(u))))throw Error("TURN-only requires TURN configuration");
     // Session identifiers are deliberately not production identities.
-    run={world,manifest,keys,key,adapter,reviewE1,game:!!config,sample:null,onEvent:config?.onEvent,onState:config?.onState,retry:new Map(),id:hex(16),token:hex(32),endpoints,ice:{iceServers,iceTransportPolicy:relay?"relay":"all"},abort:new AbortController(),peers:new Map(),desired:new Set(),online:new Map(),stats:metrics(),lastLease:0,error:"",started:performance.now()};
+    if(g!==generation){auth.dispose();return false;}
+    run={world,manifest,keys,key,auth,adapter,reviewE1,game:!!config,sample:null,onEvent:config?.onEvent,onState:config?.onState,retry:new Map(),id:hex(16),token:hex(32),endpoints,ice:{iceServers,iceTransportPolicy:relay?"relay":"all"},abort:new AbortController(),peers:new Map(),desired:new Set(),online:new Map(),stats:metrics(),lastLease:0,error:"",started:performance.now()};
     tick(run);return true;
-  }catch(e){if(g===generation){startupStatus="Startup error: "+String(e);console.error(startupStatus);}return false;}
+  }catch(e){auth?.dispose();if(g===generation){startupStatus="Startup error: "+String(e);console.error(startupStatus);}return false;}
 }
 async function request(s,url,route,tail=[]){
   const payload=["a08-v1",s.world,s.id,s.token,...tail].join("\t");
@@ -179,18 +202,18 @@ async function receive(s,p,ch,pose,raw){
     if(p.key||!eq(m.payload.subarray(0,160),s.manifest))throw Error("invalid hello");
     p.capability=new DataView(m.payload.buffer,m.payload.byteOffset,m.payload.byteLength).getUint32(160,true);
     if(p.capability&~1)throw Error("unsupported capability");
-    p.key=m.key;p.remoteNonce=m.nonce;p.publicKey=await crypto.subtle.importKey("raw",p.key,"Ed25519",false,["verify"]);
+    p.key=m.key;p.remoteNonce=m.nonce;
     p.challenge=crypto.getRandomValues(new Uint8Array(32));p.challengeAt=now;
     if(!send(s,p,ch,2,p.challenge))throw Error("challenge send");
   }else if(m.kind===2){
     if(!p.key||p.proofSent)throw Error("unexpected challenge");
-    const sig=new Uint8Array(await crypto.subtle.sign("Ed25519",s.keys.privateKey,proofBody(s,p,m.payload,true)));
+    const sig=await s.auth.sign(proofBody(s,p,m.payload,true));
     if(!send(s,p,ch,3,sig))throw Error("proof send");
     p.proofSent=true;authenticated(s,p);
   }else if(m.kind===3){
     if(!p.challenge||now-p.challengeAt>30000||p.verified)throw Error("expired/replayed challenge");
     const challenge=p.challenge;p.challenge=null;
-    if(!await crypto.subtle.verify("Ed25519",p.publicKey,m.payload,proofBody(s,p,challenge,false)))throw Error("bad signature");
+    if(!await s.auth.verify(p.key,proofBody(s,p,challenge,false),m.payload))throw Error("bad signature");
     p.verified=true;authenticated(s,p);
   }else{
     if(!p.hello){if(pose)return;throw Error("not authenticated");}
@@ -344,7 +367,7 @@ function render(){
     if(!p.hello||!p.latest||now-p.last>5000)continue;
     const t=Math.min(1,(now-p.last)/200);dot(p.prev[0]+(p.latest[0]-p.prev[0])*t,p.prev[1]+(p.latest[1]-p.prev[1])*t,"#77bb99");active++;
   }
-  $("status").textContent=s?JSON.stringify({id:s.id,world:s.world,pos,bootstrap:Object.fromEntries(s.online),neighbors:s.desired.size,connections:s.peers.size,active,authenticated:[...s.peers.values()].filter(p=>p.hello).length,retries:s.retry.size,protocol:"C1 binary RTC / experimental HTTP discovery",metrics:s.stats,error:s.error},null,2):startupStatus;
+  $("status").textContent=s?JSON.stringify({id:s.id,world:s.world,pos,bootstrap:Object.fromEntries(s.online),neighbors:s.desired.size,connections:s.peers.size,active,authenticated:[...s.peers.values()].filter(p=>p.hello).length,retries:s.retry.size,protocol:"C1 binary RTC / experimental HTTP discovery",proofProvider:s.auth.kind,metrics:s.stats,error:s.error},null,2):startupStatus;
   requestAnimationFrame(render);
 }
 if($("map"))render();
@@ -371,7 +394,7 @@ window.StrataNetwork=Object.freeze({
   snapshot(){
     const s=run;
     if(!s)return {online:false,status:startupStatus,peers:[]};
-    return {online:true,world:s.world,registration:s.id,bootstrap:Object.fromEntries(s.online),
+    return {online:true,world:s.world,registration:s.id,proofProvider:s.auth.kind,bootstrap:Object.fromEntries(s.online),
       peers:[...s.peers.values()].filter(p=>p.hello&&p.sample&&nowMs()-p.last<5000).map(p=>({id:p.id,author:toHex(p.key),session:toHex(p.remoteNonce),pose:{...p.sample,feet:[...p.sample.feet],velocity:[...p.sample.velocity],map:[...p.sample.map]},ageMs:Math.round(nowMs()-p.last)})),
       authenticated:[...s.peers.values()].filter(p=>p.hello).length,e1Peers:[...s.peers.values()].filter(p=>p.e1).length,metrics:JSON.parse(JSON.stringify(s.stats)),error:s.error};
   },
