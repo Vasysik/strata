@@ -168,7 +168,7 @@
     constructor({storage,scopeValid,world,localKey,remoteKey,localNonce,remoteNonce,privateKey,operatorGroups,send,onReceipt,onState,clock}){
       this.storage=storage;this.world=world;this.localKey=localKey;this.remoteKey=remoteKey;this.localNonce=localNonce;this.remoteNonce=remoteNonce;
       this.privateKey=privateKey;this.groups=new Map(operatorGroups);this.send=send;this.onReceipt=onReceipt;this.onState=onState;this.ledger=new Ledger(scopeValid,clock);
-      this.txReceipt=0n;this.closed=false;this.restarts=new Map();this.serial=Promise.resolve();this.pendingBytes=0;
+      this.txReceipt=0n;this.closed=false;this.restarts=new Map();this.serial=Promise.resolve();this.pendingBytes=0;this.completedBatches=new Map();
     }
     emit(m){check(!this.closed&&this.send(m.kind,encode(m)),"transport backpressure");}
     fields(m,kind){return {kind,region:m.region,round:m.round,request:m.request};}
@@ -207,7 +207,17 @@
     receive(kind,bytes){
       check(bytes instanceof Uint8Array&&sizeAllowed(kind,bytes.length)&&this.pendingBytes+bytes.length<=131072,"receive queue");
       this.pendingBytes+=bytes.length;
-      const task=this.serial.then(()=>this.handle(decode(kind,bytes)));
+      const task=this.serial.then(async()=>{
+        const m=decode(kind,bytes);
+        if(kind!==11)return this.handle(m);
+        const id=m.round+":"+m.request;
+        const digest=hex(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)));
+        const prior=this.completedBatches.get(id);
+        if(prior!==undefined){check(prior===digest,"changed completed batch");return;}
+        await this.handle(m);
+        if(this.completedBatches.size>=128)this.completedBatches.delete(this.completedBatches.keys().next().value);
+        this.completedBatches.set(id,digest);
+      });
       this.serial=task.catch(()=>{}).finally(()=>{this.pendingBytes-=bytes.length;});
       return task;
     }
@@ -283,7 +293,7 @@
         if(verified.entries.some(e=>e.persistence!==1)||!s.more&&!s.offered.length)this.ledger.finish(m.round);
       }else fail("unsupported kind");
     }
-    close(){this.closed=true;this.ledger.rounds.clear();}
+    close(){this.closed=true;this.ledger.rounds.clear();this.completedBatches.clear();}
   }
   const api=Object.freeze({MAX,encode,decode,sizeAllowed,receiptPreimage,verifyReceipt,signReceipt,Ledger,Session});
   if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.StrataE1=api;
