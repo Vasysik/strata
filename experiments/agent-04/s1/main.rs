@@ -99,6 +99,8 @@ fn landscape(seed: u64) -> Result<Landscape, String> {
             }
             cells.insert(key, s);
         }
+        // Far edge samples are read-only halos, never owned route cells.
+        cells.retain(|p, _| p.0 < 16 && p.1 < i64::from(rz + 1) * 16);
         let mut candidates = [Vec::new(), Vec::new()];
         for (&p, s) in &cells {
             if land(s) && s.suitability > 100 && p.0 != 0 && p.0 != 16 && p.1.rem_euclid(16) != 0 {
@@ -117,7 +119,9 @@ fn landscape(seed: u64) -> Result<Landscape, String> {
                         continue;
                     }
                     let reserved: BTreeSet<_> = road.iter().chain(rail.iter().flatten()).copied().collect();
-                    let viable = [a, b].iter().all(|&site| cells.iter().filter(|(p, s)| {
+                    let viable = [a, b].iter().all(|&site| neighbors(site).iter().any(|q| {
+                        region(*q) == region(site) && q.0.rem_euclid(16) != 0 && q.1.rem_euclid(16) != 0 && !reserved.contains(q) && cells.get(q).is_some_and(land)
+                    }) && cells.iter().filter(|(p, s)| {
                         region(**p) == region(site) && land(s) && !reserved.contains(*p)
                             && p.0.rem_euclid(16) != 0 && p.1.rem_euclid(16) != 0
                             && neighbors(**p).iter().any(|q| road.contains(q))
@@ -173,6 +177,9 @@ struct Economy {
     exported: u32,
     consumed: u32,
     migration: i32,
+    freight: u32,
+    maintenance: u16,
+    land_available: u32,
 }
 struct History {
     world: Hash,
@@ -227,6 +234,8 @@ fn simulate(m: &Manifest, l: &Landscape, reverse: bool) -> History {
             current.deposit = ore[i];
             current.imported = if i == 1 { shipment } else { 0 };
             current.exported = if i == 0 { shipment } else { 0 };
+            current.freight = current.imported + current.exported;
+            current.maintenance = if epoch == 6 { 150 } else { 1000 };
             current.stock = old[i].stock + mined[i] + current.imported - current.exported;
             current.consumed = current.stock.min(if epoch == 6 { 0 } else { epoch * 12 });
             current.stock -= current.consumed;
@@ -236,7 +245,7 @@ fn simulate(m: &Manifest, l: &Landscape, reverse: bool) -> History {
             let town_event = event(m, town[i], None, site_at[i], epoch, if epoch == 1 { 1 } else if epoch == 2 { 2 } else if epoch == 6 { 8 } else { 6 }, if epoch == 1 { 1 } else if epoch == 2 { 3 } else if epoch == 6 { 5 } else { 2 }, prev, if epoch == 6 { 150 } else { 1000 }, epoch == 6);
             last[i] = town_event.id;
             events.push(town_event);
-            if epoch == 5 && demand > old[i].housing {
+            if epoch == 5 && i == 0 && demand > old[i].housing {
                 if let Some(p) = parcels.iter_mut().filter(|p| region(p.cell) == regions[i] && p.typology == 1).min_by_key(|p| p.id) {
                     let e = event(m, p.id, Some(p.id), p.at, epoch, 7, 7, Some(p.history), 1000, false);
                     p.history = e.id;
@@ -287,6 +296,8 @@ fn simulate(m: &Manifest, l: &Landscape, reverse: bool) -> History {
             current.population = demand.min(current.housing);
             current.jobs = (current.consumed * 4 + 12).min(current.population);
             current.migration = current.population as i32 - old[i].population as i32;
+            let occupied: BTreeSet<_> = parcels.iter().map(|p| p.cell).collect();
+            current.land_available = l.cells.iter().filter(|(p, s)| region(**p) == regions[i] && land(s) && !occupied.contains(*p) && !reserved.contains(*p)).count() as u32;
         }
         let mut frame = parcels.clone();
         frame.sort_by_key(|p| p.id);
@@ -337,7 +348,7 @@ fn json(l: &Landscape, h: &History) -> String {
         out.push_str(r#"],"economy":["#);
         for (i,e) in h.economics[epoch].iter().enumerate() {
             if i > 0 { out.push(','); }
-            write!(out,r#"{{"population":{},"jobs":{},"housing":{},"ore_stock":{},"deposit":{},"mined":{},"imported":{},"exported":{},"consumed":{},"migration":{}}}"#,e.population,e.jobs,e.housing,e.stock,e.deposit,e.mined,e.imported,e.exported,e.consumed,e.migration).unwrap();
+            write!(out,r#"{{"population":{},"jobs":{},"housing":{},"ore_stock":{},"deposit":{},"mined":{},"imported":{},"exported":{},"consumed":{},"migration":{},"freight":{},"maintenance":{},"land_available":{}}}"#,e.population,e.jobs,e.housing,e.stock,e.deposit,e.mined,e.imported,e.exported,e.consumed,e.migration,e.freight,e.maintenance,e.land_available).unwrap();
         }
         out.push_str("]}");
     }
@@ -362,6 +373,7 @@ mod tests {
         assert!(l.road.iter().any(|p| p.0 == 0));
         assert!(l.road.iter().all(|p| land(&l.cells[p])));
         assert!(h.parcels[3].iter().any(|p| p.typology == 1));
+        assert!(h.parcels[6].iter().any(|p| p.typology == 1));
         assert!(h.parcels[6].iter().all(|p| p.abandoned));
         let by_id: BTreeMap<_,_> = h.events.iter().map(|e|(e.id,e)).collect();
         assert_eq!(by_id.len(),h.events.len());
