@@ -28,6 +28,10 @@ fn rejects_bad_manifest() {
         assert_eq!(Manifest::decode(&b[..n]), Err(Error::Length));
     }
     assert_eq!(Manifest::decode(&[0; 161]), Err(Error::Length));
+    // Big-endian versions must not negotiate or decode as C1.
+    let mut be = b;
+    be[8..10].copy_from_slice(&1u16.to_be_bytes());
+    assert_eq!(Manifest::decode(&be), Err(Error::Version));
     for (offset, error) in [
         (0, Error::Magic),
         (8, Error::Version),
@@ -73,19 +77,18 @@ fn arithmetic_and_bounds() {
     g.l = 10;
     g.v = 5;
     let m = Manifest::new(g).unwrap();
-    let p = Vec3 { x: -10, y: -5, z: 9 };
+    let p = Vec3 {
+        x: -10,
+        y: -5,
+        z: 9,
+    };
     assert_eq!(p.validate(&m), Ok(()));
     assert_eq!(
         p.translate(Vec3 { x: 0, y: 10, z: 0 }, &m),
         Err(Error::Coordinate)
     );
     assert_eq!(
-        grid_at(
-            Grid::Region,
-            &m,
-            Coord::new(10).unwrap(),
-            Coord::new(0).unwrap()
-        ),
+        grid_at(Grid::Region, &m, Coord::new(10).unwrap(), Coord::new(0).unwrap()),
         Err(Error::Coordinate)
     );
 }
@@ -119,10 +122,7 @@ fn grid_properties() {
         );
         assert_eq!(edge_id(&m, grid, (0, 0), (1, 1)), Err(Error::Edge));
     }
-    assert_eq!(
-        grid_id(Grid::Region, &m, i64::MAX, 0),
-        Err(Error::Coordinate)
-    );
+    assert_eq!(grid_id(Grid::Region, &m, i64::MAX, 0), Err(Error::Coordinate));
 }
 #[test]
 fn ordering_and_separation() {
