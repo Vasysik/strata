@@ -40,7 +40,11 @@ jobs:
           s=p.read_text()
           anchor='members = ["crates/strata-core", "crates/strata-math", "crates/strata-world", "crates/strata-web"]'
           assert s.count(anchor)==1
-          p.write_text(s.replace(anchor,anchor[:-1]+', "crates/strata-architecture"]'))
+          # Cargo auto-enrolls in-tree path dependencies unless explicitly excluded.
+          # The standalone panel package owns its workspace; keep it separate.
+          exclude='exclude = ["prototype/core"]'
+          assert s.count(exclude)==1
+          p.write_text(s.replace(anchor,anchor[:-1]+', "crates/strata-architecture"]').replace(exclude,exclude[:-1]+', "experiments/agent-05"]'))
           PY
       - name: S1 compile and strict checks (not world acceptance)
         shell: bash
@@ -60,14 +64,19 @@ jobs:
           done
           # Generate an ephemeral root lock only after isolated lock deps have been fetched.
           cargo +1.85.1 generate-lockfile --offline 2>&1 | tee evidence/root-lock.log || fail=1
-          for gate in test fmt clippy; do
+          for gate in build test fmt clippy; do
             case "$gate" in
+              build) args=(build --locked -p strata-architecture);;
               test) args=(test --locked -p strata-architecture);;
               fmt) args=(fmt -p strata-architecture -- --check);;
               clippy) args=(clippy --locked -p strata-architecture --all-targets -- -D warnings);;
             esac
             cargo +1.85.1 "${args[@]}" 2>&1 | tee "evidence/architecture-$gate.log" || fail=1
           done
+          cargo +1.85.1 metadata --locked --no-deps --format-version 1 > evidence/root-metadata.json || fail=1
+          cargo +1.85.1 metadata --locked --no-deps --format-version 1 --manifest-path "$manifest" > evidence/s1-metadata.json || fail=1
+          cp Cargo.toml evidence/root-Cargo.toml
+          cp Cargo.lock evidence/root-Cargo.lock
           exit "$fail"
       - uses: actions/upload-artifact@v4
         if: always()
