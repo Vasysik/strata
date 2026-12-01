@@ -117,6 +117,11 @@ def main():
     albedo, roughness = read(out/"albedo.rgba"), read(out/"roughness.r8")
     if len(albedo) != 408*204*4 or len(roughness) != 408*204:
         raise ValueError("unexpected atlas length")
+    environment = [list(map(int, row.split(","))) for row in
+                   (out/"environment.csv").read_text().splitlines()]
+    if len(environment)!=3 or any(len(row)!=4 or any(not 0<=v<=1000 for v in row)
+                                   for row in environment):
+        raise ValueError("invalid Rust atmosphere output")
     rooms = room_metadata(decoded["rooms"])
     acoustic = dict(schema="strata-a06-acoustics-v1", world=world, building=building,
                     source_hash=source, materials=MATERIALS, rooms=rooms,
@@ -127,7 +132,8 @@ def main():
                 visual_version=decoded["visual_version"], visual_slot=0, seed=seed,
                 width=408, height=204, tile=64, gutter=2, stride=68, repeat_cm=100, final_row=2,
                 repeat_cm_status="proposed S1 review scale, not canonical geometry",
-                history_rows=rows, labels=labels, terrain_source=decoded["terrain_source"],
+                history_rows=rows, labels=labels, environment=environment,
+                environment_fields=["vegetation","cloud","fog","rain"], terrain_source=decoded["terrain_source"],
                 terrain_quality=decoded["terrain_quality"], parcel_source=decoded["parcel_source"],
                 history_source=decoded["history_source"], tiles=decoded["tiles"],
                 albedo=dict(path="albedo.rgba", format="rgba8-srgb",
