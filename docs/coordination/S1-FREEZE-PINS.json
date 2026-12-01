@@ -2,11 +2,11 @@
   "repository": "Vasysik/strata",
   "base": "202e42ebb6d316a8dd2879b2d46fdbaac43646af",
   "toolchain": "1.85.1",
-  "stage": "S1-freeze-FC1-diagnostic-inputs-not-accepted",
+  "stage": "s1-stabilization-002-review",
   "agents": {
     "10": {
       "pr": 15,
-      "sha": "404c3169cdf52d9223c8c9942d23ee98b2fbb9d7"
+      "sha": "ef9fef8ab55be84737b8089f80332ce534151a97"
     },
     "11": {
       "pr": 21,
@@ -34,7 +34,7 @@
     },
     "05": {
       "pr": 24,
-      "sha": "c5de35d2ae98b1977ba167a86ef3b878385135dc"
+      "sha": "832a665dd05bbcbe34b292f4cdba6e2dba982c39"
     },
     "06": {
       "pr": 18,
@@ -65,17 +65,70 @@
     ],
     "existing_production_roles": [
       "terrain",
-      "history"
+      "history",
+      "architecture"
     ],
     "missing_production_roles": [
-      "architecture",
       "decay"
     ],
-    "root_membership_lock": "A01 b10d1cf root still only foundation; staged real members terrain/history then architecture/decay, A01-owned Cargo-generated lock and exact new provenance; no fabricated roles"
+    "root_membership_lock": "A01 b10d1cf root still only foundation; staged real members terrain/history/architecture then decay, A01-owned Cargo-generated lock and exact new provenance; no fabricated roles",
+    "inventory_sha256": "14bd293795fbdf019cb4fa009fea22873c26ea2d04114ac34a3b94e90d872df5",
+    "inventory_count": 80,
+    "source_review_status": "actual origin bytes audited; staged candidate not verified; full production closure missing"
   },
   "network": {
     "E1_spec": "7b3943802decec98a193af6ff5b1ecf5d3b71bec",
     "enabled": false
   },
-  "freeze": "No new feature, format, seed or region changes. New SHA needs explicit reviewed candidate revision and complete re-verification; never auto-follow heads."
+  "freeze": "Frozen review input; no new feature, format, seed or region changes. New SHA needs explicit reviewed successor and complete re-verification; never auto-follow heads. A11 must not mutate previous s1-stabilization-001.",
+  "owner_paths": {
+    "10": [
+      "experiments/agent-10"
+    ],
+    "11": [
+      "tools/qa",
+      "tests/qa"
+    ],
+    "00": [
+      "docs/coordination/C1.md",
+      "docs/coordination/S1-PARAMS-v1.txt"
+    ],
+    "01": [
+      "Cargo.toml",
+      "Cargo.lock",
+      "rust-toolchain.toml",
+      "crates/strata-core",
+      "crates/strata-math",
+      "crates/strata-world",
+      "crates/strata-web"
+    ],
+    "03": [
+      "crates/strata-terrain",
+      "experiments/agent-03"
+    ],
+    "04": [
+      "crates/strata-history",
+      "experiments/agent-04"
+    ],
+    "05": [
+      "crates/strata-architecture",
+      "experiments/agent-05"
+    ],
+    "06": [
+      "crates/strata-decay",
+      "experiments/agent-06"
+    ],
+    "02": [
+      "experiments/agent-02"
+    ],
+    "07": [
+      "experiments/agent-07"
+    ],
+    "08": [
+      "experiments/agent-08"
+    ],
+    "09": [
+      "experiments/agent-09"
+    ]
+  }
 }
