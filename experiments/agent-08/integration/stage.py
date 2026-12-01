@@ -20,6 +20,7 @@ args = p.parse_args()
 out = args.out.resolve()
 out.mkdir(parents=True, exist_ok=False)
 (out / "src").mkdir()
+(out / "src/bin").mkdir()
 manifest = (HERE / "Cargo.toml.in").read_text()
 for name, sha in PINS.items():
     path = getattr(args, name.lower()).resolve()
@@ -33,6 +34,7 @@ for name, sha in PINS.items():
     manifest = manifest.replace("@" + name + "@", str(path))
 (out / "Cargo.toml").write_text(manifest)
 shutil.copyfile(HERE / "lib.rs", out / "src/lib.rs")
+shutil.copyfile(HERE / "e1-storage.rs", out / "src/bin/e1-storage.rs")
 fixture = args.a01.resolve() / "experiments/agent-01/fixtures/vectors.txt"
 hexline = next(line[9:] for line in fixture.read_text().splitlines() if line.startswith("manifest="))
 if len(bytes.fromhex(hexline)) != 160:
@@ -52,5 +54,6 @@ env = dict(os.environ, A08_MANIFEST_HEX=str(out / "manifest.hex"),
 # Candidate integration lock must be captured by CI and reviewed before production.
 subprocess.run(["cargo", "+1.85.1", "generate-lockfile"], cwd=out, env=env, check=True)
 subprocess.run(["cargo", "+1.85.1", "test", "--locked"], cwd=out, env=env, check=True)
-subprocess.run(["cargo", "+1.85.1", "build", "--locked", "--release",
+subprocess.run(["cargo", "+1.85.1", "build", "--locked", "--bin", "e1-storage"], cwd=out, env=env, check=True)
+subprocess.run(["cargo", "+1.85.1", "build", "--locked", "--release", "--lib",
                 "--target", "wasm32-unknown-unknown"], cwd=out, env=env, check=True)
