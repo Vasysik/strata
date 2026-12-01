@@ -36,6 +36,16 @@ export class Ambience {
   this.master.gain.setTargetAtTime(paused||!valid?0:settings.volume,t,.06);
   for(const n of this.nodes){const value=valid?acoustic[n.kind]*.18:0;n.gain.gain.setTargetAtTime(value,t,.12);n.pan.pan.setTargetAtTime(valid&&n.kind==='hum'?acoustic.pan:0,t,.1);}
  }
+ // Procedural step uses A06's reviewed material/room hints, not a measured recording.
+ stepProfile(p){
+  if(!this.ctx||this.ctx.state!=='running'||!p||!Number.isFinite(p.stepHz)||p.stepHz<80||p.stepHz>8000||!Number.isFinite(p.stepDecayMs)||p.stepDecayMs<20||p.stepDecayMs>500)return;
+  const c=this.ctx,t=c.currentTime,src=c.createBufferSource(),f=c.createBiquadFilter(),g=c.createGain(),decay=p.stepDecayMs/1000;
+  src.buffer=this.noise;f.type='bandpass';f.frequency.value=p.stepHz;f.Q.value=1.5;g.gain.setValueAtTime(.17,t);g.gain.exponentialRampToValueAtTime(.001,t+decay);src.connect(f).connect(g).connect(this.master);
+  // Two bounded, quiet synthetic room reflections; RT60 is a tuning hint.
+  const echoes=[];
+  if(Number.isFinite(p.rt60Ms)&&p.rt60Ms>=150&&p.rt60Ms<=3000){for(const [factor,gain] of [[.06,.12],[.12,.06]]){const delay=c.createDelay(.5),wet=c.createGain();delay.delayTime.value=p.rt60Ms/1000*factor;wet.gain.value=gain;g.connect(delay).connect(wet).connect(this.master);echoes.push([delay,wet]);}}
+  src.start(t,0,decay+.01);src.onended=()=>{src.disconnect();f.disconnect();setTimeout(()=>{g.disconnect();for(const [delay,wet] of echoes){delay.disconnect();wet.disconnect();}},500);};
+ }
  step(material){
   if(!this.ctx||this.ctx.state!=='running')return;const c=this.ctx,t=c.currentTime,src=c.createBufferSource(),f=c.createBiquadFilter(),g=c.createGain();src.buffer=this.noise;f.type='bandpass';f.frequency.value=({metal:1800,gravel:900,concrete:350})[material]||350;f.Q.value=material==='metal'?4:1;g.gain.setValueAtTime(.2,t);g.gain.exponentialRampToValueAtTime(.001,t+.13);src.connect(f).connect(g).connect(this.master);src.start(t,0,.15);src.onended=()=>{src.disconnect();f.disconnect();g.disconnect();};
  }
