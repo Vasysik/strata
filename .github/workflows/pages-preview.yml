@@ -1,0 +1,92 @@
+name: STRATA browser preview
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'prototype/**'
+      - 'tools/check_baseline.py'
+      - '.github/workflows/pages-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: strata-preview-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate and build browser client
+        run: |
+          node --check prototype/game.js
+          python3 tools/check_baseline.py
+          sh prototype/build-wasm.sh
+          mkdir -p site/core
+          cp prototype/index.html prototype/game.js prototype/standalone.html site/
+          cp prototype/core/strata_core.wasm site/core/
+          touch site/.nojekyll
+          node --input-type=module -e 'import {readFileSync} from "node:fs"; const {instance} = await WebAssembly.instantiate(readFileSync("site/core/strata_core.wasm")); if(typeof instance.exports.ground_height !== "function" || !Number.isFinite(instance.exports.ground_height(0,0))) process.exit(1);'
+          python3 -c 'import json,os; print(json.dumps({"commit":os.environ["GITHUB_SHA"],"ref":os.environ["GITHUB_REF"],"stage":"legacy-prototype","network":"experimental"}, indent=2))' > site/build.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: strata-browser-preview
+          path: site/
+          include-hidden-files: true
+          if-no-files-found: error
+  smoke:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      # Reviewed A11 acceptance harness, pinned until #21 lands in main.
+      - uses: actions/checkout@v4
+        with:
+          ref: 7c00195d1f79cd4e75cee03d537be457cc36b463
+          path: qa-harness
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: strata-browser-preview
+          path: staging/strata
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser test dependencies
+        run: |
+          python -m pip install playwright==1.51.0 pillow==11.1.0
+          python -m playwright install --with-deps chromium firefox
+      - name: Check exact artifact identity and play packaged browser demo
+        run: |
+          python -c 'import json,os; assert json.load(open("staging/strata/build.json"))["commit"] == os.environ["GITHUB_SHA"]'
+          python qa-harness/tools/qa/pages_acceptance.py staging "$GITHUB_SHA" evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-browser-evidence
+          path: evidence/
+          if-no-files-found: warn
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: staging/strata
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: smoke
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy reviewed main build
+        id: deployment
+        uses: actions/deploy-pages@v4
