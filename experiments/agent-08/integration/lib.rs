@@ -1,7 +1,7 @@
 //! Staged bridge: canonical codecs and pose producer belong to A01/A07/A09.
 use std::sync::Mutex;
 use strata_a07_controller::c1::PoseSample;
-use strata_a09_signed_log::{Limits, SignedEvent};
+use strata_a09_signed_log::{decode_manifest, SignedEvent};
 use strata_core::{Hash, Manifest};
 use strata_math::Vec3;
 use strata_world::records::PlayerPose;
@@ -34,15 +34,13 @@ pub fn encode_sample(
 }
 
 fn event_id(manifest: &Manifest, bytes: &[u8]) -> Option<Hash> {
-    let g = manifest.genesis();
-    let event = SignedEvent::decode(
-        bytes,
-        Limits {
-            horizontal: g.l,
-            vertical: g.v,
-        },
-    )
-    .ok()?;
+    // A09 currently pins an earlier A01 Git revision. Decode the same canonical
+    // bytes through its exported Manifest API; never cast between crate versions.
+    let a09 = decode_manifest(&manifest.encode()).ok()?;
+    if a09.world_id().bytes() != manifest.world_id().bytes() {
+        return None;
+    }
+    let event = SignedEvent::decode(bytes, &a09).ok()?;
     // A09 validates signed frame and region. Bind the validated frame to our world.
     if bytes.get(8..40)? != manifest.world_id().bytes().as_slice() {
         return None;
