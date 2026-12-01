@@ -316,7 +316,10 @@ fn sample(seed: u64, m: Material, w: Weathering, x: usize, y: usize) -> ([u8; 3]
             )
         }
     };
-    if matches!(m, Material::Concrete | Material::PanelJoint | Material::Paint) {
+    if matches!(
+        m,
+        Material::Concrete | Material::PanelJoint | Material::Paint
+    ) {
         rgb = blend(rgb, [79, 84, 81], damp * 2 / 5);
         rough -= damp / 18;
     } else if m == Material::Steel {
