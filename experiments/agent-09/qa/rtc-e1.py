@@ -50,7 +50,8 @@ def storage(i, op, r, data):
 
 nodes = []
 try:
-    nodes = [launch(8081), launch(8082)]
+    nodes.append(launch(8081))
+    nodes.append(launch(8082))
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         contexts = [browser.new_context() for _ in range(4)]
@@ -119,7 +120,7 @@ try:
         provider = pages[0].evaluate("StrataNetwork.snapshot().registration")
         for i in range(1,4):
             assert pages[i].evaluate("id=>StrataNetwork.syncRegionForReview(id,[-1n,2n])", provider)
-            pages[0].wait_for_function("n=>window.receipts.length===n", i, timeout=30000)
+            pages[0].wait_for_function("n=>window.receipts.length===n", arg=i, timeout=30000)
         receipts = pages[0].evaluate("window.receipts")
         assert {r["group"] for r in receipts} == {g[1] for g in groups}
         for receipt in receipts:
