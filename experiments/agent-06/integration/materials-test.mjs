@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-import {validateMetadata,loadMaterialAtlas,uvOriginMeters,WIDTH,HEIGHT} from "./a02_materials.mjs";
+import {validateMetadata,loadMaterialAtlas,uvOriginMeters,neutralAtlas,texturedAtlas,WIDTH,HEIGHT} from "./a02_materials.mjs";
 const id = n => n.toString(16).padStart(64,"0");
 const hash = a => createHash("sha256").update(a).digest("hex");
 const expected={world:id(1),building:id(2),parcel:id(3),source_hash:id(4)};
@@ -29,4 +29,10 @@ await assert.rejects(loadMaterialAtlas(url,expected,async u=>u.pathname.endsWith
   new Response(corrupt):fetcher(u)),/digest mismatch/);
 await assert.rejects(loadMaterialAtlas(url,expected,async u=>u.pathname.endsWith(".r8")?
   new Response(new Uint8Array(HEIGHT*WIDTH+1)):fetcher(u)),/limit/);
-console.log("A06 loader: identities, registry, seed, UV, exact bytes and negative cases passed");
+const varied=got.albedo.slice();varied[(2*68+2)*WIDTH*4+2*4]=255;
+const baseline=await neutralAtlas({...got,albedo:varied});
+assert.equal(baseline.albedo[(2*68+2)*WIDTH*4+2*4],0);
+assert.equal(varied[(2*68+2)*WIDTH*4+2*4],255);
+assert.equal(baseline.row,2);
+assert.equal(texturedAtlas(got).albedoSha256,meta.albedo.sha256);
+console.log("A06 loader: identity, registry, seed, UV, byte digests, neutral baseline and negative cases passed");
