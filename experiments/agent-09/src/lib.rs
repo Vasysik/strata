@@ -1,6 +1,10 @@
 //! C1 candidate durable events. A01 supplies validated manifest identity/bounds.
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
-use sha2::{Digest, Sha256};
+pub use strata_core::{Hash, Manifest, WorldId};
+use strata_core::domain_hash as hash;
+use strata_math::{Grid, Vec3};
+pub use strata_world::RegionKey;
+use strata_world::grid_id;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
@@ -8,7 +12,6 @@ use std::{
     path::Path,
 };
 
-pub type Hash = [u8; 32];
 pub type Region = [i64; 2];
 pub const ZERO: Hash = [0; 32];
 pub const MAX_PAYLOAD: usize = 1024;
@@ -39,14 +42,6 @@ impl From<std::io::Error> for Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
-
-fn hash(domain: &[u8], bytes: &[u8]) -> Hash {
-    let mut h = Sha256::new();
-    h.update(domain);
-    h.update([0]);
-    h.update(bytes);
-    h.finalize().into()
-}
 
 fn preimage(bytes: &[u8]) -> Vec<u8> {
     let mut p = b"STRATA/event-sign/C1\0".to_vec();
@@ -91,35 +86,30 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Supplied by trusted A01 manifest adapter, never by a remote event.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Limits {
-    pub horizontal: i64,
-    pub vertical: i64,
+fn region_valid(manifest: &Manifest, region: Region) -> bool {
+    grid_id(Grid::Region, manifest, region[0], region[1]).is_ok()
 }
 
-impl Limits {
-    fn valid(self) -> bool {
-        (1..=1_000_000_000_000).contains(&self.horizontal)
-            && (1..=10_000_000).contains(&self.vertical)
-    }
+fn position_valid(manifest: &Manifest, p: [i64; 3], region: Region) -> bool {
+    let pos = Vec3 {
+        x: p[0],
+        y: p[1],
+        z: p[2],
+    };
+    pos.validate(manifest).is_ok()
+        && [p[0].div_euclid(Grid::Region.size()), p[2].div_euclid(Grid::Region.size())]
+            == region
+}
 
-    fn region(self, region: Region) -> bool {
-        self.valid()
-            && region.iter().all(|v| {
-                let start = i128::from(*v) * 400_000;
-                let limit = i128::from(self.horizontal);
-                start < limit && start + 400_000 > -limit
-            })
-    }
+pub fn decode_manifest(bytes: &[u8]) -> Result<Manifest> {
+    Manifest::decode(bytes).map_err(|_| Error::Scope)
+}
 
-    fn position(self, p: [i64; 3], region: Region) -> bool {
-        self.valid()
-            && (-self.horizontal..self.horizontal).contains(&p[0])
-            && (-self.vertical..self.vertical).contains(&p[1])
-            && (-self.horizontal..self.horizontal).contains(&p[2])
-            && [p[0].div_euclid(400_000), p[2].div_euclid(400_000)] == region
-    }
+pub fn verified_manifest(bytes: &[u8], generator: &[u8], parameters: &[u8]) -> Result<Manifest> {
+    let manifest = decode_manifest(bytes)?;
+    manifest.verify_generator(generator).map_err(|_| Error::Integrity)?;
+    manifest.verify_parameters(parameters).map_err(|_| Error::Integrity)?;
+    Ok(manifest)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -199,8 +189,8 @@ pub fn create_payload(position: [i64; 3], text: &str) -> Result<Vec<u8>> {
     Ok(b)
 }
 
-fn validate(d: &Draft, author: Hash, limits: Limits) -> Result<()> {
-    if !limits.region(d.region) {
+fn validate(d: &Draft, author: Hash, manifest: &Manifest) -> Result<()> {
+    if d.world != manifest.world_id().bytes() || !region_valid(manifest, d.region) {
         return Err(Error::Scope);
     }
     if d.counter == 0 || d.counter > 1_000_000_000 || (d.counter == 1) != (d.prev == ZERO) {
@@ -221,7 +211,7 @@ fn validate(d: &Draft, author: Hash, limits: Limits) -> Result<()> {
             }
             let mut r = Reader(&d.payload);
             let p = [r.i64()?, r.i64()?, r.i64()?];
-            if !limits.position(p, d.region) {
+            if !position_valid(manifest, p, d.region) {
                 return Err(Error::Scope);
             }
             parse_text(r.0)?;
@@ -241,8 +231,8 @@ fn validate(d: &Draft, author: Hash, limits: Limits) -> Result<()> {
     Ok(())
 }
 
-fn body(d: &Draft, author: Hash, limits: Limits) -> Result<Vec<u8>> {
-    validate(d, author, limits)?;
+fn body(d: &Draft, author: Hash, manifest: &Manifest) -> Result<Vec<u8>> {
+    validate(d, author, manifest)?;
     let mut b = Vec::new();
     b.extend(MAGIC);
     b.extend(VERSION.to_le_bytes());
@@ -267,14 +257,14 @@ fn body(d: &Draft, author: Hash, limits: Limits) -> Result<Vec<u8>> {
 }
 
 impl SignedEvent {
-    pub fn sign(d: Draft, key: &SigningKey, limits: Limits) -> Result<Self> {
-        let mut b = body(&d, key.verifying_key().to_bytes(), limits)?;
+    pub fn sign(d: Draft, key: &SigningKey, manifest: &Manifest) -> Result<Self> {
+        let mut b = body(&d, key.verifying_key().to_bytes(), manifest)?;
         let sig = key.sign(&preimage(&b));
         b.extend(sig.to_bytes());
-        Self::decode(&b, limits)
+        Self::decode(&b, manifest)
     }
 
-    pub fn decode(frame: &[u8], limits: Limits) -> Result<Self> {
+    pub fn decode(frame: &[u8], manifest: &Manifest) -> Result<Self> {
         if frame.len() > MAX_FRAME {
             return Err(Error::Limit);
         }
@@ -327,7 +317,7 @@ impl SignedEvent {
             deps,
             payload,
         };
-        validate(&draft, author, limits)?;
+        validate(&draft, author, manifest)?;
         let unsigned = &frame[..frame.len() - 64];
         let key = VerifyingKey::from_bytes(&author).map_err(|_| Error::Signature)?;
         key.verify_strict(&preimage(unsigned), &sig)
@@ -381,7 +371,7 @@ pub enum Insert {
 pub struct Replica {
     world: Hash,
     region: Region,
-    limits: Limits,
+    manifest: Manifest,
     events: BTreeMap<Hash, SignedEvent>,
     authors: BTreeMap<Hash, usize>,
 }
@@ -393,26 +383,30 @@ pub struct View {
 }
 
 impl Replica {
-    pub fn new(world: Hash, region: Region, limits: Limits) -> Result<Self> {
-        if !limits.region(region) {
+    pub fn from_manifest(manifest: &Manifest, region: RegionKey) -> Result<Self> {
+        Self::new(manifest.world_id().bytes(), [region.rx, region.rz], manifest)
+    }
+
+    pub fn new(world: Hash, region: Region, manifest: &Manifest) -> Result<Self> {
+        if world != manifest.world_id().bytes() || !region_valid(manifest, region) {
             return Err(Error::Scope);
         }
         Ok(Self {
             world,
             region,
-            limits,
+            manifest: manifest.clone(),
             events: BTreeMap::new(),
             authors: BTreeMap::new(),
         })
     }
 
     pub fn ingest(&mut self, bytes: &[u8]) -> Result<Insert> {
-        let e = SignedEvent::decode(bytes, self.limits)?;
+        let e = SignedEvent::decode(bytes, &self.manifest)?;
         self.admit(e)
     }
 
     pub fn ingest_requested(&mut self, id: Hash, bytes: &[u8]) -> Result<Insert> {
-        let e = SignedEvent::decode(bytes, self.limits)?;
+        let e = SignedEvent::decode(bytes, &self.manifest)?;
         if id != e.id {
             return Err(Error::Integrity);
         }
@@ -589,7 +583,7 @@ impl Replica {
     /// Compare complete signed frames as well as unsigned IDs; same body can
     /// have different valid signatures, so ID-only exchange is insufficient.
     pub fn sync_from(&mut self, source: &Self) -> Result<()> {
-        if (self.world, self.region, self.limits) != (source.world, source.region, source.limits) {
+        if (self.world, self.region, &self.manifest) != (source.world, source.region, &source.manifest) {
             return Err(Error::Scope);
         }
         let mut cursor = None;
@@ -624,7 +618,7 @@ impl Replica {
         b
     }
 
-    pub fn restore(bytes: &[u8], world: Hash, region: Region, limits: Limits) -> Result<Self> {
+    pub fn restore(bytes: &[u8], world: Hash, region: Region, manifest: &Manifest) -> Result<Self> {
         if bytes.len() > MAX_SNAPSHOT {
             return Err(Error::Limit);
         }
@@ -646,7 +640,7 @@ impl Replica {
         if count > MAX_EVENTS {
             return Err(Error::Limit);
         }
-        let mut out = Self::new(world, region, limits)?;
+        let mut out = Self::new(world, region, manifest)?;
         let mut prev = None;
         for _ in 0..count {
             let id: Hash = r.arr()?;
@@ -676,12 +670,12 @@ impl Replica {
         atomic_write(path, &self.snapshot())
     }
 
-    pub fn load(path: &Path, world: Hash, region: Region, limits: Limits) -> Result<Self> {
+    pub fn load(path: &Path, world: Hash, region: Region, manifest: &Manifest) -> Result<Self> {
         let mut b = Vec::new();
         File::open(path)?
             .take((MAX_SNAPSHOT + 1) as u64)
             .read_to_end(&mut b)?;
-        Self::restore(&b, world, region, limits)
+        Self::restore(&b, world, region, manifest)
     }
 
     /// Persist evidence before ACK. Applied vs pending/quarantine comes from view().
@@ -731,15 +725,19 @@ pub struct Outbox {
 }
 
 impl Outbox {
-    pub fn new(world: Hash, region: Region, limits: Limits) -> Result<Self> {
+    pub fn from_manifest(manifest: &Manifest, region: RegionKey) -> Result<Self> {
+        Self::new(manifest.world_id().bytes(), [region.rx, region.rz], manifest)
+    }
+
+    pub fn new(world: Hash, region: Region, manifest: &Manifest) -> Result<Self> {
         Ok(Self {
-            queue: Replica::new(world, region, limits)?,
+            queue: Replica::new(world, region, manifest)?,
         })
     }
 
-    pub fn load(path: &Path, world: Hash, region: Region, limits: Limits) -> Result<Self> {
+    pub fn load(path: &Path, world: Hash, region: Region, manifest: &Manifest) -> Result<Self> {
         Ok(Self {
-            queue: Replica::load(path, world, region, limits)?,
+            queue: Replica::load(path, world, region, manifest)?,
         })
     }
 
