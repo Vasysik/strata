@@ -21,14 +21,17 @@ with sync_playwright() as pw:
         assert "Nature" in page.locator("#era-label").inner_text()
         assert page.locator("#parcel option").count() == 1
         page.screenshot(path=str(out / f"{engine}-nature.png"))
-        page.locator('[data-epoch="3"]').click()
-        assert "Rail" in page.locator("#era-label").inner_text()
-        panel = next(p for p in graph["epochs"][3]["parcels"] if p["typology"] == 1)
+        final_panel = next(p for p in graph["epochs"][6]["parcels"] if p["id"] == graph["selected_parcel"])
+        birth = final_panel["birth_epoch"]
+        page.locator(f'[data-epoch="{birth}"]').click()
+        panel = next(p for p in graph["epochs"][birth]["parcels"] if p["id"] == final_panel["id"])
         page.locator("#parcel").select_option(panel["id"])
         assert "Nine-storey panel" in page.locator("#details").inner_text()
         assert page.locator("#events li").count() >= 1
         page.screenshot(path=str(out / f"{engine}-growth.png"))
-        page.locator('[data-epoch="6"]').click()
+        page.locator("#s1-parcel").click()
+        assert page.locator("#parcel").input_value() == graph["selected_parcel"]
+        assert graph["selected_history"] in page.locator("#details").inner_text()
         assert "abandoned" in page.locator("#details").inner_text()
         assert page.locator("#events li").count() >= 2
         page.locator("#east").click()
