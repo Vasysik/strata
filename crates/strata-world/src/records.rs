@@ -112,7 +112,9 @@ fn get_vec<T: Wire>(r: &mut Reader<'_>, max: usize) -> Result<Vec<T>> {
     require(n <= max, RecordError::ResourceLimit)?;
     require(n <= r.rest.len() / T::MIN, RecordError::BadLength)?;
     let mut values = Vec::new();
-    values.try_reserve_exact(n).map_err(|_| RecordError::ResourceLimit)?;
+    values
+        .try_reserve_exact(n)
+        .map_err(|_| RecordError::ResourceLimit)?;
     for _ in 0..n {
         values.push(T::get(r)?);
     }
@@ -226,8 +228,7 @@ fn region(r: RegionKey, m: &Manifest) -> Result<()> {
         .map_err(|_| RecordError::OutOfBounds)
 }
 fn chunk_origin(key: ChunkKey, m: &Manifest) -> Result<Vec3> {
-    crate::grid_id(crate::Grid::Chunk, m, key.cx, key.cz)
-        .map_err(|_| RecordError::OutOfBounds)?;
+    crate::grid_id(crate::Grid::Chunk, m, key.cx, key.cz).map_err(|_| RecordError::OutOfBounds)?;
     Ok(Vec3 {
         x: key.cx.checked_mul(CHUNK_CM).ok_or(RecordError::Overflow)?,
         y: 0,
@@ -261,7 +262,10 @@ fn decode<T: Wire + Checked>(bytes: &[u8], manifest: &Manifest) -> Result<T> {
     require(bytes.len() <= MAX_RECORD_BYTES, RecordError::ResourceLimit)?;
     let mut r = Reader { rest: bytes };
     require(u16::get(&mut r)? == 1, RecordError::UnsupportedVersion)?;
-    require(Hash::get(&mut r)? == manifest.world_id().bytes(), RecordError::WorldMismatch)?;
+    require(
+        Hash::get(&mut r)? == manifest.world_id().bytes(),
+        RecordError::WorldMismatch,
+    )?;
     let value = T::get(&mut r)?;
     require(r.rest.is_empty(), RecordError::BadLength)?;
     value.check(manifest)?;
@@ -356,7 +360,8 @@ pub struct TerrainRequest {
 }
 
 impl Wire for TerrainRequest {
-    const MIN: usize = <i64 as Wire>::MIN + <i64 as Wire>::MIN + <u32 as Wire>::MIN + <u8 as Wire>::MIN;
+    const MIN: usize =
+        <i64 as Wire>::MIN + <i64 as Wire>::MIN + <u32 as Wire>::MIN + <u8 as Wire>::MIN;
     fn put(&self, out: &mut Vec<u8>) -> Result<()> {
         self.x.put(out)?;
         self.z.put(out)?;
@@ -392,7 +397,19 @@ pub struct TerrainSample {
 }
 
 impl Wire for TerrainSample {
-    const MIN: usize = <i64 as Wire>::MIN + <i64 as Wire>::MIN + <Option<i64> as Wire>::MIN + <u32 as Wire>::MIN + <u16 as Wire>::MIN + <u16 as Wire>::MIN + <u16 as Wire>::MIN + <u16 as Wire>::MIN + <u16 as Wire>::MIN + <u16 as Wire>::MIN + <Option<Xz> as Wire>::MIN + <u64 as Wire>::MIN + <u8 as Wire>::MIN;
+    const MIN: usize = <i64 as Wire>::MIN
+        + <i64 as Wire>::MIN
+        + <Option<i64> as Wire>::MIN
+        + <u32 as Wire>::MIN
+        + <u16 as Wire>::MIN
+        + <u16 as Wire>::MIN
+        + <u16 as Wire>::MIN
+        + <u16 as Wire>::MIN
+        + <u16 as Wire>::MIN
+        + <u16 as Wire>::MIN
+        + <Option<Xz> as Wire>::MIN
+        + <u64 as Wire>::MIN
+        + <u8 as Wire>::MIN;
     fn put(&self, out: &mut Vec<u8>) -> Result<()> {
         self.natural_y.put(out)?;
         self.surface_y.put(out)?;
@@ -465,7 +482,17 @@ pub struct HistoryEvent {
 }
 
 impl Wire for HistoryEvent {
-    const MIN: usize = <Hash as Wire>::MIN + <u32 as Wire>::MIN + <u32 as Wire>::MIN + <u16 as Wire>::MIN + <Hash as Wire>::MIN + <Vec3 as Wire>::MIN + 4 + <u16 as Wire>::MIN + <Option<Hash> as Wire>::MIN + <u16 as Wire>::MIN + <bool as Wire>::MIN;
+    const MIN: usize = <Hash as Wire>::MIN
+        + <u32 as Wire>::MIN
+        + <u32 as Wire>::MIN
+        + <u16 as Wire>::MIN
+        + <Hash as Wire>::MIN
+        + <Vec3 as Wire>::MIN
+        + 4
+        + <u16 as Wire>::MIN
+        + <Option<Hash> as Wire>::MIN
+        + <u16 as Wire>::MIN
+        + <bool as Wire>::MIN;
     fn put(&self, out: &mut Vec<u8>) -> Result<()> {
         self.id.put(out)?;
         self.epoch.put(out)?;
@@ -537,7 +564,17 @@ pub struct ParcelPlan {
 }
 
 impl Wire for ParcelPlan {
-    const MIN: usize = <Hash as Wire>::MIN + <RegionKey as Wire>::MIN + <u32 as Wire>::MIN + <Hash as Wire>::MIN + <Aabb as Wire>::MIN + <Vec3 as Wire>::MIN + <Hash as Wire>::MIN + <u16 as Wire>::MIN + <i32 as Wire>::MIN + <u16 as Wire>::MIN + <bool as Wire>::MIN;
+    const MIN: usize = <Hash as Wire>::MIN
+        + <RegionKey as Wire>::MIN
+        + <u32 as Wire>::MIN
+        + <Hash as Wire>::MIN
+        + <Aabb as Wire>::MIN
+        + <Vec3 as Wire>::MIN
+        + <Hash as Wire>::MIN
+        + <u16 as Wire>::MIN
+        + <i32 as Wire>::MIN
+        + <u16 as Wire>::MIN
+        + <bool as Wire>::MIN;
     fn put(&self, out: &mut Vec<u8>) -> Result<()> {
         self.id.put(out)?;
         self.region.put(out)?;
@@ -581,7 +618,13 @@ pub struct GradeOverlay {
 }
 
 impl Wire for GradeOverlay {
-    const MIN: usize = <Hash as Wire>::MIN + <i64 as Wire>::MIN + <i64 as Wire>::MIN + <i64 as Wire>::MIN + <i64 as Wire>::MIN + <u32 as Wire>::MIN + <i32 as Wire>::MIN;
+    const MIN: usize = <Hash as Wire>::MIN
+        + <i64 as Wire>::MIN
+        + <i64 as Wire>::MIN
+        + <i64 as Wire>::MIN
+        + <i64 as Wire>::MIN
+        + <u32 as Wire>::MIN
+        + <i32 as Wire>::MIN;
     fn put(&self, out: &mut Vec<u8>) -> Result<()> {
         self.parcel.put(out)?;
         self.min_x.put(out)?;
@@ -614,7 +657,8 @@ pub struct Component {
 }
 
 impl Wire for Component {
-    const MIN: usize = <Hash as Wire>::MIN + <u16 as Wire>::MIN + <MaterialId as Wire>::MIN + <Aabb as Wire>::MIN;
+    const MIN: usize =
+        <Hash as Wire>::MIN + <u16 as Wire>::MIN + <MaterialId as Wire>::MIN + <Aabb as Wire>::MIN;
     fn put(&self, out: &mut Vec<u8>) -> Result<()> {
         self.id.put(out)?;
         self.role.put(out)?;
@@ -665,7 +709,13 @@ pub struct Portal {
 }
 
 impl Wire for Portal {
-    const MIN: usize = <Hash as Wire>::MIN + <Hash as Wire>::MIN + <Hash as Wire>::MIN + <Aabb as Wire>::MIN + <u8 as Wire>::MIN + <bool as Wire>::MIN + 4;
+    const MIN: usize = <Hash as Wire>::MIN
+        + <Hash as Wire>::MIN
+        + <Hash as Wire>::MIN
+        + <Aabb as Wire>::MIN
+        + <u8 as Wire>::MIN
+        + <bool as Wire>::MIN
+        + 4;
     fn put(&self, out: &mut Vec<u8>) -> Result<()> {
         self.id.put(out)?;
         self.from.put(out)?;
@@ -704,7 +754,16 @@ pub struct BuildingPlan {
 }
 
 impl Wire for BuildingPlan {
-    const MIN: usize = <Hash as Wire>::MIN + <Hash as Wire>::MIN + <Hash as Wire>::MIN + <Vec3 as Wire>::MIN + <Aabb as Wire>::MIN + <u16 as Wire>::MIN + <u16 as Wire>::MIN + 4 + 4 + 4;
+    const MIN: usize = <Hash as Wire>::MIN
+        + <Hash as Wire>::MIN
+        + <Hash as Wire>::MIN
+        + <Vec3 as Wire>::MIN
+        + <Aabb as Wire>::MIN
+        + <u16 as Wire>::MIN
+        + <u16 as Wire>::MIN
+        + 4
+        + 4
+        + 4;
     fn put(&self, out: &mut Vec<u8>) -> Result<()> {
         self.id.put(out)?;
         self.parcel.put(out)?;
@@ -743,7 +802,8 @@ pub struct MeshVertex {
 }
 
 impl Wire for MeshVertex {
-    const MIN: usize = <i32 as Wire>::MIN + <i32 as Wire>::MIN + <i32 as Wire>::MIN + <MaterialId as Wire>::MIN;
+    const MIN: usize =
+        <i32 as Wire>::MIN + <i32 as Wire>::MIN + <i32 as Wire>::MIN + <MaterialId as Wire>::MIN;
     fn put(&self, out: &mut Vec<u8>) -> Result<()> {
         self.x.put(out)?;
         self.y.put(out)?;
@@ -797,7 +857,13 @@ pub struct MeshBatch {
 }
 
 impl Wire for MeshBatch {
-    const MIN: usize = <ChunkKey as Wire>::MIN + <Hash as Wire>::MIN + <Vec3 as Wire>::MIN + <u8 as Wire>::MIN + 4 + 4 + 4;
+    const MIN: usize = <ChunkKey as Wire>::MIN
+        + <Hash as Wire>::MIN
+        + <Vec3 as Wire>::MIN
+        + <u8 as Wire>::MIN
+        + 4
+        + 4
+        + 4;
     fn put(&self, out: &mut Vec<u8>) -> Result<()> {
         self.chunk.put(out)?;
         self.source_hash.put(out)?;
@@ -833,7 +899,13 @@ pub struct Collider {
 }
 
 impl Wire for Collider {
-    const MIN: usize = <Hash as Wire>::MIN + <Hash as Wire>::MIN + <Hash as Wire>::MIN + <Vec3 as Wire>::MIN + <u8 as Wire>::MIN + <Aabb as Wire>::MIN + 4;
+    const MIN: usize = <Hash as Wire>::MIN
+        + <Hash as Wire>::MIN
+        + <Hash as Wire>::MIN
+        + <Vec3 as Wire>::MIN
+        + <u8 as Wire>::MIN
+        + <Aabb as Wire>::MIN
+        + 4;
     fn put(&self, out: &mut Vec<u8>) -> Result<()> {
         self.id.put(out)?;
         self.component.put(out)?;
@@ -872,7 +944,16 @@ pub struct PlayerPose {
 }
 
 impl Wire for PlayerPose {
-    const MIN: usize = <Hash as Wire>::MIN + <SessionId as Wire>::MIN + <u64 as Wire>::MIN + <u64 as Wire>::MIN + <Vec3 as Wire>::MIN + <i16 as Wire>::MIN + <i16 as Wire>::MIN + <Velocity as Wire>::MIN + <u8 as Wire>::MIN + <u16 as Wire>::MIN;
+    const MIN: usize = <Hash as Wire>::MIN
+        + <SessionId as Wire>::MIN
+        + <u64 as Wire>::MIN
+        + <u64 as Wire>::MIN
+        + <Vec3 as Wire>::MIN
+        + <i16 as Wire>::MIN
+        + <i16 as Wire>::MIN
+        + <Velocity as Wire>::MIN
+        + <u8 as Wire>::MIN
+        + <u16 as Wire>::MIN;
     fn put(&self, out: &mut Vec<u8>) -> Result<()> {
         self.author.put(out)?;
         self.session.put(out)?;
@@ -914,7 +995,13 @@ pub struct TerrainTile {
 }
 
 impl Wire for TerrainTile {
-    const MIN: usize = <ChunkKey as Wire>::MIN + <u32 as Wire>::MIN + <u8 as Wire>::MIN + <Vec3 as Wire>::MIN + <u32 as Wire>::MIN + 4 + <MaterialId as Wire>::MIN;
+    const MIN: usize = <ChunkKey as Wire>::MIN
+        + <u32 as Wire>::MIN
+        + <u8 as Wire>::MIN
+        + <Vec3 as Wire>::MIN
+        + <u32 as Wire>::MIN
+        + 4
+        + <MaterialId as Wire>::MIN;
     fn put(&self, out: &mut Vec<u8>) -> Result<()> {
         self.chunk.put(out)?;
         self.epoch.put(out)?;
@@ -1074,10 +1161,24 @@ impl Checked for TerrainQuery {
         let s = &self.sample;
         epoch(q.epoch, m)?;
         require(q.layer <= 1, RecordError::UnknownKind)?;
-        require(s.quality <= 1 && s.biome <= 3 && s.soil <= 3 && s.resource <= 3, RecordError::UnknownKind)?;
-        require([s.moisture, s.flood_risk, s.suitability].into_iter().all(|v| v <= 1000), RecordError::OutOfBounds)?;
-        require(q.layer != 0 || s.natural_y == s.surface_y, RecordError::NonCanonical)?;
-        for y in [Some(s.natural_y), Some(s.surface_y), s.water_y].into_iter().flatten() {
+        require(
+            s.quality <= 1 && s.biome <= 3 && s.soil <= 3 && s.resource <= 3,
+            RecordError::UnknownKind,
+        )?;
+        require(
+            [s.moisture, s.flood_risk, s.suitability]
+                .into_iter()
+                .all(|v| v <= 1000),
+            RecordError::OutOfBounds,
+        )?;
+        require(
+            q.layer != 0 || s.natural_y == s.surface_y,
+            RecordError::NonCanonical,
+        )?;
+        for y in [Some(s.natural_y), Some(s.surface_y), s.water_y]
+            .into_iter()
+            .flatten()
+        {
             global(Vec3 { x: q.x, y, z: q.z }, m)?;
         }
         if let Some((x, z)) = s.drainage_to {
@@ -1097,8 +1198,16 @@ impl Checked for HistoryGraph {
             id(&e.id)?;
             id(&e.subject)?;
             global(e.anchor, m)?;
-            require(e.epoch <= self.final_epoch && e.maintenance <= 1000, RecordError::OutOfBounds)?;
-            require(Stage::try_from(e.stage).is_ok() && (1..=9).contains(&e.kind) && (1..=7).contains(&e.cause), RecordError::UnknownKind)?;
+            require(
+                e.epoch <= self.final_epoch && e.maintenance <= 1000,
+                RecordError::OutOfBounds,
+            )?;
+            require(
+                Stage::try_from(e.stage).is_ok()
+                    && (1..=9).contains(&e.kind)
+                    && (1..=7).contains(&e.cause),
+                RecordError::UnknownKind,
+            )?;
             require(e.predecessors.len() <= 64, RecordError::ResourceLimit)?;
             sorted(e.predecessors.iter().copied())?;
             if let Some(parcel) = e.parcel {
@@ -1110,7 +1219,10 @@ impl Checked for HistoryGraph {
                 let prior = seen.get(p).ok_or(RecordError::MissingDependency)?;
                 require(*prior < (e.epoch, e.stage), RecordError::NonCanonical)?;
             }
-            require(seen.insert(e.id, (e.epoch, e.stage)).is_none(), RecordError::NonCanonical)?;
+            require(
+                seen.insert(e.id, (e.epoch, e.stage)).is_none(),
+                RecordError::NonCanonical,
+            )?;
         }
         Ok(())
     }
@@ -1159,9 +1271,26 @@ impl Checked for GradeOverlay {
     fn check(&self, m: &Manifest) -> Result<()> {
         id(&self.parcel)?;
         epoch(self.epoch, m)?;
-        require(self.min_x < self.max_x && self.min_z < self.max_z, RecordError::OutOfBounds)?;
-        global(Vec3 { x: self.min_x, y: 0, z: self.min_z }, m)?;
-        global(Vec3 { x: self.max_x, y: 0, z: self.max_z }, m)
+        require(
+            self.min_x < self.max_x && self.min_z < self.max_z,
+            RecordError::OutOfBounds,
+        )?;
+        global(
+            Vec3 {
+                x: self.min_x,
+                y: 0,
+                z: self.min_z,
+            },
+            m,
+        )?;
+        global(
+            Vec3 {
+                x: self.max_x,
+                y: 0,
+                z: self.max_z,
+            },
+            m,
+        )
     }
 }
 impl Checked for Portal {
@@ -1171,7 +1300,10 @@ impl Checked for Portal {
         bounds(self.opening)?;
         require((1..=4).contains(&self.kind), RecordError::UnknownKind)?;
         require(self.waypoints.len() <= 128, RecordError::ResourceLimit)?;
-        require(self.blocked || !self.waypoints.is_empty(), RecordError::NonCanonical)
+        require(
+            self.blocked || !self.waypoints.is_empty(),
+            RecordError::NonCanonical,
+        )
     }
 }
 impl Checked for BuildingPlan {
@@ -1183,7 +1315,12 @@ impl Checked for BuildingPlan {
         local_bounds(self.bounds, self.origin, m)?;
         require(self.typology == 1, RecordError::UnknownKind)?;
         require((1..=256).contains(&self.floors), RecordError::OutOfBounds)?;
-        require(self.components.len() <= 65_536 && self.rooms.len() <= 4096 && self.portals.len() <= 8192, RecordError::ResourceLimit)?;
+        require(
+            self.components.len() <= 65_536
+                && self.rooms.len() <= 4096
+                && self.portals.len() <= 8192,
+            RecordError::ResourceLimit,
+        )?;
         sorted(self.components.iter().map(|c| c.id))?;
         sorted(self.rooms.iter().map(|r| r.id))?;
         sorted(self.portals.iter().map(|p| p.id))?;
@@ -1194,20 +1331,29 @@ impl Checked for BuildingPlan {
             require(ids.insert(c.id), RecordError::NonCanonical)?;
             require((1..=6).contains(&c.role), RecordError::UnknownKind)?;
             local_bounds(c.bounds, self.origin, m)?;
-            require(contains_bounds(self.bounds, c.bounds), RecordError::OutOfBounds)?;
+            require(
+                contains_bounds(self.bounds, c.bounds),
+                RecordError::OutOfBounds,
+            )?;
         }
         for r in &self.rooms {
             id(&r.id)?;
             require(ids.insert(r.id), RecordError::NonCanonical)?;
             rooms.insert(r.id);
             local_bounds(r.bounds, self.origin, m)?;
-            require(contains_bounds(self.bounds, r.bounds), RecordError::OutOfBounds)?;
+            require(
+                contains_bounds(self.bounds, r.bounds),
+                RecordError::OutOfBounds,
+            )?;
         }
         for p in &self.portals {
             p.check(m)?;
             require(ids.insert(p.id), RecordError::NonCanonical)?;
             for endpoint in [p.from, p.to] {
-                require(endpoint == [0; 32] || rooms.contains(&endpoint), RecordError::MissingDependency)?;
+                require(
+                    endpoint == [0; 32] || rooms.contains(&endpoint),
+                    RecordError::MissingDependency,
+                )?;
             }
             local_bounds(p.opening, self.origin, m)?;
             for v in &p.waypoints {
@@ -1222,19 +1368,43 @@ impl Checked for MeshBatch {
         id(&self.source_hash)?;
         chunk_origin(self.chunk, m)?;
         global(self.origin, m)?;
-        require(self.vertices.len() <= 1_048_576 && self.indices.len() <= 3_145_728 && self.spans.len() <= 65_536, RecordError::ResourceLimit)?;
+        require(
+            self.vertices.len() <= 1_048_576
+                && self.indices.len() <= 3_145_728
+                && self.spans.len() <= 65_536,
+            RecordError::ResourceLimit,
+        )?;
         for v in &self.vertices {
-            translated(self.origin, Vec3 { x: i64::from(v.x), y: i64::from(v.y), z: i64::from(v.z) }, m)?;
+            translated(
+                self.origin,
+                Vec3 {
+                    x: i64::from(v.x),
+                    y: i64::from(v.y),
+                    z: i64::from(v.z),
+                },
+                m,
+            )?;
         }
         require(self.indices.len() % 3 == 0, RecordError::NonCanonical)?;
-        require(self.indices.iter().all(|&i| (i as usize) < self.vertices.len()), RecordError::OutOfBounds)?;
+        require(
+            self.indices
+                .iter()
+                .all(|&i| (i as usize) < self.vertices.len()),
+            RecordError::OutOfBounds,
+        )?;
         let mut end = 0u32;
         for span in &self.spans {
             id(&span.component)?;
-            require(span.first_index == end && span.count > 0 && span.count % 3 == 0, RecordError::NonCanonical)?;
+            require(
+                span.first_index == end && span.count > 0 && span.count % 3 == 0,
+                RecordError::NonCanonical,
+            )?;
             end = end.checked_add(span.count).ok_or(RecordError::Overflow)?;
         }
-        require(end as usize == self.indices.len(), RecordError::NonCanonical)
+        require(
+            end as usize == self.indices.len(),
+            RecordError::NonCanonical,
+        )
     }
 }
 impl Checked for Collider {
@@ -1258,20 +1428,48 @@ impl Checked for PlayerPose {
         id(&self.author)?;
         require(self.session != [0; 16], RecordError::InvalidId)?;
         global(self.feet, m)?;
-        require((-18_000..18_000).contains(&self.yaw) && (-9000..=9000).contains(&self.pitch), RecordError::OutOfBounds)?;
-        require([self.velocity.0, self.velocity.1, self.velocity.2].into_iter().all(|v| v.unsigned_abs() <= 3000), RecordError::OutOfBounds)?;
-        require(self.stance <= 2 && self.flags == 0, RecordError::UnknownKind)
+        require(
+            (-18_000..18_000).contains(&self.yaw) && (-9000..=9000).contains(&self.pitch),
+            RecordError::OutOfBounds,
+        )?;
+        require(
+            [self.velocity.0, self.velocity.1, self.velocity.2]
+                .into_iter()
+                .all(|v| v.unsigned_abs() <= 3000),
+            RecordError::OutOfBounds,
+        )?;
+        require(
+            self.stance <= 2 && self.flags == 0,
+            RecordError::UnknownKind,
+        )
     }
 }
 impl Checked for TerrainTile {
     fn check(&self, m: &Manifest) -> Result<()> {
         epoch(self.epoch, m)?;
         require(self.layer <= 1, RecordError::UnknownKind)?;
-        require(self.step_cm == 1000 && self.heights.len() == 121, RecordError::NonCanonical)?;
-        require(matches!(self.material, MaterialId::Concrete | MaterialId::Asphalt), RecordError::UnknownKind)?;
-        require(self.origin == chunk_origin(self.chunk, m)?, RecordError::NonCanonical)?;
+        require(
+            self.step_cm == 1000 && self.heights.len() == 121,
+            RecordError::NonCanonical,
+        )?;
+        require(
+            matches!(self.material, MaterialId::Concrete | MaterialId::Asphalt),
+            RecordError::UnknownKind,
+        )?;
+        require(
+            self.origin == chunk_origin(self.chunk, m)?,
+            RecordError::NonCanonical,
+        )?;
         for (i, &y) in self.heights.iter().enumerate() {
-            translated(self.origin, Vec3 { x: (i % 11) as i64 * 1000, y, z: (i / 11) as i64 * 1000 }, m)?;
+            translated(
+                self.origin,
+                Vec3 {
+                    x: (i % 11) as i64 * 1000,
+                    y,
+                    z: (i / 11) as i64 * 1000,
+                },
+                m,
+            )?;
         }
         Ok(())
     }
