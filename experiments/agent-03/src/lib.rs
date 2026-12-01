@@ -4,6 +4,8 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
 
+pub mod c1;
+
 pub const REGION_STEPS: usize = 16;
 pub const REGIONS_PER_MACRO: i32 = 16;
 pub const MACRO_STEPS: usize = REGION_STEPS * REGIONS_PER_MACRO as usize;
@@ -68,33 +70,39 @@ fn fade(t: i64) -> i64 {
 }
 
 fn lerp(a: i64, b: i64, t: i64) -> i64 {
-    a + (b - a) * t / 1000
+    a + ((b - a) * t).div_euclid(1000)
 }
 
-fn field(seed: u64, x: i64, y: i64, scale: i64, stage: u64) -> i64 {
+fn field(
+    sample: &impl Fn(i64, i64, i64, u64) -> i64,
+    x: i64,
+    y: i64,
+    scale: i64,
+    stage: u64,
+) -> i64 {
     let ix = x.div_euclid(scale);
     let iy = y.div_euclid(scale);
     let tx = fade(x.rem_euclid(scale) * 1000 / scale);
     let ty = fade(y.rem_euclid(scale) * 1000 / scale);
     let a = lerp(
-        lattice(seed, ix, iy, stage),
-        lattice(seed, ix + 1, iy, stage),
+        sample(ix, iy, scale, stage),
+        sample(ix + 1, iy, scale, stage),
         tx,
     );
     let b = lerp(
-        lattice(seed, ix, iy + 1, stage),
-        lattice(seed, ix + 1, iy + 1, stage),
+        sample(ix, iy + 1, scale, stage),
+        sample(ix + 1, iy + 1, scale, stage),
         tx,
     );
     lerp(a, b, ty)
 }
 
-fn elevation(seed: u64, x: i64, y: i64) -> i32 {
-    let continent = field(seed, x, y, 512, 1);
-    let uplift = field(seed, x, y, 128, 2).max(0);
-    let ridge = 1000 - field(seed, x, y, 64, 3).abs();
-    let rolling = field(seed, x, y, 24, 4);
-    let detail = field(seed, x, y, 6, 5);
+fn elevation(sample: &impl Fn(i64, i64, i64, u64) -> i64, x: i64, y: i64) -> i32 {
+    let continent = field(sample, x, y, 512, 1);
+    let uplift = field(sample, x, y, 128, 2).max(0);
+    let ridge = 1000 - field(sample, x, y, 64, 3).abs();
+    let rolling = field(sample, x, y, 24, 4);
+    let detail = field(sample, x, y, 6, 5);
     // Centimeters. Large-scale coast/uplift plus coherent shorter variation.
     (continent * 70 + uplift * ridge / 1000 * 100 + rolling * 13 + detail * 3 + 10_000) as i32
 }
@@ -193,6 +201,99 @@ fn drain(h: &[i32], rain: &[u32], ocean: &[bool], n: usize) -> Drainage {
     }
 }
 
+// The same generator is used by the legacy macro and the multi-macro basin.
+// Callers supply a bounded stage sampler; canonical C1 callers use A01.
+fn generate_samples(
+    sample: &impl Fn(i64, i64, i64, u64) -> i64,
+    ox: i64,
+    oy: i64,
+    n: usize,
+) -> Vec<Sample> {
+    let len = n * n;
+    let coord = |i: usize| (ox + (i % n) as i64, oy + (i / n) as i64);
+    let mut h = Vec::with_capacity(len);
+    let mut rain = Vec::with_capacity(len);
+    for i in 0..len {
+        let (x, y) = coord(i);
+        h.push(elevation(sample, x, y));
+        let moisture = score(500 + field(sample, x, y, 160, 6) / 2);
+        rain.push(1 + u32::from(moisture) * 15 / 1000);
+    }
+    let ocean = coastal_ocean(&h, n);
+    let d = drain(&h, &rain, &ocean, n);
+    debug_assert_eq!(d.order.len(), len);
+    let mut samples = Vec::with_capacity(len);
+    for i in 0..len {
+        let (x, y) = coord(i);
+        let z = h[i];
+        // One-sample global halo for slope, including macro edges.
+        let dz = [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
+            .into_iter()
+            .map(|(a, b)| (i64::from(z) - i64::from(elevation(sample, a, b))).abs())
+            .max()
+            .unwrap_or(0);
+        let slope = (dz * 1000 / STEP_CM).min(i64::from(u16::MAX)) as u16;
+        let moisture = score(500 + field(sample, x, y, 160, 6) / 2);
+        let temperature =
+            score(650 + field(sample, x, y, 256, 7) / 4 - i64::from(z.max(0)) / 500);
+        let rock = score(500 + field(sample, x, y, 96, 8) / 2);
+        let minerals = score(500 + field(sample, x, y, 48, 9) / 3 + i64::from(rock) / 5 - 100);
+        let soil =
+            score(700 + i64::from(moisture) / 4 - i64::from(rock) / 3 - i64::from(slope));
+        let water = if ocean[i] {
+            Water::Ocean
+        } else if d.filled[i] > z {
+            Water::Lake
+        } else if d.flow[i] >= RIVER_THRESHOLD {
+            Water::River
+        } else {
+            Water::Land
+        };
+        let wet_neighbor = neighbors(i, n)
+            .into_iter()
+            .flatten()
+            .any(|j| ocean[j] || d.filled[j] > h[j] || d.flow[j] >= RIVER_THRESHOLD);
+        let risk = if water != Water::Land {
+            1000
+        } else if wet_neighbor {
+            score(700 - i64::from(slope))
+        } else {
+            score(200 - i64::from(slope) / 2 - i64::from(z.max(0)) / 1000)
+        };
+        let suitability = if water != Water::Land {
+            0
+        } else {
+            score(
+                400 + i64::from(soil) / 2
+                    + i64::from(minerals) / 6
+                    + if wet_neighbor { 150 } else { 0 }
+                    - i64::from(slope) * 2
+                    - i64::from(risk) / 2,
+            )
+        };
+        samples.push(Sample {
+            x,
+            y,
+            natural_cm: z,
+            slope_permille: slope,
+            temperature,
+            moisture,
+            rock,
+            soil,
+            minerals,
+            rainfall: rain[i],
+            drainage_cm: d.filled[i],
+            discharge: d.flow[i],
+            downstream: (d.parent[i] != NONE).then(|| coord(d.parent[i])),
+            outlet: coord(d.outlet[i]),
+            water,
+            flood_risk: risk,
+            suitability,
+        });
+    }
+    samples
+}
+
 #[derive(Debug)]
 pub struct MacroTerrain {
     pub seed: u64,
@@ -208,88 +309,7 @@ impl MacroTerrain {
         }
         let ox = i64::from(mx) * MACRO_STEPS as i64;
         let oy = i64::from(my) * MACRO_STEPS as i64;
-        let len = SIDE * SIDE;
-        let coord = |i: usize| (ox + (i % SIDE) as i64, oy + (i / SIDE) as i64);
-        let mut h = Vec::with_capacity(len);
-        let mut rain = Vec::with_capacity(len);
-        for i in 0..len {
-            let (x, y) = coord(i);
-            h.push(elevation(seed, x, y));
-            let moisture = score(500 + field(seed, x, y, 160, 6) / 2);
-            rain.push(1 + u32::from(moisture) * 15 / 1000);
-        }
-        let ocean = coastal_ocean(&h, SIDE);
-        let d = drain(&h, &rain, &ocean, SIDE);
-        debug_assert_eq!(d.order.len(), len);
-        let mut samples = Vec::with_capacity(len);
-        for i in 0..len {
-            let (x, y) = coord(i);
-            let z = h[i];
-            // One-sample global halo for slope, including macro edges.
-            let dz = [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
-                .into_iter()
-                .map(|(a, b)| (i64::from(z) - i64::from(elevation(seed, a, b))).abs())
-                .max()
-                .unwrap_or(0);
-            let slope = (dz * 1000 / STEP_CM).min(i64::from(u16::MAX)) as u16;
-            let moisture = score(500 + field(seed, x, y, 160, 6) / 2);
-            let temperature =
-                score(650 + field(seed, x, y, 256, 7) / 4 - i64::from(z.max(0)) / 500);
-            let rock = score(500 + field(seed, x, y, 96, 8) / 2);
-            let minerals = score(500 + field(seed, x, y, 48, 9) / 3 + i64::from(rock) / 5 - 100);
-            let soil =
-                score(700 + i64::from(moisture) / 4 - i64::from(rock) / 3 - i64::from(slope));
-            let water = if ocean[i] {
-                Water::Ocean
-            } else if d.filled[i] > z {
-                Water::Lake
-            } else if d.flow[i] >= RIVER_THRESHOLD {
-                Water::River
-            } else {
-                Water::Land
-            };
-            let wet_neighbor = neighbors(i, SIDE)
-                .into_iter()
-                .flatten()
-                .any(|j| ocean[j] || d.filled[j] > h[j] || d.flow[j] >= RIVER_THRESHOLD);
-            let risk = if water != Water::Land {
-                1000
-            } else if wet_neighbor {
-                score(700 - i64::from(slope))
-            } else {
-                score(200 - i64::from(slope) / 2 - i64::from(z.max(0)) / 1000)
-            };
-            let suitability = if water != Water::Land {
-                0
-            } else {
-                score(
-                    400 + i64::from(soil) / 2
-                        + i64::from(minerals) / 6
-                        + if wet_neighbor { 150 } else { 0 }
-                        - i64::from(slope) * 2
-                        - i64::from(risk) / 2,
-                )
-            };
-            samples.push(Sample {
-                x,
-                y,
-                natural_cm: z,
-                slope_permille: slope,
-                temperature,
-                moisture,
-                rock,
-                soil,
-                minerals,
-                rainfall: rain[i],
-                drainage_cm: d.filled[i],
-                discharge: d.flow[i],
-                downstream: (d.parent[i] != NONE).then(|| coord(d.parent[i])),
-                outlet: coord(d.outlet[i]),
-                water,
-                flood_risk: risk,
-                suitability,
-            });
-        }
+        let samples = generate_samples(&|x, y, _, stage| lattice(seed, x, y, stage), ox, oy, SIDE);
         Ok(Self {
             seed,
             mx,
