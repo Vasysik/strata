@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from PIL import Image, ImageChops
+from gpu_evidence import validate_gpu, batch_keys
 
 
 def main():
@@ -15,7 +16,9 @@ def main():
     meta=json.loads((a.site/"material-atlas.json").read_text())
     review=json.loads((a.site/"review.json").read_text())
     build=json.loads((a.site/"review-build.json").read_text())
-    a.out.mkdir(parents=True,exist_ok=True)
+    a.out.mkdir(parents=True,exist_ok=False)
+    if {v["name"] for v in review.get("interior_views",[])}!={"entry","stairs","apartment"}:
+        raise ValueError("S1 comparison requires actual passed interior route viewpoints")
     errors=[]
     with sync_playwright() as pw:
         browser=pw.chromium.launch(args=["--enable-unsafe-swiftshader"])
@@ -31,6 +34,8 @@ def main():
             page.wait_for_function("""previous => window.STRATA_A06_REVIEW.stats().frames > previous+2""",arg=previous)
             result=page.evaluate("""() => {const r=window.STRATA_A06_REVIEW;
                 return {mode:r.mode,camera:r.camera,digests:r.digests[r.mode],stats:r.stats()};}""")
+            result["audit"]=page.evaluate("window.STRATA_A06_REVIEW.audit()")
+            validate_gpu(result["audit"],review,result["digests"])
             s=result["stats"]
             assert result["mode"]==mode and result["camera"]==camera
             assert s["ready"] and s["depthTest"]["passed"] and s["backend"]=="WebGL2"
@@ -54,6 +59,7 @@ def main():
             for key in ("worldId","sourceHashes","camera","triangles","gpuMeshBytes","backend"):
                 assert before["stats"][key]==after["stats"][key],("comparison changed scene",key)
             assert before["camera"]==after["camera"]
+            assert batch_keys(before["audit"]["gpu"]["batches"])==batch_keys(after["audit"]["gpu"]["batches"]), "actual GPU geometry changed"
             assert after["digests"]=={"albedo":meta["albedo"]["sha256"],"roughness":meta["roughness"]["sha256"]}
             assert before["digests"]!=after["digests"]
             with Image.open(a.out/before_name) as b, Image.open(a.out/after_name) as c:
@@ -75,7 +81,7 @@ def main():
             "a02_sha":build["a02_sha"],"views":comparisons,
             "route_trace_sha256":review.get("route_trace_sha256"),
             "interior_review_captured":set(comparisons)=={"exterior","entry","stairs","apartment"},
-            "manual_legibility":"pending"},indent=2))
+            "manual_legibility":"pending", "actual_webgl2_readback":True},indent=2))
         browser.close()
 
 
