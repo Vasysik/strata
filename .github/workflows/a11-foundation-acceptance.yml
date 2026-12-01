@@ -1,0 +1,59 @@
+name: A11 separate foundation acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/a11-foundation-acceptance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exact:
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'work/a11-')
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {agent: '01', pr: 14, sha: b10d1cf283fc936ee3e3c2b36e004a495b2fd455, runner: ubuntu-24.04}
+          - {agent: '01', pr: 14, sha: b10d1cf283fc936ee3e3c2b36e004a495b2fd455, runner: ubuntu-24.04-arm}
+          - {agent: '02', pr: 16, sha: 8362157aefbdec0ae31cd7784d1a73781bd4ebd0, runner: ubuntu-24.04}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: qa
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          path: subject
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown
+      - if: matrix.runner == 'ubuntu-24.04'
+        run: |
+          python -m pip install playwright==1.51.0 pillow==11.1.0
+          python -m playwright install --with-deps chromium firefox
+      - env:
+          RUSTUP_TOOLCHAIN: '1.85.1'
+          AGENT: ${{ matrix.agent }}
+          SHA: ${{ matrix.sha }}
+          PR: ${{ matrix.pr }}
+          ARCH: ${{ matrix.runner == 'ubuntu-24.04-arm' && 'aarch64' || 'x86_64' }}
+        run: |
+          mkdir evidence
+          test "$(git -C subject rev-parse HEAD)" = "$SHA"
+          test "$(uname -m)" = "$ARCH"
+          printf 'agent=%s\npr=%s\nsha=%s\n' "$AGENT" "$PR" "$SHA" > evidence/source.txt
+          bash qa/tools/qa/run-experiment.sh "$AGENT" subject evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: foundation-pr${{ matrix.pr }}-${{ matrix.sha }}-${{ matrix.runner }}
+          path: evidence/

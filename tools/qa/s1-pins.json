@@ -1,17 +1,20 @@
 {
   "repository": "Vasysik/strata",
-  "candidate": "s1-stabilization-002",
   "base": "202e42ebb6d316a8dd2879b2d46fdbaac43646af",
-  "qa_parent": "1f8cd1729dd325777b0009ddefebe4d3c0d0dbbb",
   "toolchain": "1.85.1",
+  "stage": "s1-stabilization-003-review",
   "agents": {
     "10": {
       "pr": 15,
-      "sha": "6503e4b58615b3b828d02b2f7f49cf2e6fdaf656"
+      "sha": "ef9fef8ab55be84737b8089f80332ce534151a97"
+    },
+    "11": {
+      "pr": 21,
+      "sha": "6b811494027eb5a0c4e93044023c7908905c016d"
     },
     "00": {
       "pr": 22,
-      "sha": "d920a67b498fb1613d20b530f76f1da9a3f83876"
+      "sha": "3024c66d56161ab57adfdcfc61d0576a7909c7a7"
     },
     "01": {
       "pr": 14,
@@ -27,11 +30,11 @@
     },
     "04": {
       "pr": 13,
-      "sha": "b01cba1a642ad7851dd348f4bee08bcbf966878a"
+      "sha": "b0427f80cbcbb08ecb424a4a71b29832d716def9"
     },
     "05": {
       "pr": 24,
-      "sha": "c5de35d2ae98b1977ba167a86ef3b878385135dc"
+      "sha": "735436ae6f8bd0640f9684768e5a03dc7411b6e6"
     },
     "06": {
       "pr": 18,
@@ -43,13 +46,93 @@
     },
     "08": {
       "pr": 23,
-      "sha": "bd0c426ce3040e0c04b1fc69226ce3ee1bda6ef6"
+      "sha": "34784a286417b642961004658b466c2b48390cf6"
     },
     "09": {
       "pr": 19,
-      "sha": "92636dbbe40ee022cccda6b4904728f276c3f982"
+      "sha": "dc2267a6e8bab60cb9f71e515dd815b550b79f0d"
     }
   },
-  "previous_candidate": "s1-stabilization-001",
-  "reason": "QA-only ownership extraction and browser packaging correction; producer pins unchanged"
+  "source_policy": {
+    "semantic_doc_ref": "3024c66d56161ab57adfdcfc61d0576a7909c7a7",
+    "metadata_ref": "pin immutable commit containing final inventory and this file; agent 00 SHA selects unchanged semantic docs only",
+    "inventory": "S1-FREEZE-SOURCES.tsv",
+    "required_roles": [
+      "terrain",
+      "history",
+      "architecture",
+      "decay"
+    ],
+    "existing_production_roles": [
+      "terrain",
+      "history",
+      "architecture"
+    ],
+    "missing_production_roles": [
+      "decay"
+    ],
+    "root_membership_lock": "A01 b10d1cf root still only foundation; staged real members terrain/history/architecture then decay, A01-owned Cargo-generated lock and exact new provenance; no fabricated roles",
+    "inventory_sha256": "6c7d7c38febff1daefa5ae1732e6b871098d434686def44a1ff6302085a472b4",
+    "inventory_count": 80,
+    "source_review_status": "actual origin bytes audited; staged candidate not verified; full production closure missing"
+  },
+  "network": {
+    "E1_spec": "7b3943802decec98a193af6ff5b1ecf5d3b71bec",
+    "enabled": false
+  },
+  "freeze": "Frozen A00 successor review input (not yet executed); QA 001 and 002 immutable historical runs. No new feature, format, seed or region changes. New SHA needs explicitly reviewed successor and complete re-verification; never auto-follow heads.",
+  "owner_paths": {
+    "10": [
+      "experiments/agent-10"
+    ],
+    "11": [
+      "tools/qa",
+      "tests/qa"
+    ],
+    "00": [
+      "docs/coordination/C1.md",
+      "docs/coordination/S1-PARAMS-v1.txt"
+    ],
+    "01": [
+      "Cargo.toml",
+      "Cargo.lock",
+      "rust-toolchain.toml",
+      "crates/strata-core",
+      "crates/strata-math",
+      "crates/strata-world",
+      "crates/strata-web"
+    ],
+    "03": [
+      "crates/strata-terrain",
+      "experiments/agent-03"
+    ],
+    "04": [
+      "crates/strata-history",
+      "experiments/agent-04"
+    ],
+    "05": [
+      "crates/strata-architecture",
+      "experiments/agent-05"
+    ],
+    "06": [
+      "crates/strata-decay",
+      "experiments/agent-06"
+    ],
+    "02": [
+      "experiments/agent-02"
+    ],
+    "07": [
+      "experiments/agent-07"
+    ],
+    "08": [
+      "experiments/agent-08"
+    ],
+    "09": [
+      "experiments/agent-09"
+    ]
+  },
+  "candidate": "s1-stabilization-003-review",
+  "review_ref": "ff932535c94c63f111bc59fea7786659140a027b",
+  "qa_parent": "6b811494027eb5a0c4e93044023c7908905c016d",
+  "review_only": true
 }

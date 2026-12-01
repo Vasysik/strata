@@ -19,7 +19,7 @@ jobs:
         include:
           - agent: '00'
             pr: 22
-            sha: 'd920a67b498fb1613d20b530f76f1da9a3f83876'
+            sha: '3024c66d56161ab57adfdcfc61d0576a7909c7a7'
             runner: ubuntu-24.04
           - agent: '01'
             pr: 14
@@ -35,11 +35,11 @@ jobs:
             runner: ubuntu-24.04
           - agent: '04'
             pr: 13
-            sha: 'b01cba1a642ad7851dd348f4bee08bcbf966878a'
+            sha: 'b0427f80cbcbb08ecb424a4a71b29832d716def9'
             runner: ubuntu-24.04
           - agent: '05'
             pr: 24
-            sha: 'c5de35d2ae98b1977ba167a86ef3b878385135dc'
+            sha: '735436ae6f8bd0640f9684768e5a03dc7411b6e6'
             runner: ubuntu-24.04
           - agent: '06'
             pr: 18
@@ -51,15 +51,15 @@ jobs:
             runner: ubuntu-24.04
           - agent: '08'
             pr: 23
-            sha: 'bd0c426ce3040e0c04b1fc69226ce3ee1bda6ef6'
+            sha: '8360ae44f0bf16b2e781b382e836deed3b710185'
             runner: ubuntu-24.04
           - agent: '09'
             pr: 19
-            sha: '92636dbbe40ee022cccda6b4904728f276c3f982'
+            sha: 'dc2267a6e8bab60cb9f71e515dd815b550b79f0d'
             runner: ubuntu-24.04
           - agent: '10'
             pr: 15
-            sha: '6503e4b58615b3b828d02b2f7f49cf2e6fdaf656'
+            sha: 'ef9fef8ab55be84737b8089f80332ce534151a97'
             runner: ubuntu-24.04
           - agent: '01'
             pr: 14
@@ -85,9 +85,16 @@ jobs:
       - name: Install agreed C1 toolchain
         run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown
       - name: Browser prerequisites
-        if: contains(fromJSON('["02","03","04","05","06","07","08","10"]'), matrix.agent) || (matrix.agent == '01' && matrix.runner == 'ubuntu-24.04')
+        if: contains(fromJSON('["02","03","04","05","06","07","08","09","10"]'), matrix.agent) || (matrix.agent == '01' && matrix.runner == 'ubuntu-24.04')
         run: |
-          python -m pip install playwright==1.51.0 pillow==11.1.0
+          if [[ '${{ matrix.agent }}' == '08' ]]; then
+            python -m pip install -r subject/experiments/agent-08/requirements-ci.txt pillow==11.1.0
+          elif [[ '${{ matrix.agent }}' == '09' ]]; then
+            python -m pip install playwright==1.55.0 pillow==11.1.0
+          else
+            python -m pip install playwright==1.51.0 pillow==11.1.0
+          fi
+          python -m pip show playwright
           python -m playwright install --with-deps chromium firefox
       - name: Verify snapshot and run actual checks
         env:

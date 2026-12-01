@@ -19,7 +19,7 @@ qa=Path(__file__).resolve().parent
 evidence.mkdir(parents=True,exist_ok=True)
 work.mkdir(parents=True,exist_ok=False)
 shutil.copyfile(pins_file,evidence/"pins.json")
-assert re.fullmatch(r"s1-stabilization-[0-9]{3}",pins["candidate"])
+assert re.fullmatch(r"s1-stabilization-[0-9]{3}(?:-review)?",pins["candidate"])
 (evidence/"candidate-id.txt").write_text(pins["candidate"]+" "+hashlib.sha256(pins_file.read_bytes()).hexdigest()+"\n")
 (evidence/"qa-execution.json").write_text(json.dumps({k:os.environ.get(k) for k in ("GITHUB_SHA","GITHUB_RUN_ID","GITHUB_RUN_ATTEMPT","GITHUB_WORKFLOW_SHA")},indent=2))
 state={}
@@ -49,28 +49,43 @@ repo=work/"objects"
 subprocess.run(["git","init","-q",str(repo)],check=True)
 subprocess.run(["git","-C",str(repo),"remote","add","origin","https://github.com/Vasysik/strata.git"],check=True)
 src=work/"source";src.mkdir()
-# Export only explicitly owned paths; never merge/checkout other branches or run their workflows.
-for agent,entry in sorted(pins["agents"].items()):
-    sha=entry["sha"]
-    assert re.fullmatch(r"[a-f0-9]{40}",sha)
+# A00 review metadata is separate from semantic document commits.
+# Export explicit ownership paths. A11 itself is the executing harness, not a generator.
+def git(*args):
+    return subprocess.check_output(["git","-C",str(repo),*args])
+def fetch(sha):
+    assert re.fullmatch("[a-f0-9]{40}",sha)
     subprocess.run(["git","-C",str(repo),"fetch","--no-tags","--depth=1","origin",sha],check=True)
-    assert subprocess.check_output(["git","-C",str(repo),"rev-parse","FETCH_HEAD"],text=True).strip()==sha
-    if agent=="01":
-        paths=["Cargo.toml","Cargo.lock","rust-toolchain.toml","crates","experiments/agent-01"]
-    elif agent=="00":
-        paths=["docs/coordination","experiments/agent-00"]
-    elif agent=="03":
-        paths=["experiments/agent-03","crates/strata-terrain"]
-    elif agent=="04":
-        paths=["experiments/agent-04","crates/strata-history"]
-    else:
-        paths=["experiments/agent-"+agent]
-    listing=subprocess.check_output(["git","-C",str(repo),"ls-tree","-r",sha,"--",*paths],text=True)
-    assert listing and all(line.split()[0] in ("100644","100755") for line in listing.splitlines())
-    # git archive contains only tracked paths from the immutable commit.
-    p=subprocess.Popen(["git","-C",str(repo),"archive",sha,*paths],stdout=subprocess.PIPE)
-    subprocess.run(["tar","-xf","-","-C",str(src)],stdin=p.stdout,check=True)
-    p.stdout.close();assert p.wait()==0
+    assert git("rev-parse","FETCH_HEAD").decode().strip()==sha
+def export(sha,paths):
+    for path in paths:
+        listing=git("ls-tree","-r",sha,"--",path).decode().splitlines()
+        if not listing:
+            print("Missing owned path:",sha,path,flush=True)
+            continue
+        assert all(line.split()[0] in ("100644","100755") for line in listing)
+        for line in listing:
+            meta,name=line.split("\t",1)
+            rel=Path(name)
+            assert not rel.is_absolute() and ".." not in rel.parts
+            assert not (src/rel).exists(),f"overlapping ownership: {name}"
+            (src/rel).parent.mkdir(parents=True,exist_ok=True)
+            (src/rel).write_bytes(git("cat-file","blob",meta.split()[2]))
+fetch(pins["review_ref"])
+raw_pins=git("show",pins["review_ref"]+":docs/coordination/S1-FREEZE-PINS.json")
+review=json.loads(raw_pins)
+assert review["agents"]==pins["agents"] and review["base"]==pins["base"]
+inventory=git("show",pins["review_ref"]+":docs/coordination/"+review["source_policy"]["inventory"])
+assert hashlib.sha256(inventory).hexdigest()==review["source_policy"]["inventory_sha256"]
+(evidence/"A00-S1-FREEZE-PINS.json").write_bytes(raw_pins)
+(evidence/"S1-FREEZE-SOURCES.tsv").write_bytes(inventory)
+for agent,entry in sorted(pins["agents"].items()):
+    sha=entry["sha"];fetch(sha)
+    if agent=="11":continue
+    paths=list(review["owner_paths"][agent])
+    if agent=="00":paths.append("experiments/agent-00")
+    if agent=="01":paths.append("experiments/agent-01")
+    export(sha,paths)
 assert not any(p.is_symlink() for p in src.rglob("*")), "symlink in subject"
 # Base legacy sources are separate from semantic generator closure.
 base=pins["base"]
@@ -88,52 +103,42 @@ gate("core-fmt",cargo("fmt","--all","--","--check"),src,env=env)
 gate("core-clippy",cargo("clippy","--locked","--workspace","--all-targets","--","-D","warnings"),src,env=env)
 gate("nature-tests",cargo("test","--locked","--manifest-path","experiments/agent-03/Cargo.toml"),src,env=env)
 gate("nature-lib",cargo("build","--locked","--lib","--manifest-path","experiments/agent-03/Cargo.toml"),src,env=env)
-# Compute an exact proposal from real pinned blobs. This is NOT A00 approval.
-snapshot=src/"docs/coordination/S1-SOURCES-snapshot-v1.txt"
+# Audit the exact immutable 80-row A00 inventory without replacing it with a glob.
 reviewed=evidence/"reviewed-source-list.txt"
-shutil.copyfile(snapshot,evidence/snapshot.name)
-def owner(path):
-    parts=Path(path).parts
-    if parts[0]=="docs":return "00"
-    if parts[0]=="experiments":return parts[1][-2:]
-    if parts[:2]==("crates","strata-terrain"):return "03"
-    if parts[:2]==("crates","strata-history"):return "04"
-    return "01"
-def semantic(path):
-    p=Path(path);parts=p.parts
-    if path in ("Cargo.toml","Cargo.lock","rust-toolchain.toml","docs/coordination/C1.md","docs/coordination/S1-PARAMS-v1.txt"):return True
-    if parts[0]=="crates":return p.suffix==".rs" or p.name in ("Cargo.toml","Cargo.lock")
-    if parts[0]!="experiments" or owner(path) not in ("02","03","04","05","06","07"):return False
-    return p.suffix==".rs" or p.name in ("Cargo.toml","Cargo.lock","Cargo.toml.in","Cargo.lock.in","rust-toolchain.toml") or path.endswith("/s1/from_a04.py")
-proposal={}
-for f in sorted(src.rglob("*")):
-    if not f.is_file():continue
-    path=f.relative_to(src).as_posix()
-    if not semantic(path):continue
-    sha=pins["agents"][owner(path)]["sha"]
-    blob=subprocess.check_output(["git","-C",str(repo),"rev-parse",sha+":"+path],text=True).strip()
-    assert subprocess.check_output(["git","-C",str(repo),"cat-file","blob",blob])==f.read_bytes()
-    proposal[path]=(hashlib.sha256(f.read_bytes()).hexdigest(),sha,blob)
-ledger=evidence/"proposed-source-snapshot.txt"
-ledger.write_text("STRATA-S1-SOURCE-SNAPSHOT-v1\n"+"".join(" ".join((*proposal[path],path))+"\n" for path in sorted(proposal)))
-(evidence/"proposed-source-list.txt").write_text("".join(p+"\n" for p in sorted(proposal)))
-lines=snapshot.read_text().splitlines();assert lines[0]=="STRATA-S1-SOURCE-SNAPSHOT-v1"
-actual={}
-for line in lines[1:]:
-    digest,sha,blob,path=line.split(" ",3)
-    assert re.fullmatch(r"[a-f0-9]{64}",digest)
-    assert re.fullmatch(r"[a-f0-9]{40}",sha) and re.fullmatch(r"[a-f0-9]{40}",blob)
-    rel=Path(path);assert not rel.is_absolute() and ".." not in rel.parts and path not in actual
-    actual[path]=(digest,sha,blob)
-mismatches=[{"path":path,"reviewed":actual.get(path),"proposed":proposal.get(path)} for path in sorted(set(actual)|set(proposal)) if actual.get(path)!=proposal.get(path)]
-reviewed.write_text("".join(p+"\n" for p in sorted(actual)))
+rows=list(csv.DictReader(inventory.decode("ascii").splitlines(),delimiter="\t"))
+assert len(rows)==review["source_policy"]["inventory_count"]
+paths=[row["path"] for row in rows]
+assert paths==sorted(set(paths))
+mismatches=[]
+for row in rows:
+    path=row["path"];sha=row["origin_commit"];agent=row["owner"]
+    rel=Path(path)
+    assert not rel.is_absolute() and ".." not in rel.parts
+    assert sha==pins["agents"][agent]["sha"]
+    assert any(path==p or path.startswith(p+"/") for p in review["owner_paths"][agent])
+    file=src/rel
+    blob=git("rev-parse",sha+":"+path).decode().strip()
+    if not file.is_file() or blob!=row["git_blob_sha1"] or hashlib.sha256(file.read_bytes()).hexdigest()!=row["sha256"] or git("cat-file","blob",blob)!=file.read_bytes():
+        mismatches.append(row)
+reviewed.write_text("".join(p+"\n" for p in paths))
 (evidence/"source-review-mismatches.json").write_text(json.dumps(mismatches,indent=2))
-state["source-review"]={"status":"fail" if mismatches else "pass","mismatches":len(mismatches),"proposal_sha256":hashlib.sha256(ledger.read_bytes()).hexdigest()}
+state["source-inventory"]={"status":"fail" if mismatches else "pass","rows":len(rows),"mismatches":len(mismatches),"sha256":hashlib.sha256(inventory).hexdigest()}
+# Present audited bytes do not equal complete approved closure. Require explicit successor review.
+state["source-review"]={"status":"blocked","reason":"A00 003 review only, no complete approved successor"}
 missing=[]
-for role in ("terrain","history","architecture","decay"):
+for role in review["source_policy"]["required_roles"]:
     prefix="crates/strata-"+role+"/"
-    if prefix+"Cargo.toml" not in proposal or not any(p.startswith(prefix+"src/") and p.endswith(".rs") for p in proposal):missing.append(role)
+    if not (src/(prefix+"Cargo.toml")).is_file() or not any(p.startswith(prefix+"src/") and p.endswith(".rs") for p in paths):missing.append(role)
 state["source-closure"]={"status":"fail" if missing else "pass","missing_roles":missing}
+save()
+gate("cargo-metadata",cargo("metadata","--locked","--format-version","1"),src,stdout=evidence/"cargo-metadata.json",env=env)
+if state["cargo-metadata"]["status"]=="pass":
+    m=json.loads((evidence/"cargo-metadata.json").read_text())
+    ids=set(m["workspace_members"]);members=sorted(p["name"] for p in m["packages"] if p["id"] in ids)
+    required=["strata-"+role for role in review["source_policy"]["required_roles"]]
+    missing_members=sorted(set(required)-set(members))
+    state["workspace-members"]={"status":"fail" if missing_members else "pass","members":members,"missing":missing_members}
+else:state["workspace-members"]={"status":"blocked","requires":["cargo-metadata"]}
 save()
 # Local disposable commit records exactly the assembled bytes; never pushed.
 subprocess.run(["git","init","-q",str(src)],check=True)
@@ -146,7 +151,7 @@ generator=genesis/"generator.txt";params=genesis/"params.txt";manifest=genesis/"
 def rust(source,output,libs,extra=()):
     return ["rustc","+1.85.1","--edition=2021","-L","dependency="+str(target/"debug/deps"),*[f"--extern={lib}={target}/debug/lib{lib}.rlib" for lib in libs],*extra,str(source),"-o",str(output)]
 gate("manifest-build",cargo("build","--locked","-p","strata-world","--bin","s1_manifest"),src,requires=("core-locked",),env=env)
-gate("manifest-cli", [str(target/"debug/s1_manifest"),"build",str(src),str(reviewed),str(genesis)],requires=("manifest-build","source-review","source-closure","core-fmt","core-clippy"))
+gate("manifest-cli", [str(target/"debug/s1_manifest"),"build",str(src),str(reviewed),str(genesis)],requires=("manifest-build","source-inventory","source-review","source-closure","workspace-members","core-fmt","core-clippy"))
 gate("manifest", [str(target/"debug/s1_manifest"),"verify",str(src),str(reviewed),str(genesis)],requires=("manifest-cli",))
 # Call producer-owned APIs, preserving upstream errors and exact same-world files.
 a03=src/"experiments/agent-03"
@@ -160,7 +165,7 @@ adapter=target/"debug/libstrata_a03_c1.rlib"
 libs=["strata_core","strata_math","strata_world","strata_a03_terrain"]
 gate("nature-adapter",rust(a03/"integration/lib.rs",adapter,libs,("--crate-type","rlib","--crate-name","strata_a03_c1","-D","warnings")),requires=("core-locked","nature-lib"))
 gate("nature-probe-build",rust(qa/"s1_nature.rs",work/"natural-probe",libs+["strata_a03_c1"],("-C","opt-level=2")),requires=("nature-adapter",))
-gate("natural-seam",["/usr/bin/time","-v",str(work/"natural-probe"),str(manifest),str(evidence)],requires=("manifest","nature-probe-build"))
+gate("natural-seam",["/usr/bin/time","-v",*cargo("run","--locked","--release","-p","strata-terrain","--example","s1_nature","--"),str(manifest),str(generator),str(params),str(evidence/"natural")],src,requires=("manifest","workspace-members"),env=env)
 # A04 needs A01 membership and committed lock. Check actual package independently.
 gate("terrain-crate",cargo("test","--locked","-p","strata-terrain"),src,requires=("core-locked",),env=env)
 gate("history-crate",cargo("test","--locked","-p","strata-history"),src,requires=("core-locked",),env=env)
@@ -191,9 +196,10 @@ gate("building-canonical",[str(work/"records-probe"),"building",str(manifest),st
 gate("material-bridge",["bash",str(a06/"integration/build-seed.sh"),str(src),str(work/"a06-bridge")],requires=("core-locked",),env=env)
 gate("material-query-build",rust(qa/"s1_material_query.rs",work/"material-query",libs+["strata_a03_c1"],("-C","opt-level=2")),requires=("nature-adapter",))
 gate("material-query",[str(work/"material-query"),str(manifest),str(records/"selected-parcel.bin"),str(evidence/"selected-terrain-query.bin")],requires=("parcel","material-query-build"))
+gate("material-query-match",["cmp",str(evidence/"selected-terrain-query.bin"),str(records/"selected-terrain-query.bin")],requires=("material-query","parcel"))
 materials=evidence/"materials"
 # Resolve graph and tiles from actual producer catalog, not filename assumptions.
-if all(state[k]["status"]=="pass" for k in ("parcel","building-canonical","material-bridge","material-query")):
+if all(state[k]["status"]=="pass" for k in ("parcel","building-canonical","material-bridge","material-query-match")):
     try:
         index=json.loads((records/"records.json").read_text())
         doc=json.loads(graph.read_text())
@@ -201,7 +207,7 @@ if all(state[k]["status"]=="pass" for k in ("parcel","building-canonical","mater
         history_record=records/next(x["file"] for x in index["graphs"] if x["region"]==selected["region"])
         handoff=json.loads((records/"handoff.json").read_text())
         tiles=[records/f'tile-{x["chunk"][0]}-{x["chunk"][1]}-1.bin' for x in handoff["engineered_tiles"]]
-        gate("materials",[sys.executable,str(a06/"integration/build_package.py"),str(graph),str(records/"handoff.json"),str(building/"building.c1"),str(evidence/"selected-terrain-query.bin"),str(records/"selected-parcel.bin"),str(history_record),str(manifest),str(generator),str(params),str(work/"a06-bridge/visual-seed"),str(materials),"--exposure","850","--tiles",*map(str,tiles)],a06,env=env)
+        gate("materials",[sys.executable,str(a06/"integration/build_package.py"),str(graph),str(records/"handoff.json"),str(building/"building.c1"),str(records/"selected-terrain-query.bin"),str(records/"selected-parcel.bin"),str(history_record),str(manifest),str(generator),str(params),str(work/"a06-bridge/visual-seed"),str(materials),"--exposure","850","--tiles",*map(str,tiles)],a06,env=env)
     except Exception as e:
         state["materials"]={"status":"fail","error":str(e)};save()
 else:gate("materials",requires=("parcel","building-canonical","material-bridge","material-query"))

@@ -122,9 +122,13 @@ case "$id" in
       run scene-smoke node web/scene-smoke.mjs "$out/physics-site/strata_a07_controller.wasm"
       run trace-check python3 -c 'import csv,sys; rows=list(csv.reader(open(sys.argv[1]))); assert len(rows)>2 and len(rows[0])>1' "$out/trace.csv" ;;
   08) run js node --check web/client.js
+      run e1-codec node e1-test.cjs
       run network-smoke python3 smoke.py ;;
   09) run partitions cargo test --locked permutations_and_partition
       run recovery cargo test --locked restart_and_corruption
+      run wasm-web bash build-web.sh "$out/web"
+      run browser-chromium python3 web/smoke.py "$out/web" "$out/browser-chromium" chromium
+      run browser-firefox python3 web/smoke.py "$out/web" "$out/browser-firefox" firefox
       if grep -q "lock file.*needs to be updated" "$out/native-tests.log"; then
         run diagnostic-lock cargo generate-lockfile
         if [[ -f Cargo.lock ]]; then cp Cargo.lock "$out/diagnostic-Cargo.lock"; fi
