@@ -141,5 +141,7 @@ reload/export and zero remote requests. QA observer is read-only. Projector comp
 producer staging and browser roundtrip still require A11; no S1 screenshot or acceptance yet.
 Prior staged run 46737609937 artifact 15537155454: manifest/build passed but history CLI omitted
 OUTPUT_DIR, history tests also failed, parcel and downstream browser gates blocked. New A11
-run 46739315832 was started; do not assume success from its existence. Next: compile projector
+run 46739315832 failed (artifact 15535089922): 13 source-review mismatches, missing mandatory
+crates/strata-core/Cargo.toml manifest input, A05 E0063 missing chunk in A07 TerrainTile initializer.
+No official manifest, history, building route or browser package produced on those pins. Next: compile projector
 on exact staged pins, generate validated producer artifacts, package and execute actual route.
