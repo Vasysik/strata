@@ -26,7 +26,7 @@ fn palette(id: MaterialId) -> Material {
 
 fn main() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if !(8..=71).contains(&args.len()) {
+    if !(8..=70).contains(&args.len()) {
         return Err("usage: visual-seed MANIFEST GENERATOR PARAMETERS BUILDING TERRAIN_QUERY PARCEL HISTORY ENGINEERED_TILE...".into());
     }
     let limit = 64 * 1024 * 1024;
@@ -114,7 +114,10 @@ mod tests {
         for id in 1..=6 {
             let m = MaterialId::try_from(id).unwrap();
             assert_eq!(palette(m).id(), id);
-            assert_eq!(tile_origin(palette(m), 2), Some((usize::from(id-1)*68+2,138)));
+            assert_eq!(
+                tile_origin(palette(m), 2),
+                Some((usize::from(id - 1) * 68 + 2, 138))
+            );
         }
         assert!(MaterialId::try_from(0).is_err());
         assert!(MaterialId::try_from(7).is_err());
