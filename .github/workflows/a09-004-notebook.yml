@@ -1,0 +1,49 @@
+name: A09 official 004 notebook diagnostic
+on:
+  push:
+    branches: [work/a09-004-notebook-qa]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  notebook:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2a5a1665ed4840c81acd219f70d8a5aa70bbb4e9
+          path: a10
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Pinned real browsers and independent verifier
+        run: |
+          python -m pip install playwright==1.55.0 cryptography==45.0.7
+          python -m playwright install --with-deps chromium firefox
+      - name: Immutable producer ZIPs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/inputs" "$GITHUB_WORKSPACE/evidence"
+          for id in 15547355137 15550447795 15542580370; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/inputs/$id.zip"
+          done
+          sha256sum "$RUNNER_TEMP/inputs/"*.zip | tee evidence/input-sha256.txt
+          git rev-parse HEAD > evidence/qa-source.txt
+          git -C a10 rev-parse HEAD > evidence/a10-source.txt
+      - name: Official WorldId browser diagnostic, not composed game
+        shell: bash
+        run: |
+          set -euo pipefail
+          python experiments/agent-09/qa/notebook_004.py --mode diagnostic --a10-dir a10/experiments/agent-10 --genesis-zip "$RUNNER_TEMP/inputs/15547355137.zip" --building-zip "$RUNNER_TEMP/inputs/15550447795.zip" --storage-zip "$RUNNER_TEMP/inputs/15542580370.zip" --out evidence/notebook 2>&1 | tee evidence/notebook.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a09-004-notebook-diagnostic
+          path: evidence/
+          if-no-files-found: error
