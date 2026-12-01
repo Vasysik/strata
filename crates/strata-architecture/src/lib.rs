@@ -297,4 +297,3 @@ pub fn project(m: &Manifest, p: &rec::ParcelPlan, natural_y: i64) -> Result<Outp
         room_ids,
     })
 }
-
