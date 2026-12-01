@@ -1,5 +1,5 @@
 function inputState(){
- const allowed=k=>typeof k==="string"&&/^(Key[A-Z]|Arrow(Up|Down|Left|Right))$/.test(k)&&!["KeyM","KeyN","KeyE","KeyQ","KeyC"].includes(k);
+ const allowed=k=>typeof k==="string"&&/^(Key[A-Z]|Arrow(Up|Down|Left|Right))$/.test(k)&&!["KeyM","KeyN","KeyE","KeyQ","KeyC","KeyF"].includes(k);
  const defaults=["KeyW","KeyA","KeyS","KeyD"];
  let keys=defaults.slice(),held=new Set(),touch=new Map(),enabled=false,yaw=0,pitch=0,jump=false,dx=0,dy=0;
  function clear(){held.clear();touch.clear();jump=false;dx=0;dy=0;enabled=false;}
