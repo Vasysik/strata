@@ -4,7 +4,7 @@ Scope: P5-01, P5-02, P5-09; partial P5-08. Issue #7. This is a dependency-free e
 
 ## Reproduce
 
-From repository root, with Rust/Cargo (edition 2021; Rust >=1.88 for slice::as_chunks):
+From repository root, with Rust/Cargo (edition 2021; Rust 1.85.1 (pinned, aligned with A01)):
 ```sh
 cd experiments/agent-06
 cargo test --locked
@@ -87,3 +87,52 @@ python3 capture_gallery.py /tmp/a06-s1/index.html /tmp/a06-s1/screens
 ```
 
 No --ages in C1 mode; actual producer ages only. Moisture/exposure are explicit visual fixture inputs until A03 climate handoff, seed 42 is fixture-only (replace with A01 visual sample). The adapter verifies same world/parcel/history, final abandonment, lineage to build, increasing ages, C1 record type-4 hash and exact CSV component prefix/material IDs. It only audits that prefix, not a second canonical record codec or validator for rooms/portals. Art viewer limit 8192 components, fail explicitly above limit; extrusion is display-only from A05's exact C1 local AABBs and never changes canonical plan. No fallback to legacy on C1 mismatch. All three rows use the same validated final geometry to isolate appearance; this is not historical geometry reconstruction. A02 remains owner of production mesh generation and rendering. 
+
+
+## Iteration 3: actual A02 renderer integration candidate
+
+Previous A11 job 142953315340 at 3494251271ef466fd08e86affb2204d9a1baf75d: 9 Rust tests, native/WASM build, clippy, byte-repeat passed; fmt failed. Applied exact remaining fmt diff, removed slice::as_chunks dependency and pinned Rust 1.85.1 (same as A01). New exact-SHA strict CI still required. Visual version 3 adds localized damp concrete/paint/joints and roughness variation; changes visual hashes only.
+
+### Shared C1 producer data (no fixture fallbacks)
+
+A01 common records are available beginning at 0445e34ec7ee1d6a59dbf99d1f93dc04780723ba. The S1 bridge uses strata_world::records::{MaterialId, visual_seed, BuildingPlan, TerrainQuery, ParcelPlan, HistoryGraph, TerrainTile} directly, plus A01 Manifest verification. The local experimental enum is only a palette selector mapped exhaustively from the shared MaterialId; it does not define another canonical encoding. The bridge validates the full producer records and matching world, parcel/history, final epoch, query location/grade and selected tile set; uses the exact A03 moisture and actual A04 operation ages, maintenance and abandonment; derives C1 visual seed using shared A01 function, version 3, slot 0. No user-specified seed, age or moisture on this path. Exposure is still an explicit visual-only review parameter pending A03 agreement. C1 data and geometry must be produced first by A00/A01/A03/A04/A05/A11.
+
+Run against exact reviewed checkouts and producer files (paths below are placeholders for A11 artifact locations, not claims that the files already exist):
+```sh
+cd experiments/agent-06
+cargo test --locked
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo build --locked --lib --target wasm32-unknown-unknown
+python3 -m unittest -v test_c1_gallery.py
+node integration/materials-test.mjs
+bash integration/build-seed.sh /tmp/a01-checkout /tmp/a06-bridge
+python3 integration/build_package.py \
+  /tmp/s1/history.json /tmp/s1/handoff.json \
+  /tmp/s1/building.c1 /tmp/s1/selected-terrain-query.bin \
+  /tmp/s1/selected-parcel.bin /tmp/s1/history-selected-region.bin \
+  /tmp/s1/manifest.bin /tmp/s1/S1-GENERATOR-v1.txt /tmp/s1/S1-PARAMS-v1.txt \
+  /tmp/a06-bridge/visual-seed /tmp/a06-package \
+  --exposure 850 --tiles /tmp/s1/tile-engineered-*.bin
+```
+Use actual A11 file names, selected-region HistoryGraph and all and only engineered tiles in the selected A04 handoff. Query record type 1 is the natural layer at the selected parcel center in final epoch, not a TerrainTile. Manifest commitments verified by A01; actual artifact manifest file contents must also be verified by A11 against checked-out generators. Matching JSON snapshots and records must come from the same A04 build. The bridge refuses mismatch, missing files, unverified digests, unknown material, or inconsistent age/geometry. No invented C1 records. Legacy standalone gallery remains additional art review only.
+
+### Render the real A02 code
+The A02 branch at 1638f1c998f221b7d49d0b4d3553eb580b91370d added createRenderer(canvas,{scene,camera,wasmUrl,backend}), replaceScene, getStats and source hash diagnostics. The A06 review page imports that exact unmodified renderer and its records module. A02 projects real BuildingPlan/TerrainTile bytes and uploads actual atlas bytes. Both views use identical A04 selected street approach camera and producer records; baseline is a flat average of each same material tile (no spatial details), after is actual A06 texture. A02 owns mesh, camera, shaders, draw loop, lighting and GPU resources. No A06 replacement renderer in this integration harness. Stage only with tested compatible A02 commit:
+```sh
+python3 integration/stage_review.py /tmp/a02-checkout /tmp/a06-package /tmp/a06-review \
+  --expected-sha 1638f1c998f221b7d49d0b4d3553eb580b91370d
+python3 -m http.server 8086 --bind 127.0.0.1 --directory /tmp/a06-review
+# in another shell:
+python3 integration/capture_a02.py http://127.0.0.1:8086/ /tmp/a06-review /tmp/a06-review-screens
+```
+The Chromium harness checks same WorldId, source hashes, camera, triangle count, GPU mesh size/backend; actual atlas payload size 416160 bytes, both expected digests, depth probe and nonblank pixels, and measurable screenshot pixel difference. Writes a02-before.png, a02-after.png, comparison.json only when actually rendered. These captures are not yet obtained. A02 uses 1m repeat in current renderer; A06 agrees as S1 review scale, not a universal art standard. A02 current shader uses approximate gamma 2.2 (sRGB bytes handed off correctly); exact sRGB decode/linear lighting and material-specific scale are renderer-owned follow-ups. Fixed overcast/fog are renderer-owned, A06 packages environment fields for later use.
+
+The standalone material atlas stores all 3 historical rows; actual S1 renderer uses final row 2. All six C1 materials remain available, but the currently authored building may contain only concrete and steel and not demonstrate glass/paint/seams unless A05 assigns those material IDs or A02 applies an agreed cosmetic overlay without altering semantic plan. This is not a claim that all six are in scene.
+
+### A10 acoustic handoff
+acoustics.json includes source-linked WorldId, BuildingId, plan hash; material absorption low/mid/high permille and synthetic footstep center Hz/decay, room IDs and exact A05 local AABB, derived volume/surface area and bounded empty-hard-surface RT60 hint. These are heuristic art/audio hints, not acoustic measurements; no room-type or surface-composition inference. A10 owns mixer, transitions and actual portal occlusion; A07 supplies player position. No collision or network changes.
+
+### Observed local evidence
+Node 22.16.0: exact Git blob IDs verified for a02_materials.mjs (916cafb55d096acfb79436f02c500b96814c2cc7) and materials-test.mjs (a1bc58519689b771b48fc900356c160f3f890490). node --check and node materials-test.mjs both passed: expected IDs, registry/seed, negative UV, exact digests, overlong/tampered input rejection, neutral baseline and immutable source. This test uses synthetic buffer fixtures only; not a Rust or GPU test.
+Current local cargo/rustc unavailable and direct GitHub DNS unavailable; real S1 producer records and latest exact-SHA CI not available here. A11 staged run 46738207301 stopped on unfrozen shared dev manifest parameters; no fake in-scene screenshot or Pages publication. A11 must refresh exact pins, generate verified producer files, run bridge/package/stage/capture, upload results, and only then HQ may publish. Nothing merged and no production backlog closed.
