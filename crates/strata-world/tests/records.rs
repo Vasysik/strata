@@ -16,7 +16,7 @@ macro_rules! roundtrip {
     ($t:ty, $value:expr, $m:expr) => {{
         let value = $value;
         let bytes = value.encode($m).unwrap();
-        assert_eq!(<$t>::decode(&bytes, $m), Ok(value.clone()));
+        assert_eq!(<$t>::decode(&bytes, $m), Ok(value));
         let mut trailing = bytes.clone();
         trailing.push(0);
         assert_eq!(<$t>::decode(&trailing, $m), Err(RecordError::BadLength));
@@ -82,7 +82,7 @@ fn terrain_and_material() {
     bad[83..87].copy_from_slice(&u32::MAX.to_le_bytes());
     assert_eq!(TerrainTile::decode(&bad, &m), Err(RecordError::ResourceLimit));
     bad = bytes;
-    bad.pop();
+    let _ = bad.pop();
     assert!(TerrainTile::decode(&bad, &m).is_err());
     let material = roundtrip!(MaterialId, MaterialId::Paint, &m);
     assert_eq!(material.len(), 36);
