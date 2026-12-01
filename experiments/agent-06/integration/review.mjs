@@ -1,4 +1,5 @@
 import {createRenderer} from "./renderer.js";
+import {projectScene} from "./records.mjs";
 import {boundedFetch,loadMaterialAtlas,neutralAtlas,texturedAtlas} from "./a02_materials.mjs";
 const $=id=>document.getElementById(id);
 const readJson=async path=>JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(
@@ -27,6 +28,17 @@ async function start(){
     throw Error("Building source mismatch");
   const neutral=await neutralAtlas(actual), textured=texturedAtlas(actual);
   const scene=atlas=>({manifest,worldId:cfg.expected.world,records,atlas});
+  // Exercise A02's actual negative validation, not a local imitation.
+  const wasmResponse=await fetch("./strata_a02.wasm");
+  if(!wasmResponse.ok)throw Error("A02 WASM fetch failed");
+  const w=(await WebAssembly.instantiate(await wasmResponse.arrayBuffer(),{})).instance.exports;
+  for(const key of ["worldId","sourceHash"]){
+    let rejected=false;
+    try{await projectScene(w,scene({...textured,[key]:"f".repeat(64)}));}
+    catch(e){if(!String(e).includes("Atlas WorldId/source_hash mismatch"))throw e;rejected=true;}
+    if(!rejected)throw Error("A02 accepted mismatched atlas "+key);
+  }
+  state.negativeIdentityChecks=true;
   const api=await createRenderer($("view"),{backend:"webgl",wasmUrl:"./strata_a02.wasm",
     scene:scene(neutral),camera:cfg.camera,onStatus:s=>{$("status").textContent=s;}});
   state.stats=()=>api.getStats();
