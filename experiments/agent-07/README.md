@@ -61,3 +61,7 @@ node web/scene-smoke.mjs target/wasm32-unknown-unknown/release/strata_a07_contro
 node web/s1-route.mjs target/wasm32-unknown-unknown/release/strata_a07_controller.wasm scene.json renderer-sources.json route.json out
 ```
 The last command needs actual A03/A04/A05/A02 exports; no synthetic replacement. It saves CSV and summary even if the player stalls. The A05 legacy native harness now goes street -> apartment on floor 1 -> street and rejects recovery or discontinuity, but is not engineered S1. New Rust/Node WASM tests and route not executed in authoring environment. Previous A11 5256198 had 12 tests passing, strict clippy pass, fmt fail. Exact fmt hunks applied in f5d5496; latest changes need fresh A11 strict CI.
+
+## Iteration 4 status
+
+Job 142974925538 at 92ffee4: 15 Rust tests, native build, Clippy, WASM build, legacy CSV and Chromium diagnostic succeeded; only three rustfmt hunks in scene.rs failed. Applied exact CI diff in d9c7828. AS07/createScenePhysics v1 frozen for integration (no contract changes); tests now exercise actual external ABI in Chromium, and route runner/comparator use same tolerances as A05. See ABI.md. Strict CI and real S1 route remain separate gates; no generated-world traversal claim until producer package runs.

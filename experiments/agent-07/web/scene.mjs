@@ -145,25 +145,57 @@ export async function createScenePhysics(source = new URL("./strata_a07_controll
 // Continuous waypoint acceptance driver for actual A05 route, no pose writes.
 // Caller provides global cm checkpoints from producer; no generated substitute.
 export function walkRoute(sim, origin, checkpoints) {
-    const csv = ["phase,waypoint,tick,x_m,y_m,z_m,target_x,target_y,target_z,material,recoveries"];
+    // Match A05 native walk(): exactly one 60 Hz tick, same steering,
+    // loose intermediate waypoint and strict phase endpoint tolerances.
+    const phases = ["street", "entry", "stairs", "apartment", "return"];
+    const ordered = [];
+    for (const cp of checkpoints) {
+        if (typeof cp.strict !== "boolean" || !Array.isArray(cp.feet) || cp.feet.length !== 3 ||
+            !phases.includes(cp.phase)) throw Error("invalid producer checkpoint");
+        if (ordered.at(-1) !== cp.phase) ordered.push(cp.phase);
+    }
+    if (ordered.join(",") !== phases.join(",") ||
+        checkpoints.some((cp,i) => cp.strict !== (checkpoints[i+1]?.phase !== cp.phase))) {
+        throw Error("missing ordered primary route or strict phase endpoint");
+    }
+    const csv = ["phase,waypoint,tick,x_m,y_m,z_m,target_x,target_y,target_z,material,recoveries,eye_x,eye_y,eye_z,grounded"];
     const start = sim.snapshot();
-    let reached = 0, reason = null;
+    if (start.tick !== 0n || start.recoveries !== 0n) throw Error("route requires fresh road spawn");
+    let reached = 0, reason = null, localIndex = 0;
+    function valid(s) {
+        if (!s.pose || s.pose.stance !== 0 || s.recoveries !== start.recoveries ||
+            s.droppedEvents !== start.droppedEvents || s.pose.tick !== s.tick) return false;
+        if (![...s.feet, ...s.eye].every(Number.isFinite) ||
+            Math.abs(s.eye[0] - s.feet[0]) > 1e-8 ||
+            Math.abs(s.eye[2] - s.feet[2]) > 1e-8 ||
+            Math.abs(s.eye[1] - s.feet[1] - 1.63) > 1e-8) return false;
+        return s.pose.feet.every((v,k) =>
+            Math.abs(Number(v - BigInt(origin[k])) / 100 - s.feet[k]) <= 0.005001);
+    }
     outer: for (const [i, cp] of checkpoints.entries()) {
+        localIndex = i === 0 || checkpoints[i-1].phase !== cp.phase ? 0 : localIndex + 1;
         const goal = cp.feet.map((v, j) => Number(BigInt(v) - BigInt(origin[j])) / 100);
         for (let j = 0; j < 1800; j++) {
             const before = sim.snapshot();
+            csv.push([cp.phase, localIndex, before.tick, ...before.feet, ...goal,
+                before.material, before.recoveries, ...before.eye, before.grounded].join(","));
+            if (!valid(before)) { reason = "invalid pose, eye or recovery at " + i; break outer; }
             const dx = goal[0] - before.feet[0], dz = goal[2] - before.feet[2];
-            const dist = Math.hypot(dx, dz);
-            const tolerance = cp.strict ? 0.06 : 0.34;
-            if (dist < 0.075 && Math.abs(before.feet[1] - goal[1]) < tolerance && before.grounded) {
+            const dist = Math.hypot(dx, dz), dy = Math.abs(before.feet[1] - goal[1]);
+            if (dist < 0.08 && dy < 0.34 && before.grounded) {
+                if (cp.strict && (dy >= 0.05 || dist >= 0.10)) {
+                    reason = "strict endpoint height/position at " + i; break outer;
+                }
                 reached++; continue outer;
             }
             const scale = Math.max(dist, 0.06);
             const after = sim.advance(16666667, { focused:true, x:dx/scale, z:dz/scale });
-            const move = Math.hypot(...after.feet.map((v,k) => v - before.feet[k]));
-            csv.push([cp.phase, i, after.tick, ...after.feet, ...goal, after.material, after.recoveries].join(","));
-            if (after.recoveries !== start.recoveries || move > 0.55 || !after.pose) {
-                reason = "discontinuity or recovery at " + i; break outer;
+            const events = sim.events();
+            const horizontal = Math.hypot(after.feet[0]-before.feet[0], after.feet[2]-before.feet[2]);
+            const vertical = Math.abs(after.feet[1]-before.feet[1]);
+            if (after.tick !== before.tick + 1n || horizontal > 0.20 || vertical > 0.40 ||
+                !valid(after) || events.some(e => e.kind === 4)) {
+                reason = "discontinuity, recovery or camera/pose mismatch at " + i; break outer;
             }
         }
         reason = "blocked or wrong floor at waypoint " + i; break;
