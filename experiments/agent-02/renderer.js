@@ -1,17 +1,29 @@
 // Browser API glue only: Rust owns fixture vertices and perspective/view matrix.
-const $=id=>document.getElementById(id);
-let canvas=$("view"), backend, wasm, verts, sky, raf, paused=false, elapsed=0, previous, chunks=[];
+import {projectScene} from "./records.mjs";
+
+// One backend implementation used by the legacy test fixture and A10 S1.
+export async function createRenderer(initialCanvas, options={}) {
+if(!(initialCanvas instanceof HTMLCanvasElement))throw Error("Canvas required");
+const fixture=options.fixture===true;
+const $=id=>fixture?document.getElementById(id):null;
+let canvas=initialCanvas, backend, wasm, verts, sky, raf, paused=false, elapsed=0, previous, chunks=[];
+let manifest=null, atlas=null, externalCamera=null, anchor=null, sceneHashes=[], stopped=false, updating=false, disposed=false;
+const listeners=new AbortController();
 let free=false, eye=[0,5,45], yaw=0, pitch=0, drag=null;
 const keys=new Set();
-const query=new URLSearchParams(location.search);
-const state=window.STRATA_A02={ready:false,backend:null,frames:0,drawCalls:0,triangles:0,frameMs:null,cpuSubmitMs:null,error:null,depthTest:null,frameSamples:[],adapter:null};
-const report=s=>$("status").textContent=s;
+const query=fixture?new URLSearchParams(location.search):new URLSearchParams({backend:options.backend??"auto",cull:options.cull===false?"off":"on"});
+const state={ready:false,backend:null,frames:0,drawCalls:0,triangles:0,frameMs:null,cpuSubmitMs:null,error:null,depthTest:null,frameSamples:[],adapter:null};
+const report=s=>{if(fixture&&$("status"))$("status").textContent=s;options.onStatus?.(s);};
+if(fixture)window.STRATA_A02=state;
 const fail=e=>{state.ready=false;state.error=String(e);report("Renderer unavailable: "+e);cancelAnimationFrame(raf);};
 // Conservative homogeneous clip-space AABB test. Reject only if every
 // corner is outside the SAME plane (OpenGL clip depth, before WGSL conversion).
 function chunkMatrix(m,c){
  const n=new Float32Array(m);
- for(let row=0;row<4;row++)n[12+row]=m[12+row]+m[row]*c.ox+m[8+row]*c.oz;
+ const delta=c.origin?c.origin.map((v,i)=>v-anchor[i]):null;
+ if(delta&&delta.some(v=>v < -1000000n||v > 1000000n))return null;
+ const [x,y,z]=delta?delta.map(v=>Number(v)*.01):[c.ox,0,c.oz];
+ for(let row=0;row<4;row++)n[12+row]=m[12+row]+m[row]*x+m[4+row]*y+m[8+row]*z;
  return n;
 }
 function visible(m,c){
@@ -29,7 +41,7 @@ function drawList(m){
  const list=[];
  for(const c of chunks){
   const matrix=chunkMatrix(m,c);
-  if(query.get("cull")==="off"||visible(matrix,c))list.push({...c,matrix});
+  if(matrix&&(query.get("cull")==="off"||visible(matrix,c)))list.push({...c,matrix});
  }
  return list;
 }
@@ -38,37 +50,62 @@ layout(location=0) in vec3 p;
 layout(location=1) in vec3 n;
 layout(location=2) in float a;
 uniform mat4 vp;
-out float gray;out float distanceZ;
+out float gray;out float distanceZ;out vec2 uv;out float light;
+flat out int material;
 void main(){
-  gl_Position=vp*vec4(p,1.);
-  distanceZ=gl_Position.w;
-  gray=a*(.59+.41*max(0.,dot(normalize(n),normalize(vec3(-.4,.85,.35)))));
+ gl_Position=vp*vec4(p,1.);
+ distanceZ=gl_Position.w;
+ light=.59+.41*max(0.,dot(normalize(n),normalize(vec3(-.4,.85,.35))));
+ gray=a*light;
+ material=a>=1.?int(a):0;
+ vec3 q=abs(n);
+ uv=q.y>=max(q.x,q.z)?p.xz:(q.x>q.z?p.zy:p.xy);
 }`;
 const glFS=`#version 300 es
 precision highp float;
-in float gray;in float distanceZ;uniform float sky;
+in float gray;in float distanceZ;in vec2 uv;in float light;flat in int material;
+uniform float sky;uniform int atlasRow;uniform sampler2D albedo;uniform sampler2D roughness;
 out vec4 color;
 void main(){
  float f=1.-exp(-max(0.,distanceZ)*.012);
- float g=floor(mix(gray,sky,f)*31.+.5)/31.;
- color=vec4(g,g,g,1.);
+ if(material==0){
+  float g=floor(mix(gray,sky,f)*31.+.5)/31.;color=vec4(g,g,g,1.);return;
+ }
+ ivec2 at=ivec2((material-1)*68+2,atlasRow*68+2)+ivec2(floor(fract(uv)*64.));
+ vec3 base=pow(texelFetch(albedo,at,0).rgb,vec3(2.2));
+ float rough=texelFetch(roughness,at,0).r;
+ vec3 linear=mix(base*light*(1.-.1*rough),vec3(pow(sky,2.2)),f);
+ color=vec4(floor(pow(max(linear,vec3(0.)),vec3(1./2.2))*31.+.5)/31.,1.);
 }`;
 const wgsl=`
 struct Uniforms { vp:mat4x4<f32>, sky:vec4<f32> }
 @group(0) @binding(0) var<uniform> u:Uniforms;
-struct Out { @builtin(position) pos:vec4<f32>, @location(0) gray:f32, @location(1) distanceZ:f32 }
+@group(0) @binding(1) var albedo:texture_2d<f32>;
+@group(0) @binding(2) var roughness:texture_2d<f32>;
+struct Out { @builtin(position) pos:vec4<f32>, @location(0) gray:f32, @location(1) distanceZ:f32, @location(2) uv:vec2<f32>, @location(3) light:f32, @location(4) @interpolate(flat) material:u32 }
 @vertex fn vs(@location(0) p:vec3<f32>,@location(1) n:vec3<f32>,@location(2) a:f32)->Out {
  var o:Out;
  let clip=u.vp*vec4<f32>(p,1.);
  o.pos=vec4<f32>(clip.xy,(clip.z+clip.w)*0.5,clip.w);
  o.distanceZ=clip.w;
- o.gray=a*(0.59+0.41*max(0.,dot(normalize(n),normalize(vec3<f32>(-0.4,0.85,0.35)))));
+ o.light=0.59+0.41*max(0.,dot(normalize(n),normalize(vec3<f32>(-0.4,0.85,0.35))));
+ o.gray=a*o.light;
+ o.material=select(0u,u32(a),a>=1.);
+ let q=abs(n);
+ o.uv=select(select(p.xy,p.zy,q.x>q.z),p.xz,q.y>=max(q.x,q.z));
  return o;
 }
 @fragment fn fs(o:Out)->@location(0) vec4<f32>{
  let f=1.-exp(-max(0.,o.distanceZ)*0.012);
- let g=floor(mix(o.gray,u.sky.x,f)*31.+0.5)/31.;
- return vec4<f32>(g,g,g,1.);
+ if(o.material==0u){
+  let g=floor(mix(o.gray,u.sky.x,f)*31.+0.5)/31.;return vec4<f32>(g,g,g,1.);
+ }
+ let at=vec2<i32>(i32(o.material-1u)*68+2,i32(u.sky.y)*68+2)+vec2<i32>(floor(fract(o.uv)*64.));
+ let base=pow(textureLoad(albedo,at,0).rgb,vec3<f32>(2.2));
+ let rough=textureLoad(roughness,at,0).r;
+ let linear=mix(base*o.light*(1.-0.1*rough),vec3<f32>(pow(u.sky.x,2.2)),f);
+ let color=floor(pow(max(linear,vec3<f32>(0.)),vec3<f32>(1./2.2))*31.+0.5)/31.;
+ return vec4<f32>(color,1.);
 }`;
 function webgl(){
  const gl=canvas.getContext("webgl2",{antialias:false,depth:true,alpha:false});
@@ -96,7 +133,25 @@ function webgl(){
   }
   return {vao,buf,count:data.length/7};
  }
- const batch=upload(verts);
+ let batch, textures=[];
+ function replace(data,nextChunks,nextAtlas){
+  const next=upload(data), newTextures=[];
+  try{
+   for(const [unit,name,internal,fmt,raw] of [[0,"albedo",gl.RGBA8,gl.RGBA,nextAtlas?.albedo],[1,"roughness",gl.R8,gl.RED,nextAtlas?.roughness]]){
+    const tex=gl.createTexture();newTextures.push(tex);
+    gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+    gl.texImage2D(gl.TEXTURE_2D,0,internal,raw?408:1,raw?204:1,0,fmt,gl.UNSIGNED_BYTE,raw??new Uint8Array(unit?1:4).fill(255));
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+    gl.uniform1i(gl.getUniformLocation(prog,name),unit);
+   }
+   if(gl.getError()!==gl.NO_ERROR)throw Error("WebGL2 resource upload failed");
+  }catch(e){gl.deleteBuffer(next.buf);gl.deleteVertexArray(next.vao);newTextures.forEach(t=>gl.deleteTexture(t));textures.forEach((t,i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);});throw e;}
+  if(batch){gl.deleteBuffer(batch.buf);gl.deleteVertexArray(batch.vao);}
+  textures.forEach(t=>gl.deleteTexture(t));textures=newTextures;batch=next;
+  gl.uniform1i(gl.getUniformLocation(prog,"atlasRow"),nextAtlas?.row??0);
+ }
+ replace(verts,chunks,atlas);
  function draw(m,b=null){
   gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   if(b){
@@ -113,15 +168,16 @@ function webgl(){
  const triangle=(z,g)=>[-.8,-.8,z,0,1,0,g,.8,-.8,z,0,1,0,g,0,.8,z,0,1,0,g];
  const ident=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
  const samples=[];
- for(const a of [[...triangle(-.5,1),...triangle(.5,.1)],[...triangle(.5,.1),...triangle(-.5,1)]]){
+ for(const a of [[...triangle(-.5,.99),...triangle(.5,.1)],[...triangle(.5,.1),...triangle(-.5,.99)]]){
   const b=upload(new Float32Array(a));draw(ident,b);
   const px=new Uint8Array(4);gl.readPixels(canvas.width>>1,canvas.height>>1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);
   samples.push(px[0]);gl.deleteBuffer(b.buf);gl.deleteVertexArray(b.vao);
  }
  state.depthTest={passed:samples[0]>180&&samples[0]===samples[1],samples};
  if(!state.depthTest.passed)throw Error("WebGL2 depth self-test failed");
- canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();fail("WebGL2 context lost; reload to retry");});
- return {name:"WebGL2",draw,resize(){},dispose(){gl.deleteBuffer(batch.buf);gl.deleteVertexArray(batch.vao);gl.deleteProgram(prog);}};
+ const lost=e=>{e.preventDefault();fail("WebGL2 context lost; recreate renderer");};
+ canvas.addEventListener("webglcontextlost",lost);
+ return {name:"WebGL2",draw,replace,resize(){},dispose(){canvas.removeEventListener("webglcontextlost",lost);textures.forEach(t=>gl.deleteTexture(t));gl.deleteBuffer(batch.buf);gl.deleteVertexArray(batch.vao);gl.deleteProgram(prog);}};
 }
 async function webgpu(){
  if(!navigator.gpu)throw Error("WebGPU API unavailable");
@@ -142,20 +198,41 @@ async function webgpu(){
   fragment:{module:shader,entryPoint:"fs",targets:[{format}]},primitive:{topology:"triangle-list"},
   depthStencil:{format:"depth24plus",depthWriteEnabled:true,depthCompare:"less"}
  });
- const buffer=device.createBuffer({size:verts.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
- device.queue.writeBuffer(buffer,0,verts);
- // Separate aligned uniform slots/bindings prevent write-after-write aliasing
- // between draws. One finite static vertex allocation, no per-frame mesh uploads.
+ let buffer,uniforms,binds=[],textures=[];
  const alignment=device.limits.minUniformBufferOffsetAlignment;
  const stride=Math.ceil(80/alignment)*alignment;
- const uniforms=device.createBuffer({size:stride*chunks.length,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
- const binds=chunks.map((_,i)=>device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:uniforms,offset:i*stride,size:80}}]}));
+ async function replace(data,nextChunks,nextAtlas){
+  device.pushErrorScope("validation");
+  const nextBuffer=device.createBuffer({size:data.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
+  const nextUniform=device.createBuffer({size:stride*nextChunks.length,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+  const nextTextures=[];
+  let nextBinds,failed;
+  try{
+   device.queue.writeBuffer(nextBuffer,0,data);
+   for(const [format,raw,bpp] of [["rgba8unorm",nextAtlas?.albedo,4],["r8unorm",nextAtlas?.roughness,1]]){
+    const width=raw?408:1,height=raw?204:1;
+    const texture=device.createTexture({size:[width,height],format,usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
+    nextTextures.push(texture);
+    device.queue.writeTexture({texture},raw??new Uint8Array(bpp).fill(255),{bytesPerRow:width*bpp,rowsPerImage:height},[width,height]);
+   }
+   nextBinds=nextChunks.map((_,i)=>device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
+    {binding:0,resource:{buffer:nextUniform,offset:i*stride,size:80}},
+    {binding:1,resource:nextTextures[0].createView()},
+    {binding:2,resource:nextTextures[1].createView()}
+   ]}));
+  }catch(e){failed=e;}
+  const validation=await device.popErrorScope();
+  if(failed||validation){nextBuffer.destroy();nextUniform.destroy();nextTextures.forEach(t=>t.destroy());throw failed??Error(validation.message);}
+  buffer?.destroy();uniforms?.destroy();textures.forEach(t=>t.destroy());
+  buffer=nextBuffer;uniforms=nextUniform;binds=nextBinds;textures=nextTextures;
+ }
+ await replace(verts,chunks,atlas);
  let depth;
  function resize(){depth?.destroy();depth=device.createTexture({size:[canvas.width,canvas.height],format:"depth24plus",usage:GPUTextureUsage.RENDER_ATTACHMENT});}
  resize();
  function draw(m){
   const list=drawList(m);
-  const data=new Float32Array(20);data[16]=sky;
+  const data=new Float32Array(20);data[16]=sky;data[17]=atlas?.row??0;
   for(const c of list){
    data.set(c.matrix);device.queue.writeBuffer(uniforms,c.slot*stride,data);
   }
@@ -180,7 +257,7 @@ async function webgpu(){
   const samples=[];
   try{
    device.queue.writeBuffer(uniforms,0,ident);
-   for(const v of [[...triangle(-.5,1),...triangle(.5,.1)],[...triangle(.5,.1),...triangle(-.5,1)]]){
+   for(const v of [[...triangle(-.5,.99),...triangle(.5,.1)],[...triangle(.5,.1),...triangle(-.5,.99)]]){
     device.queue.writeBuffer(geometry,0,new Float32Array(v));
     const encoder=device.createCommandEncoder();
     const pass=encoder.beginRenderPass({
@@ -202,26 +279,26 @@ async function webgpu(){
  let disposed=false;
  device.lost.then(info=>{if(!disposed&&backend?.name==="WebGPU")fallback("WebGPU device lost: "+info.message);});
  device.addEventListener("uncapturederror",e=>{if(!disposed&&backend?.name==="WebGPU")fallback("WebGPU error: "+e.error.message);});
- return {name:"WebGPU",draw,resize,loseForTest(){if(query.has("loss-test"))device.destroy();},dispose(){disposed=true;depth.destroy();buffer.destroy();uniforms.destroy();context.unconfigure();device.destroy();}};
+ return {name:"WebGPU",draw,replace,resize,loseForTest(){if(query.has("loss-test"))device.destroy();},dispose(){disposed=true;depth.destroy();buffer.destroy();uniforms.destroy();textures.forEach(t=>t.destroy());context.unconfigure();device.destroy();}};
  }catch(e){device.destroy();throw e;}
 }
 function fallback(reason){
  try{
   cancelAnimationFrame(raf);backend?.dispose();backend=null;
   // Context types cannot be switched on one canvas.
-  const next=canvas.cloneNode(false);canvas.replaceWith(next);canvas=next;attachCanvas();
+  const next=canvas.cloneNode(false);canvas.replaceWith(next);canvas=next;if(fixture)attachCanvas();options.onCanvasChanged?.(canvas);
   backend=webgl();state.backend=backend.name;state.ready=true;state.error=null;
-  report(reason+"; WebGL2 fallback (Rust/WASM mesh).");previous=undefined;raf=requestAnimationFrame(frame);
+  report(reason+"; WebGL2 fallback (Rust/WASM mesh).");previous=undefined;if(!stopped&&!disposed)raf=requestAnimationFrame(frame);
  }catch(e){fail(reason+"; "+e);}
 }
 function frame(now){
- if(!state.ready)return;
+ if(!state.ready||stopped||disposed||updating)return;
  try{
   if(previous!==undefined){
    state.frameMs=now-previous;
    const dt=Math.min(.1,(now-previous)/1000);
-   if(!paused&&!free)elapsed+=dt;
-   if(free){
+   if(fixture&&!paused&&!free)elapsed+=dt;
+   if(fixture&&free){
     const f=Number(keys.has("KeyW"))-Number(keys.has("KeyS"));
     const s=Number(keys.has("KeyD"))-Number(keys.has("KeyA"));
     const u=Number(keys.has("KeyE"))-Number(keys.has("KeyQ"));
@@ -234,7 +311,13 @@ function frame(now){
   previous=now;
   const start=performance.now();
   const aspect=canvas.width/canvas.height;
-  const ptr=free?wasm.free_camera_ptr(...eye,yaw,pitch,aspect):wasm.camera_ptr(elapsed,aspect);
+  let ptr;
+  if(fixture)ptr=free?wasm.free_camera_ptr(...eye,yaw,pitch,aspect):wasm.camera_ptr(elapsed,aspect);
+  else{
+   if(!externalCamera)return;
+   anchor=externalCamera.eyeCm;
+   ptr=wasm.free_camera_ptr(0,0,0,externalCamera.yawCd*Math.PI/18000,externalCamera.pitchCd*Math.PI/18000,aspect);
+  }
   const matrix=new Float32Array(wasm.memory.buffer,ptr,16);
   backend.draw(matrix);
   state.cpuSubmitMs=performance.now()-start;
@@ -246,11 +329,26 @@ function frame(now){
   state.frames++;state.drawCalls=visible.length;
   state.triangles=visible.reduce((n,c)=>n+c.count/3,0);
   state.totalChunks=chunks.length;state.culledChunks=chunks.length-visible.length;
-  state.gpuMeshBytes=verts.byteLength;state.camera=free?[...eye]:null;
-  $("metrics").textContent=state.backend+" | "+canvas.width+"×"+canvas.height+" | "+state.triangles+" triangles | "+state.drawCalls+"/"+state.totalChunks+" draws | rAF Δ "+(state.frameMs?.toFixed(2)??"—")+" ms | CPU submit "+state.cpuSubmitMs.toFixed(2)+" ms";
+  state.gpuMeshBytes=verts.byteLength;state.gpuAtlasBytes=atlas?atlas.albedo.byteLength+atlas.roughness.byteLength:0;
+  state.camera=fixture?(free?[...eye]:null):externalCamera.eyeCm.map(String);
+  state.worldId=manifest?.worldId??null;state.sourceHashes=sceneHashes.slice();
+  if(fixture)$("metrics").textContent=state.backend+" | "+canvas.width+"×"+canvas.height+" | "+state.triangles+" triangles | "+state.drawCalls+"/"+state.totalChunks+" draws | rAF Δ "+(state.frameMs?.toFixed(2)??"—")+" ms | CPU submit "+state.cpuSubmitMs.toFixed(2)+" ms";
+  options.onFrame?.(state);
   raf=requestAnimationFrame(frame);
  }catch(e){if(backend?.name==="WebGPU"&&query.get("backend")!=="webgpu")fallback(String(e));else fail(e);}
 }
+function attachCanvas(){
+ canvas.addEventListener("pointerdown",e=>{if(free){canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY];}});
+ canvas.addEventListener("pointermove",e=>{
+  if(!drag||!free)return;
+  yaw+=(e.clientX-drag[0])*.005;
+  pitch=Math.max(-1.5,Math.min(1.5,pitch-(e.clientY-drag[1])*.005));
+  drag=[e.clientX,e.clientY];
+ });
+ for(const type of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(type,()=>{drag=null;});
+}
+
+if(fixture){
 $("resolution").onchange=()=>{
  const width=Number($("resolution").value);
  if(![320,640].includes(width)||!backend||!state.ready)return;
@@ -263,30 +361,23 @@ $("camera").onclick=()=>{
 };
 addEventListener("keydown",e=>{
  if(free&&["KeyW","KeyA","KeyS","KeyD","KeyQ","KeyE"].includes(e.code)&&!["SELECT","INPUT"].includes(e.target.tagName)){keys.add(e.code);e.preventDefault();}
-});
-addEventListener("keyup",e=>keys.delete(e.code));
-addEventListener("blur",()=>{keys.clear();drag=null;});
-document.addEventListener("visibilitychange",()=>{if(document.hidden){keys.clear();drag=null;}});
-function attachCanvas(){
- canvas.addEventListener("pointerdown",e=>{if(free){canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY];}});
- canvas.addEventListener("pointermove",e=>{
-  if(!drag||!free)return;
-  yaw+=(e.clientX-drag[0])*.005;
-  pitch=Math.max(-1.5,Math.min(1.5,pitch-(e.clientY-drag[1])*.005));
-  drag=[e.clientX,e.clientY];
- });
- for(const type of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(type,()=>{drag=null;});
-}
+},{signal:listeners.signal});
+addEventListener("keyup",e=>keys.delete(e.code),{signal:listeners.signal});
+addEventListener("blur",()=>{keys.clear();drag=null;},{signal:listeners.signal});
+document.addEventListener("visibilitychange",()=>{if(document.hidden){keys.clear();drag=null;}},{signal:listeners.signal});
+
 attachCanvas();
+}
 async function start(){
  if(query.get("backend")==="unsupported")throw Error("Capability negative-test mode; no renderer selected");
  // Pages packaging copies the WASM next to index.html; source checkout
  // serves the normal Cargo target path. No dependency on root URL.
  const local=["localhost","127.0.0.1","[::1]"].includes(location.hostname);
  const path=local&&!query.has("packaged")?"./target/wasm32-unknown-unknown/release/strata_a02.wasm":"./strata_a02.wasm";
- const resp=await fetch(path);
+ const resp=await fetch(options.wasmUrl??path);
  if(!resp.ok)throw Error("Build WASM first: HTTP "+resp.status);
  wasm=(await WebAssembly.instantiate(await resp.arrayBuffer(),{})).instance.exports;
+ if(fixture){
  const len=wasm.mesh_len(),ptr=wasm.mesh_ptr();
  if(len<=0||len>2000000||len%21||ptr%4)throw Error("Invalid mesh boundary");
  verts=new Float32Array(wasm.memory.buffer,ptr,len).slice();
@@ -302,12 +393,62 @@ async function start(){
   chunks.push({slot:i,first,count,ox,oz,min:bounds.slice(0,3),max:bounds.slice(3)});
  }
  if(next!==verts.length/7)throw Error("Chunk table does not cover mesh");
+ }else{
+  const projected=await projectScene(wasm,options.scene);
+  ({manifest,verts,chunks,atlas,sourceHashes:sceneHashes}=projected);
+  setCamera(options.camera);
+ }
  sky=wasm.sky_gray();
  if(query.get("backend")!=="webgl"){
   try{backend=await webgpu();}catch(e){if(query.get("backend")==="webgpu")throw e;fallback(String(e));return;}
  }else backend=webgl();
- state.backend=backend.name;state.ready=true;report(backend.name+" | Rust/WASM geometry and camera | fixture only");
+ state.backend=backend.name;state.ready=true;report(backend.name+" | Rust/WASM geometry and camera | "+(fixture?"fixture only":manifest.worldId));
  raf=requestAnimationFrame(frame);
- if(query.has("loss-test")&&backend.name==="WebGPU")window.STRATA_A02_LOSE=()=>backend?.loseForTest?.();
+ if(fixture&&query.has("loss-test")&&backend.name==="WebGPU")window.STRATA_A02_LOSE=()=>backend?.loseForTest?.();
 }
-start().catch(fail);
+function setCamera(pose){
+ if(fixture)throw Error("External camera not available in fixture");
+ if(!pose||pose.worldId!==manifest.worldId||!Array.isArray(pose.eyeCm)||pose.eyeCm.length!==3||
+    !Number.isInteger(pose.yawCd)||pose.yawCd < -18000||pose.yawCd>=18000||
+    !Number.isInteger(pose.pitchCd)||pose.pitchCd < -9000||pose.pitchCd>9000)throw Error("Camera world/angles");
+ const cm=pose.eyeCm.map(v=>{
+  if(typeof v==="bigint")return v;
+  if(typeof v==="number"&&Number.isSafeInteger(v))return BigInt(v);
+  if(typeof v==="string"&&/^-?[0-9]{1,14}$/.test(v))return BigInt(v);
+  throw Error("Camera must use integer cm");
+ });
+ if(cm.some((v,i)=>{const lim=i===1?manifest.h:manifest.l;return v < -lim||v>=lim;}))throw Error("Camera bounds");
+ externalCamera={worldId:manifest.worldId,eyeCm:cm,yawCd:pose.yawCd,pitchCd:pose.pitchCd};
+}
+const api={
+ get canvas(){return canvas;},
+ getStats(){return structuredClone(state);},
+ setCamera,
+ setQuality(width){
+  if(![320,640].includes(width)||disposed)throw Error("Unsupported quality");
+  canvas.width=width;canvas.height=width*9/16;backend?.resize();
+ },
+ pause(value=true){
+  if(disposed)return;stopped=Boolean(value);cancelAnimationFrame(raf);previous=undefined;
+  if(!stopped&&!updating&&state.ready)raf=requestAnimationFrame(frame);
+ },
+ async replaceScene(spec){
+  if(fixture||disposed||updating||!state.ready)throw Error("Scene update unavailable");
+  updating=true;cancelAnimationFrame(raf);
+  try{
+   const next=await projectScene(wasm,spec);
+   if(next.manifest.worldId!==manifest.worldId)throw Error("Scene world change requires a new renderer");
+   if(disposed)throw Error("Renderer disposed");
+   await backend.replace(next.verts,next.chunks,next.atlas);
+   ({manifest,verts,chunks,atlas,sourceHashes:sceneHashes}=next);
+   state.sceneRevision=(state.sceneRevision??0)+1;
+  }finally{updating=false;previous=undefined;if(!stopped&&!disposed&&state.ready)raf=requestAnimationFrame(frame);}
+ },
+ dispose(){
+  if(disposed)return;disposed=true;stopped=true;state.ready=false;cancelAnimationFrame(raf);listeners.abort();backend?.dispose();backend=null;
+ }
+};
+try{await start();if(!state.ready)throw Error(state.error??"Renderer unavailable");return api;}
+catch(e){fail(e);api.dispose();throw e;}
+}
+
