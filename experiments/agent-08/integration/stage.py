@@ -9,8 +9,8 @@ import os
 HERE = pathlib.Path(__file__).resolve().parent
 PINS = {
     "A01": "0445e34ec7ee1d6a59dbf99d1f93dc04780723ba",
-    "A07": "f5d5496bab150c31ebd10687fad158691beedee2",
-    "A09": "76a8e77c91f74a052843085644dd73d96909164b",
+    "A07": "f8aee56bf7686a0b277de67567821b6c39860531",
+    "A09": "dc2267a6e8bab60cb9f71e515dd815b550b79f0d",
 }
 p = argparse.ArgumentParser()
 for name in PINS:
@@ -57,3 +57,13 @@ subprocess.run(["cargo", "+1.85.1", "test", "--locked"], cwd=out, env=env, check
 subprocess.run(["cargo", "+1.85.1", "build", "--locked", "--bin", "e1-storage"], cwd=out, env=env, check=True)
 subprocess.run(["cargo", "+1.85.1", "build", "--locked", "--release", "--lib",
                 "--target", "wasm32-unknown-unknown"], cwd=out, env=env, check=True)
+
+# Build the actual A09 locked WASM separately; no copied crypto implementation.
+a09 = args.a09.resolve() / "experiments/agent-09"
+a09_target = out / "a09-target"
+subprocess.run(["cargo", "+1.85.1", "build", "--locked", "--release", "--lib",
+                "--target", "wasm32-unknown-unknown"], cwd=a09,
+               env=dict(env, CARGO_TARGET_DIR=str(a09_target)), check=True)
+shutil.copyfile(a09_target / "wasm32-unknown-unknown/release/strata_a09_signed_log.wasm",
+                out / "a09-proof.wasm")
+shutil.copyfile(a09 / "web/outbox.mjs", out / "a09-outbox.mjs")
