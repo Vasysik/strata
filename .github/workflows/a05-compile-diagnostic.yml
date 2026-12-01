@@ -1,0 +1,52 @@
+name: A05 exact-head compile diagnostic
+on:
+  push:
+    branches: [work/a05-panel-nine]
+permissions:
+  contents: read
+concurrency:
+  group: a05-compile
+  cancel-in-progress: true
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Stage immutable dependency files for compile only
+        shell: bash
+        run: |
+          set -euxo pipefail
+          for sha in b10d1cf283fc936ee3e3c2b36e004a495b2fd455 8362157aefbdec0ae31cd7784d1a73781bd4ebd0 92ffee4baee692fcfee72c29849fc3b5d74c2a27; do
+            git fetch --no-tags --depth=1 origin "$sha"
+          done
+          git archive b10d1cf283fc936ee3e3c2b36e004a495b2fd455 Cargo.toml Cargo.lock crates rust-toolchain.toml | tar -xf -
+          git archive 8362157aefbdec0ae31cd7784d1a73781bd4ebd0 experiments/agent-02 | tar -xf -
+          git archive 92ffee4baee692fcfee72c29849fc3b5d74c2a27 experiments/agent-07 | tar -xf -
+          rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy
+          rustc +1.85.1 -Vv
+      - name: S1 compile and strict checks (not world acceptance)
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p evidence
+          manifest=experiments/agent-05/s1/Cargo.toml
+          fail=0
+          for gate in build test fmt clippy; do
+            case "$gate" in
+              build) args=(build --locked --manifest-path "$manifest");;
+              test) args=(test --locked --manifest-path "$manifest");;
+              fmt) args=(fmt --manifest-path "$manifest" -- --check);;
+              clippy) args=(clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings);;
+            esac
+            cargo +1.85.1 "${args[@]}" 2>&1 | tee "evidence/$gate.log" || fail=1
+          done
+          exit "$fail"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a05-compile-diagnostic
+          path: evidence/
+          if-no-files-found: warn
