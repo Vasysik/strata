@@ -2,6 +2,7 @@
 use std::{cell::RefCell, collections::BTreeMap, sync::OnceLock};
 
 pub mod c1;
+mod external;
 
 type V = [f32; 3];
 pub const STRIDE: usize = 7; // xyz, normal xyz, gray albedo

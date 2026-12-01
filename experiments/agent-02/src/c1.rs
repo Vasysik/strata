@@ -27,7 +27,7 @@ pub struct Limits {
     pub vertical: i64,
 }
 impl Limits {
-    fn contains(self, point: Vec3Cm) -> bool {
+    pub fn contains(self, point: Vec3Cm) -> bool {
         (1..=1_000_000_000_000).contains(&self.horizontal)
             && (1..=10_000_000).contains(&self.vertical)
             && (-self.horizontal..self.horizontal).contains(&point[0])
@@ -234,6 +234,16 @@ impl MeshBatch {
         }
         Ok(out)
     }
+
+    /// Same validated triangles, but the last attribute carries MaterialId
+    /// instead of legacy grayscale. Positions are relative to batch origin.
+    pub fn to_gpu_material(&self, expected: Id, limits: Limits) -> Result<Vec<f32>, Error> {
+        let mut out = self.to_gpu(expected, limits, self.origin)?;
+        for (v, &index) in out.chunks_exact_mut(super::STRIDE).zip(&self.indices) {
+            v[6] = self.vertices[index as usize].material as u16 as f32;
+        }
+        Ok(out)
+    }
 }
 
 /// C1 TerrainTile logical input. Source hash supplied by A03/A01. Component
@@ -346,7 +356,19 @@ pub fn solids_mesh(
     solids: &[Solid],
     limits: Limits,
 ) -> Result<MeshBatch, Error> {
-    if solids.len() > MAX_SPANS {
+    let masks = vec![63u8; solids.len().min(MAX_SPANS)];
+    solids_with_faces(chunk, origin, source_hash, solids, &masks, limits)
+}
+
+fn solids_with_faces(
+    chunk: [i64; 2],
+    origin: Vec3Cm,
+    source_hash: Id,
+    solids: &[Solid],
+    masks: &[u8],
+    limits: Limits,
+) -> Result<MeshBatch, Error> {
+    if solids.len() > MAX_SPANS || masks.len() != solids.len() {
         return Err(Error::ResourceLimit);
     }
     let mut batch = MeshBatch {
@@ -359,7 +381,7 @@ pub fn solids_mesh(
         spans: Vec::with_capacity(solids.len()),
     };
     let mut last = None;
-    for solid in solids {
+    for (solid, &mask) in solids.iter().zip(masks) {
         if last.is_some_and(|id| id >= solid.id)
             || (0..3).any(|axis| solid.min[axis] >= solid.max[axis])
         {
@@ -385,20 +407,100 @@ pub fn solids_mesh(
                 material: solid.material,
             });
         }
-        for index in [
-            0, 3, 2, 0, 2, 1, 4, 5, 6, 4, 6, 7, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5, 3, 7, 6, 3, 6,
-            2, 0, 1, 5, 0, 5, 4,
-        ] {
-            batch.indices.push(base + index);
+        let faces = [
+            [0, 3, 2, 0, 2, 1],
+            [4, 5, 6, 4, 6, 7],
+            [0, 4, 7, 0, 7, 3],
+            [1, 2, 6, 1, 6, 5],
+            [3, 7, 6, 3, 6, 2],
+            [0, 1, 5, 0, 5, 4],
+        ];
+        for (face, indices) in faces.iter().enumerate() {
+            if mask & (1 << face) != 0 {
+                batch.indices.extend(indices.iter().map(|i| base + i));
+            }
         }
         batch.spans.push(Span {
             first_index: start,
-            count: 36,
+            count: batch.indices.len() as u32 - start,
             component: solid.id,
         });
     }
     batch.validate(source_hash, limits)?;
     Ok(batch)
+}
+
+/// Full A05 component in global cm, before any render chunk clipping.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WorldSolid {
+    pub id: Id,
+    pub material: MaterialId,
+    pub min: Vec3Cm,
+    pub max: Vec3Cm,
+}
+
+/// Clip original faces, never emit an artificial cap at a chunk boundary.
+/// Distinct original overlapping components are not boolean-unioned.
+pub fn clip_solids(
+    chunk: [i64; 2],
+    origin: Vec3Cm,
+    source_hash: Id,
+    solids: &[WorldSolid],
+    limits: Limits,
+) -> Result<Option<MeshBatch>, Error> {
+    if solids.len() > MAX_SPANS {
+        return Err(Error::ResourceLimit);
+    }
+    let base = chunk_origin(chunk)?;
+    if origin[0] != base[0] || origin[2] != base[2] || !limits.contains(origin) {
+        return Err(Error::OutOfBounds);
+    }
+    let mut local = Vec::new();
+    let mut masks = Vec::new();
+    let mut last = None;
+    for s in solids {
+        if s.id == [0; 32]
+            || last.is_some_and(|id| id >= s.id)
+            || (0..3).any(|axis| s.min[axis] >= s.max[axis])
+        {
+            return Err(Error::NonCanonical);
+        }
+        if !limits.contains(s.min) || !limits.contains(s.max) {
+            return Err(Error::OutOfBounds);
+        }
+        last = Some(s.id);
+        let mut lo = s.min;
+        let mut hi = s.max;
+        for axis in [0, 2] {
+            lo[axis] = lo[axis].max(origin[axis]);
+            hi[axis] = hi[axis].min(origin[axis] + CHUNK_CM);
+        }
+        if lo[0] >= hi[0] || lo[2] >= hi[2] {
+            continue;
+        }
+        let mask = u8::from(lo[2] == s.min[2])
+            | (u8::from(hi[2] == s.max[2]) << 1)
+            | (u8::from(lo[0] == s.min[0]) << 2)
+            | (u8::from(hi[0] == s.max[0]) << 3)
+            | 48;
+        let mut min = [0; 3];
+        let mut max = [0; 3];
+        for axis in 0..3 {
+            min[axis] = i32::try_from(lo[axis] - origin[axis]).map_err(|_| Error::Overflow)?;
+            max[axis] = i32::try_from(hi[axis] - origin[axis]).map_err(|_| Error::Overflow)?;
+        }
+        local.push(Solid {
+            id: s.id,
+            material: s.material,
+            min,
+            max,
+        });
+        masks.push(mask);
+    }
+    if local.is_empty() {
+        return Ok(None);
+    }
+    solids_with_faces(chunk, origin, source_hash, &local, &masks, limits).map(Some)
 }
 
 #[cfg(test)]
@@ -476,6 +578,30 @@ mod tests {
         batch.spans[0].count += 3;
         batch.origin[0] = 1;
         assert_eq!(batch.validate(HASH, LIMITS), Err(Error::OutOfBounds));
+    }
+
+    #[test]
+    fn clipped_component_has_no_internal_cap() {
+        let solids = [WorldSolid {
+            id: COMPONENT,
+            material: MaterialId::Concrete,
+            min: [-100, 0, 10],
+            max: [100, 200, 200],
+        }];
+        for chunk in [[-1, 0], [0, 0]] {
+            let origin = chunk_origin(chunk).unwrap();
+            let batch = clip_solids(chunk, origin, HASH, &solids, LIMITS)
+                .unwrap()
+                .unwrap();
+            assert_eq!(batch.indices.len(), 30);
+            for triangle in batch.indices.chunks_exact(3) {
+                assert!(!triangle.iter().all(|&i| {
+                    origin[0] + i64::from(batch.vertices[i as usize].cm[0]) == 0
+                }));
+            }
+            let gpu = batch.to_gpu_material(HASH, LIMITS).unwrap();
+            assert!(gpu.chunks_exact(7).all(|v| v[6] == 1.));
+        }
     }
 
     #[test]
