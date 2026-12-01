@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::process::Command;
 use strata_core::{commitment, hex, Genesis, Manifest, LIMIT, VERTICAL_LIMIT};
 
 type Result<T> = std::result::Result<T, String>;
@@ -32,6 +33,10 @@ fn path_ok(value: &str) -> bool {
         && !value.starts_with(".git/")
         && !value.ends_with("S1-GENERATOR-v1.txt")
         && !value.ends_with("manifest.bin")
+        && !value.ends_with("generator.txt")
+        && !value.ends_with("world-id.txt")
+        && !value.ends_with("SHA256SUMS")
+        && !value.ends_with("build.json")
 }
 fn read_source(root: &Path, path: &str) -> Result<Vec<u8>> {
     if !path_ok(path) {
@@ -140,16 +145,42 @@ fn source_paths(bytes: &[u8]) -> Result<Vec<&str>> {
     // These role paths are explicit staging allocations, not evidence of integration.
     for role in ["terrain", "history", "architecture", "decay"] {
         let prefix = format!("crates/strata-{role}/src/");
-        if !paths.iter().any(|p| p.starts_with(&prefix) && p.ends_with(".rs")) {
+        let manifest_path = format!("crates/strata-{role}/Cargo.toml");
+        if !paths.contains(&manifest_path.as_str())
+            || !paths.iter().any(|p| p.starts_with(&prefix) && p.ends_with(".rs"))
+        {
             return fail(format!("missing integrated semantic source role {role}; no S1 genesis emitted"));
         }
     }
     Ok(paths)
 }
-fn generator(root: &Path, paths: &[&str]) -> Result<Vec<u8>> {
+fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
+    let output = Command::new("git")
+        .current_dir(root)
+        .args(args)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return fail(format!("git failed: {}", String::from_utf8_lossy(&output.stderr)));
+    }
+    Ok(output.stdout)
+}
+fn head(root: &Path) -> Result<String> {
+    let bytes = git(root, &["rev-parse", "HEAD"])?;
+    let value = std::str::from_utf8(&bytes).map_err(|e| e.to_string())?.trim();
+    if value.len() != 40 || !value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        return fail("expected exact Git commit SHA");
+    }
+    Ok(value.to_string())
+}
+fn generator(root: &Path, paths: &[&str], sha: &str) -> Result<Vec<u8>> {
     let mut out = String::from("STRATA-S1-GENERATOR-v1\n");
     for path in paths {
         let bytes = read_source(root, path)?;
+        let object = format!("{sha}:{path}");
+        if bytes != git(root, &["show", &object])? {
+            return fail(format!("source differs from committed bytes: {path}"));
+        }
         out.push_str(&format!("{} {path}\n", hex(&commitment(&bytes))));
         if out.len() > MAX_DOCUMENT {
             return fail("generator document too large");
@@ -181,20 +212,52 @@ fn run() -> Result<()> {
     let paths = source_paths(&list)?;
     let parameters = read_source(&root, PARAMS)?;
     params(&parameters)?;
-    let generator = generator(&root, &paths)?;
+    let sha = head(&root)?;
+    let generator = generator(&root, &paths, &sha)?;
+    if head(&root)? != sha || parameters != read_source(&root, PARAMS)? {
+        return fail("source tree changed during assembly");
+    }
     let expected = manifest(&generator, &parameters)?;
     let out = PathBuf::from(&args[3]);
+    let raw = expected.encode();
+    let world = hex(&expected.world_id().bytes());
+    let world_text = format!("{world}\n");
+    let build_json = format!(
+        "{{\"commit\":\"{sha}\",\"stage\":\"s1-dev-candidate\",\"world_id\":\"{world}\",\"generator_digest\":\"{}\",\"parameter_digest\":\"{}\"}}\n",
+        hex(&expected.genesis().generator),
+        hex(&expected.genesis().parameters)
+    );
+    let files: [(&str, &[u8]); 5] = [
+        ("build.json", build_json.as_bytes()),
+        ("generator.txt", &generator),
+        ("manifest.bin", &raw),
+        ("params.txt", &parameters),
+        ("world-id.txt", world_text.as_bytes()),
+    ];
+    let sums = files
+        .iter()
+        .map(|(name, bytes)| format!("{}  {name}\n", hex(&commitment(bytes))))
+        .collect::<String>();
     match mode {
         "build" => {
             // Refuse existing directories to prevent accidental genesis overwrite.
             fs::create_dir(&out).map_err(|e| e.to_string())?;
-            fs::write(out.join("S1-GENERATOR-v1.txt"), &generator).map_err(|e| e.to_string())?;
-            fs::write(out.join("S1-PARAMS-v1.txt"), &parameters).map_err(|e| e.to_string())?;
-            fs::write(out.join("manifest.bin"), expected.encode()).map_err(|e| e.to_string())?;
+            for (name, bytes) in files {
+                fs::write(out.join(name), bytes).map_err(|e| e.to_string())?;
+            }
+            fs::write(out.join("SHA256SUMS"), &sums).map_err(|e| e.to_string())?;
         }
         "verify" => {
-            let stored_gen = fs::read(out.join("S1-GENERATOR-v1.txt")).map_err(|e| e.to_string())?;
-            let stored_params = fs::read(out.join("S1-PARAMS-v1.txt")).map_err(|e| e.to_string())?;
+            for (name, bytes) in files {
+                if fs::read(out.join(name)).map_err(|e| e.to_string())? != bytes {
+                    return fail(format!("artifact mismatch: {name}"));
+                }
+            }
+            if fs::read(out.join("SHA256SUMS")).map_err(|e| e.to_string())? != sums.as_bytes() {
+                return fail("checksum list mismatch");
+            }
+            let stored_gen = fs::read(out.join("generator.txt")).map_err(|e| e.to_string())?;
+            let stored_params = fs::read(out.join("params.txt")).map_err(|e| e.to_string())?;
             let raw = fs::read(out.join("manifest.bin")).map_err(|e| e.to_string())?;
             let actual = Manifest::decode(&raw).map_err(|e| format!("decode: {e:?}"))?;
             if stored_gen != generator || stored_params != parameters || actual != expected {
@@ -214,5 +277,25 @@ fn main() {
     if let Err(error) = run() {
         eprintln!("{error}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_noncanonical_paths_and_documents() {
+        for p in ["", "/tmp/file", "../file", "a/../b", "a//b", "a/./b", "a\\b", "target/file", "x/manifest.bin"] {
+            assert!(!path_ok(p), "{p}");
+        }
+        assert!(path_ok("crates/strata-core/src/lib.rs"));
+        for doc in [b"".as_slice(), b"a\r\n", b"a", b"\xef\xbb\xbfa\n"] {
+            assert!(text(doc).is_err());
+        }
+        assert!(source_paths(b"z\na\n").is_err());
+        assert!(source_paths(b"a\na\n").is_err());
+        assert!(params(b"a=01\n").is_err());
+        assert!(params(b"a=1\na=2\n").is_err());
     }
 }
