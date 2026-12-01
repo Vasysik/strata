@@ -1,3 +1,5 @@
+> **Iteration 2 update:** [C1.md](C1.md) and [VERTICAL_SLICE.md](VERTICAL_SLICE.md) supersede earlier candidate formats and merge waves. Existing threat ADRs remain applicable pending owner approval.
+
 # A00 — integration and ADR candidates
 Status: proposed, P0-12 (#3). Baseline 02e31188172d7fb1af539fd6bc54946d884bf319. Main contained prototype/{index.html,standalone.html,game.js,core/Cargo.toml,core/src/lib.rs}, baseline workflow and tools/check_baseline.py; README calls it experimental. The existing README mentions a differently named standalone file: A11 should verify actual standalone.html. Initial search returned no status checks or PR-triggered workflow runs; that API does not cover all push runs. No green CI inferred. Current A00 environment lacks cargo/rustc and direct github.com DNS; GitHub connector can write. No browser/GPU or real network tests performed here.
 
