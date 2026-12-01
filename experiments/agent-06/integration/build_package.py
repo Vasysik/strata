@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -40,7 +41,44 @@ def checked_history(history, handoff, decoded, manifest, exposure):
     for id_, event in canonical.items():
         if any(candidate[id_].get(key) != value for key, value in event.items()):
             raise ValueError("A04 JSON/C1 parcel event mismatch")
-    return match_history(history, world, parcel, lineage, decoded["moisture"], exposure)
+    rows, labels, event = match_history(history, world, parcel, lineage, decoded["moisture"], exposure)
+    # Age must agree with the committed A04 year labels and the actual build event.
+    frames = [(f, p) for f in history["epochs"] for p in f["parcels"]
+              if p["id"] == parcel and p["c1_typology"] == 1]
+    build = [e for e in canonical.values() if e["kind"] == 6]
+    if len(build) != 1 or frames[0][0]["epoch"] != build[0]["epoch"]:
+        raise ValueError("ambiguous construction epoch")
+    start = frames[0][0]["year"]
+    if any(p["age_years"] != f["year"]-start for f,p in frames):
+        raise ValueError("age does not match A04 construction year")
+    return rows, labels, event
+
+
+def review_inputs(handoff, decoded):
+    actual = {tuple(t["chunk"]): t for t in decoded["terrain_tiles"]}
+    expected = {tuple(t["chunk"]): t for t in handoff["engineered_tiles"]}
+    if (len(actual) != len(decoded["terrain_tiles"]) or len(expected) != len(handoff["engineered_tiles"])
+            or set(actual) != set(expected) or not actual):
+        raise ValueError("A03/A04 engineered tile set mismatch")
+    for chunk, tile in actual.items():
+        if tile["heights"] != expected[chunk]["surface"] or expected[chunk]["step_cm"] != 1000:
+            raise ValueError("A03/A04 engineered heights mismatch")
+    entry = handoff["entrance"]
+    approach = handoff["approach"]
+    if not approach or any(len(v)!=3 or any(type(n) is not int for n in v) for v in approach):
+        raise ValueError("invalid A04 approach")
+    # Fixed street-level review viewpoint on the actual A04 approach. Render
+    # camera only; never used as a claim of A07 continuous traversal.
+    point = min(approach, key=lambda v: abs(math.hypot(v[0]-entry[0],v[2]-entry[2])-3500))
+    eye = [point[0], point[1]+170, point[2]]
+    dx, dz = entry[0]-eye[0], entry[2]-eye[2]
+    distance = math.hypot(dx,dz)
+    if not 1200 <= distance <= 6000:
+        raise ValueError("no valid fixed art-review viewpoint on A04 approach")
+    yaw = round(math.degrees(math.atan2(dx,-dz))*100)
+    pitch = round(math.degrees(math.atan2(entry[1]+900-eye[1],distance))*100)
+    return dict(worldId=decoded["world"],eyeCm=eye,yawCd=(yaw+18000)%36000-18000,pitchCd=pitch)
+
 
 
 def main():
@@ -48,6 +86,7 @@ def main():
     for name in ("history_json", "handoff_json", "building", "terrain", "parcel", "history_record",
                  "manifest", "generator", "parameters", "seed_tool", "out"):
         p.add_argument(name, type=Path)
+    p.add_argument("--tiles", nargs="+", required=True, type=Path, help="exact selected engineered C1 TerrainTiles")
     p.add_argument("--exposure", type=int, required=True,
                    help="explicit visual exposure proxy, not canonical climate")
     args = p.parse_args()
@@ -61,8 +100,10 @@ def main():
     decoded = json.loads(subprocess.check_output([
         str(args.seed_tool.resolve()), *map(str, [args.manifest.resolve(),
         args.generator.resolve(), args.parameters.resolve(), args.building.resolve(),
-        args.terrain.resolve(), args.parcel.resolve(), args.history_record.resolve()])], text=True))
+        args.terrain.resolve(), args.parcel.resolve(), args.history_record.resolve(),
+        *(tile.resolve() for tile in args.tiles)])], text=True))
     rows, labels, _ = checked_history(history, handoff, decoded, manifest, args.exposure)
+    camera = review_inputs(handoff, decoded)
     world, building, parcel, lineage, source = (id_text(decoded[k]) for k in
         ("world", "building", "parcel", "history", "source_hash"))
     seed = decoded["seed"]
@@ -96,6 +137,18 @@ def main():
                 acoustics=dict(path="acoustics.json",
                                sha256=hashlib.sha256(read(out/"acoustics.json")).hexdigest()))
     (out/"material-atlas.json").write_text(json.dumps(meta, indent=2)+"\n")
+    records = out/"records"
+    records.mkdir(exist_ok=True)
+    (out/"manifest.bin").write_bytes(manifest)
+    shutil.copyfile(args.building, records/"building.c1")
+    entries = [dict(kind=4,path="records/building.c1",sourceHash=source)]
+    for i, (path, tile) in enumerate(zip(args.tiles, decoded["terrain_tiles"], strict=True)):
+        name = f"terrain-{i}.c1"
+        shutil.copyfile(path, records/name)
+        entries.append(dict(kind=10,path="records/"+name,sourceHash=tile["source_hash"]))
+    review = dict(schema="strata-a06-a02-review-v1", expected={k:meta[k] for k in
+        ("world","building","parcel","source_hash")}, records=entries, camera=camera)
+    (out/"review.json").write_text(json.dumps(review,indent=2)+"\n")
     shutil.copyfile(HERE/"a02_materials.mjs", out/"a02_materials.mjs")
     print("A06 package:", world, source, out)
 
