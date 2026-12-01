@@ -1,0 +1,26 @@
+# A07 — local character controller experiment
+
+Backlog P1-13 / P1-14 partial implementation; P1-15 focus-loss contract only; P8-05 / P8-09 local precursor. Issue #11. Not a production physics crate or canonical simulation.
+
+## Reproduce
+
+From repository root (Rust stable with Cargo, no external dependencies):
+```sh
+cargo test --manifest-path experiments/agent-07/Cargo.toml --locked
+cargo run --manifest-path experiments/agent-07/Cargo.toml --locked -- --trace > /tmp/a07-trace.csv
+cargo run --manifest-path experiments/agent-07/Cargo.toml --locked
+```
+Interactive terminal traversal: enter w/s (X), a/d (Z), c (crouch), f (sprint), l/j (climb/descend); combine letters (wc). Each line advances 15 ticks. b loses focus without moving, r recovers, q exits. CSV output reports real simulation positions, not prerecorded coordinates. Trace route starts at X=-6, crosses doorway near -3, stairs at 0..1.8, ramp at 3.5..5.5, then reaches low ceiling at 6.5..8. Fixture includes a ladder zone and separate landing. No browser/rendering claim.
+
+## Mechanics
+- Y up, feet position in local meters, 60 Hz. 0.6 m wide axis-aligned box, 1.75 m standing / 1.10 m crouch. Box is exact for axis-aligned boxes, conservative expansion of convex ramp halfspaces (can block corners early); simpler than capsule, no rotation.
+- Continuous segment clipping against expanded static convex halfspaces; six-contact cap discards remainder. 0.1 mm skin. Gravity 9.81 m/s², terminal 30 m/s, normalized input at 3.5 / 6 / 2 m/s. 0.32 m step-up requires clear overhead, improved progress and walkable landing. Slopes <=45 degrees, 0.12 m ground snap. Explicit ladder volume and signed climb axis. Stand only with clearance. Bounded recovery around last safe pose then anchor; failure is explicit.
+- Fixed-step integer time accumulator, at most 250 ms per advance; discard time on focus loss. Input adapter must clear held buttons and stop pointer input on blur / pointer lock loss. No catch-up after background pause.
+- Local client simulation uses f64; same-process frame partition test does NOT prove native/WASM determinism. Camera interpolation and remote snapshots must not affect canonical events.
+
+## Fixture / integration boundaries
+All colliders and ladder volumes are hand-authored semantic fixtures in World::fixture, not generated terrain or A05 geometry. A02: feet position and eye height, Y-up, rebased local meters, fixed-step tick separate from visual interpolation; proposal only. A05: use canonical centimeter geometry with shared openings and collider shapes, convert to local meters after checked origin subtraction; stable collider ordering. A08: propose local feet pose + tick + stance; validate bounds/rates remotely, no authority or wire schema here. A10: owns touch/remap and interaction affordances; clear latched input on blur and pointer lock loss. A00 approves contracts before crate migration.
+
+## Limitations and validation status
+No spatial index (linear scan), dynamic rigid bodies, moving doors, capsule, arbitrary meshes, browser or touch harness, input remap or camera smoothing. Ladder requires explicit climb input; no automatic mantle; cliff snap and complex contact manifolds need further testing. Fixture trace is a native interactive diagnostic, not final visual acceptance. No assets/dependencies. All files original; repository license is owner decision.
+Local environment lacks Rust/Cargo and direct Git DNS. Tests and trace are written but not executed at authoring time; CI A11 requested. Do not mark backlog complete. Next: run native tests/trace, fix failures, add shared-geometry adapter and WASM/browser input harness after A00 agreement. Rollback: discard this isolated branch; no changes to prototype or main.
