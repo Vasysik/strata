@@ -34,6 +34,18 @@ const path = require('node:path');
         return { ok: r.ok, bytes: (await r.arrayBuffer()).byteLength };
       });
       assert.deepEqual(data, { ok: true, bytes: 36 + 513 * 513 * 24 });
+      const engineering = page.getByRole('link', { name: /S1 engineered terrain/ });
+      if (await engineering.count()) {
+        await engineering.click();
+        await page.locator('body[data-ready=true]').waitFor({ timeout: 30000 });
+        assert.match(await page.locator('#status').innerText(), /6400 tiles/);
+        await page.locator('#map').click({ position: { x: 100, y: 100 } });
+        assert.match(await page.locator('#info').innerText(), /Source hash [a-f0-9]{64}/);
+        const delta = await page.locator('#map').evaluate(c => c.toDataURL());
+        await page.locator('#layer').selectOption('surface');
+        assert.notEqual(delta, await page.locator('#map').evaluate(c => c.toDataURL()));
+        await page.screenshot({ path: path.join(out, name + '-engineering.png'), fullPage: true });
+      }
       assert.deepEqual(errors, []);
       console.log(name + ' atlas smoke passed');
     } finally {

@@ -423,7 +423,7 @@ impl BasinTerrain {
 }
 
 /// Temporary logical adapter for A04's immutable S1 grade instructions.
-/// Multiple distinct nonoverlapping rectangles may share a parcel/road ID.
+/// One rectangle per parcel ID per epoch; a later revision supersedes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct GradePatch {
     pub parcel: [u8; 32],

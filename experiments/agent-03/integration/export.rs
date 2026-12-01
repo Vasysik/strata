@@ -70,7 +70,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let html = fs::read_to_string(out.join("index.html"))?
         .replace("Rust fixture ·", "S1 natural terrain ·")
         .replace("Rust data loaded · seed '+data.getBigUint64(28,true)", &format!("Rust data loaded · WorldId '+ '{id}'"));
+    let html = html.replace(
+        "<aside><strong>",
+        "<aside><a href=\"./engineering.html\">S1 engineered terrain (10 m)</a><p></p><strong>",
+    );
     fs::write(out.join("index.html"), html)?;
+    fs::write(out.join("engineering.html"), include_str!("engineering.html"))?;
     fs::write(out.join("manifest.bin"), m.encode())?;
     fs::write(out.join("world.txt"), format!("{id}\nquality=0\n"))?;
     fs::write(out.join("grade.csv"), fs::read(&args[3])?)?;
