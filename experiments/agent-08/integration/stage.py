@@ -8,7 +8,7 @@ import os
 
 HERE = pathlib.Path(__file__).resolve().parent
 PINS = {
-    "A01": "0445e34ec7ee1d6a59dbf99d1f93dc04780723ba",
+    "A01": "b10d1cf283fc936ee3e3c2b36e004a495b2fd455",
     "A07": "f8aee56bf7686a0b277de67567821b6c39860531",
     "A09": "dc2267a6e8bab60cb9f71e515dd815b550b79f0d",
 }
@@ -48,6 +48,13 @@ frame = bytes.fromhex("".join(re.findall(r'"([0-9a-f]+)"', body)))
 if len(frame) != 262:
     raise SystemExit("unexpected A09 golden frame length")
 (out / "event.stse").write_bytes(frame)
+# Actual independently verified alternate signature from A09's test.
+alternate_test = source.split("fn same_unsigned_id_alternate_valid_signature()", 1)[1].split("#[test]", 1)[0]
+sig = bytes.fromhex("".join(re.findall(r'"([0-9a-f]+)"', alternate_test.split("alternate.extend(hex(concat!(", 1)[1].split(")));", 1)[0])))
+assert len(sig) == 64
+alternate = frame[:-64] + sig
+assert frame < alternate
+(out / "alternate.stse").write_bytes(alternate)
 env = dict(os.environ, A08_MANIFEST_HEX=str(out / "manifest.hex"),
            A08_POSE_JSON=str(out / "a07-pose.json"),
            A08_EVENT_FILE=str(out / "event.stse"))
