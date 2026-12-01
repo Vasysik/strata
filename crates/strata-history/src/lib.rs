@@ -48,26 +48,39 @@ pub fn land(s: &Sample) -> bool {
 fn neighbors(p: Cell) -> [Cell; 4] {
     [(p.0 - 1, p.1), (p.0, p.1 - 1), (p.0, p.1 + 1), (p.0 + 1, p.1)]
 }
-fn route(m: &Manifest, map: &BTreeMap<Cell, Sample>, start: Cell, end: Cell, rail: bool) -> Option<Vec<Cell>> {
-    let node_id = |p: Cell| {
-        let a = anchor(&map[&p]);
-        // One 250m sample per canonical 100m chunk; no new semantic object/slot.
-        grid_id(Grid::Chunk, m, a.x.div_euclid(10_000), a.z.div_euclid(10_000)).unwrap()
-    };
-    let mut heap = BinaryHeap::from([Reverse((0u64, node_id(start), start))]);
+fn node_id(m: &Manifest, map: &BTreeMap<Cell, Sample>, p: Cell) -> Hash {
+    let a = anchor(&map[&p]);
+    grid_id(Grid::Chunk, m, a.x.div_euclid(10_000), a.z.div_euclid(10_000)).unwrap()
+}
+
+struct RouteTree {
+    start: Cell,
+    dist: BTreeMap<Cell, u64>,
+    prev: BTreeMap<Cell, Cell>,
+}
+impl RouteTree {
+    fn path(&self, end: Cell) -> Option<Vec<Cell>> {
+        self.dist.get(&end)?;
+        let mut path = vec![end];
+        while *path.last()? != self.start {
+            path.push(*self.prev.get(path.last()?)?);
+        }
+        path.reverse();
+        Some(path)
+    }
+}
+fn route_tree(
+    map: &BTreeMap<Cell, Sample>,
+    ids: &BTreeMap<Cell, Hash>,
+    start: Cell,
+    rail: bool,
+) -> RouteTree {
+    let mut heap = BinaryHeap::from([Reverse((0u64, ids[&start], start))]);
     let mut dist = BTreeMap::from([(start, 0u64)]);
     let mut prev = BTreeMap::new();
     while let Some(Reverse((cost, _, p))) = heap.pop() {
         if dist.get(&p) != Some(&cost) {
             continue;
-        }
-        if p == end {
-            let mut path = vec![p];
-            while *path.last()? != start {
-                path.push(*prev.get(path.last()?)?);
-            }
-            path.reverse();
-            return Some(path);
         }
         for q in neighbors(p) {
             let Some(s) = map.get(&q).filter(|s| land(s)) else { continue };
@@ -76,65 +89,115 @@ fn route(m: &Manifest, map: &BTreeMap<Cell, Sample>, start: Cell, end: Cell, rai
                 continue;
             }
             let next = cost + 100 + rise / if rail { 5 } else { 15 } + u64::from(s.flood_risk) / 10;
-            if dist.get(&q).is_none_or(|&d| next < d || (next == d && prev.get(&q).is_some_and(|&old| node_id(p) < node_id(old)))) {
+            if dist.get(&q).is_none_or(|&d| next < d || (next == d && prev.get(&q).is_some_and(|&old| ids[&p] < ids[&old]))) {
                 dist.insert(q, next);
                 prev.insert(q, p);
-                heap.push(Reverse((next, node_id(q), q)));
+                heap.push(Reverse((next, ids[&q], q)));
             }
         }
     }
-    None
+    RouteTree { start, dist, prev }
 }
+
 pub struct Landscape {
     pub cells: BTreeMap<Cell, Sample>,
     pub sites: [Cell; 2],
     pub road: Vec<Cell>,
     pub rail: Option<Vec<Cell>>,
 }
-pub fn landscape(m: &Manifest, query: &impl Fn(i64, i64) -> Result<TerrainSample, String>) -> Result<Landscape, String> {
-    // Exactly the reference pair (-1,0),(0,0), no search into another region.
-    {
-        let mut cells = BTreeMap::new();
-        for z in 0..16 {
-            for x in -16..16 {
-                let q = query(x * STEP_CM, z * STEP_CM)?;
-                let s = Sample::from_query(x, z, q);
-                cells.insert((x, z), s);
-            }
-        }
-        let mut candidates = [Vec::new(), Vec::new()];
-        for (&p, s) in &cells {
-            if land(s) && s.suitability > 100 && p.0 != 0 && p.0 != 16 && p.1.rem_euclid(16) != 0 {
-                candidates[usize::from(p.0 > 0)].push((Reverse(s.suitability), p));
-            }
-        }
-        for group in &mut candidates {
-            group.sort_unstable();
-            group.truncate(12);
-        }
-        for &(_, a) in &candidates[0] {
-            for &(_, b) in &candidates[1] {
-                if let Some(road) = route(m, &cells, a, b, false) {
-                    let rail = route(m, &cells, a, b, true);
-                    if rail.is_none() {
-                        continue;
-                    }
-                    let reserved: BTreeSet<_> = road.iter().chain(rail.iter().flatten()).copied().collect();
-                    let viable = [a, b].iter().all(|&site| neighbors(site).iter().any(|q| {
-                        region(*q) == region(site) && q.0.rem_euclid(16) != 0 && q.1.rem_euclid(16) != 0 && !reserved.contains(q) && cells.get(q).is_some_and(land)
-                    }) && cells.iter().filter(|(p, s)| {
-                        region(**p) == region(site) && land(s) && !reserved.contains(*p)
-                            && p.0.rem_euclid(16) != 0 && p.1.rem_euclid(16) != 0
-                            && neighbors(**p).iter().any(|q| road.contains(q))
-                    }).count() >= 4);
-                    if viable {
-                        return Ok(Landscape { cells, sites: [a, b], road, rail });
-                    }
-                }
-            }
+
+/// Search only the agreed fixed pair. Do not truncate the sorted candidate
+/// list or accept a transport graph before the actual historical/parcel gate.
+pub fn landscape(
+    m: &Manifest,
+    query: &impl Fn(i64, i64) -> Result<TerrainSample, String>,
+    accept: &mut impl FnMut(&Landscape) -> Result<bool, String>,
+) -> Result<Landscape, String> {
+    let mut cells = BTreeMap::new();
+    for z in 0..16 {
+        for x in -16..16 {
+            let q = query(x * STEP_CM, z * STEP_CM)?;
+            let s = Sample::from_query(x, z, q);
+            let reason = if s.water { "water" }
+                else if s.flood_risk >= 800 { "flood" }
+                else if s.slope_permille > 160 { "slope" }
+                else if s.suitability <= 100 { "suitability" }
+                else if x == 0 || z == 0 { "boundary" }
+                else { "eligible" };
+            eprintln!("A04_CELL x={x} z={z} y_cm={} slope={} flood={} suitability={} resource_proxy={} status={reason}",
+                s.natural_cm, s.slope_permille, s.flood_risk, s.suitability, s.minerals);
+            cells.insert((x, z), s);
         }
     }
-    Err("no suitable connected A03 pair for this seed; no fabricated terrain".into())
+    let ids: BTreeMap<_, _> = cells.keys().map(|&p| (p, node_id(m, &cells, p))).collect();
+    let mut candidates = [Vec::new(), Vec::new()];
+    for (&p, s) in &cells {
+        if land(s) && s.suitability > 100 && p.0 != 0 && p.1 != 0 {
+            candidates[usize::from(p.0 > 0)].push((Reverse(s.suitability), ids[&p], p));
+        }
+        for q in neighbors(p).into_iter().filter(|q| *q > p) {
+            let Some(t) = cells.get(&q) else { continue };
+            let rise = s.natural_cm.abs_diff(t.natural_cm);
+            let reason = if !land(s) || !land(t) { "land" }
+                else if rise > 3500 { "road-rise" }
+                else if rise > 1500 { "rail-rise" }
+                else { "road-and-rail" };
+            eprintln!("A04_EDGE a={p:?} b={q:?} rise_cm={rise} status={reason}");
+        }
+    }
+    for (i, group) in candidates.iter_mut().enumerate() {
+        group.sort_unstable();
+        let rx = i as i64 - 1;
+        let reserve: u32 = cells.iter().filter(|(p, s)| region(**p).0 == rx && land(s))
+            .map(|(_, s)| u32::from(s.minerals) / 50).sum();
+        eprintln!("A04_REGION rx={rx} candidates={} deposit_units={reserve}", group.len());
+    }
+    let total = candidates[0].len() * candidates[1].len();
+    let mut tried = 0usize;
+    let mut failures = [0usize; 4];
+    for &(_, _, a) in &candidates[0] {
+        let road_tree = route_tree(&cells, &ids, a, false);
+        let rail_tree = route_tree(&cells, &ids, a, true);
+        eprintln!("A04_REACH origin={a:?} road_nodes={} rail_nodes={}", road_tree.dist.len(), rail_tree.dist.len());
+        for &(_, _, b) in &candidates[1] {
+            tried += 1;
+            let Some(road) = road_tree.path(b) else {
+                failures[0] += 1;
+                eprintln!("A04_PAIR a={a:?} b={b:?} status=no-road");
+                continue;
+            };
+            let Some(rail) = rail_tree.path(b) else {
+                failures[1] += 1;
+                eprintln!("A04_PAIR a={a:?} b={b:?} status=no-rail");
+                continue;
+            };
+            let reserved: BTreeSet<_> = road.iter().chain(&rail).copied().collect();
+            let frontier = [a, b].map(|site| {
+                neighbors(site).iter().filter(|q| region(**q) == region(site)
+                    && q.0.rem_euclid(16) != 0 && q.1.rem_euclid(16) != 0
+                    && !reserved.contains(*q) && cells.get(*q).is_some_and(land)).count()
+            });
+            if frontier.contains(&0) {
+                failures[2] += 1;
+                eprintln!("A04_PAIR a={a:?} b={b:?} status=no-settlement-frontage frontage={frontier:?}");
+                continue;
+            }
+            // The former arbitrary four-frontage prefilter could discard
+            // valid histories. The actual existing economic model decides
+            // how many parcels are needed, and the final gate checks them.
+            let candidate = Landscape { cells: cells.clone(), sites: [a, b], road, rail: Some(rail) };
+            eprintln!("A04_PAIR a={a:?} b={b:?} status=simulate road_cells={} rail_cells={}",
+                candidate.road.len(), candidate.rail.as_ref().map_or(0, Vec::len));
+            if accept(&candidate)? {
+                eprintln!("A04_SUMMARY tried={tried} total={total} failures={failures:?} status=selected");
+                return Ok(candidate);
+            }
+            failures[3] += 1;
+            eprintln!("A04_PAIR a={a:?} b={b:?} status=history-or-approach-rejected");
+        }
+    }
+    eprintln!("A04_SUMMARY tried={tried} total={total} failures={failures:?} status=no-candidate");
+    Err("no suitable connected A03 pair with real final panel; inspect A04 diagnostics; no fabricated terrain".into())
 }
 #[derive(Clone, Debug)]
 pub struct Event {
@@ -211,7 +274,7 @@ pub fn simulate(
     l: &Landscape,
     reverse: bool,
     query: &impl Fn(i64, i64) -> Result<TerrainSample, String>,
-    validate_panel: &impl Fn(&Parcel) -> bool,
+    validate_panel: &impl Fn(&mut Parcel) -> Result<(), String>,
 ) -> Result<History, String> {
     let regions = l.sites.map(region);
     let edge = edge_id(m, Grid::Region, regions[0], regions[1]).expect("adjacent pair");
@@ -313,7 +376,7 @@ pub fn simulate(
                     let entry = Vec3 { x: ex, y: at.y + i64::from(grade), z: ez };
                     let parcel_id = id(m, Stage::Parcel, town[i], at, epoch, 0);
                     let local = id(m, Stage::LocalRoute, town[i], entry, epoch, 0);
-                    let candidate = Parcel {
+                    let mut candidate = Parcel {
                         id: parcel_id, history: [0; 32], road: local, cell: p,
                         at, entry, road_at, epoch, built: epoch, typology, grade,
                         maintenance: 1000, abandoned: false,
@@ -321,11 +384,19 @@ pub fn simulate(
                     };
                     // A03 owns engineering evaluation. A panel must pass the
                     // actual provider's grade/approach gate before allocation.
-                    if typology == 1 && !validate_panel(&candidate) {
-                        continue;
+                    if typology == 1 {
+                        if let Err(reason) = validate_panel(&mut candidate) {
+                            eprintln!("A04_PARCEL epoch={epoch} cell={p:?} road={q:?} status=rejected reason={reason}");
+                            continue;
+                        }
+                        candidate.road = id(m, Stage::LocalRoute, town[i], candidate.entry, epoch, 0);
                     }
+                    eprintln!("A04_PARCEL epoch={epoch} cell={p:?} road={q:?} grade_cm={} status=allocated", candidate.grade);
                     chosen = Some(candidate);
                     break;
+                }
+                if chosen.is_none() {
+                    eprintln!("A04_PARCEL epoch={epoch} region={:?} status=no-eligible-parcel", regions[i]);
                 }
                 if let Some(mut candidate) = chosen {
                     let (parcel_id, local, at, entry) = (candidate.id, candidate.road, candidate.at, candidate.entry);
