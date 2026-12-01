@@ -1,3 +1,5 @@
+> **Iteration 2 update:** [VERTICAL_SLICE.md](VERTICAL_SLICE.md) specifies C1 interface ownership and consumer reviews; root restrictions remain unchanged.
+
 # A00 — ownership ledger (proposal C0)
 Base: 02e31188172d7fb1af539fd6bc54946d884bf319; issue #3. This is a coordination proposal, not a transfer of an agent's assigned scope or an accepted change to AGENTS.md.
 Confirmed by the owner prompt: A00 coordination/ADRs, A01 workspace, A11 CI. A01 issue #1 and A04 issue #2 confirm their stated experimental scopes; A03 terrain is referenced by #2. Other rows are suggested responsibility boundaries and must be reconciled with each agent's actual prompt/issue before any production write. An existing explicit assignment overrides a suggested row. No agent may acquire another's paths by citing this document.
