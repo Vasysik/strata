@@ -1,0 +1,10 @@
+# A01 C1 API candidate
+
+The only canonical implementation lives in this root workspace. Import these from native and WASM rather than implementing a second hash or PRNG.
+
+- strata_core::{Genesis, Manifest, WorldId, Hash, Error, commitment, domain_hash}: construct or decode exact 160 bytes, check generator and parameters against actual bytes; world IDs typed, compare all 32 bytes. Schema/protocol 1.0, namespace/seed/digests/L/V/region/chunk/ordinal epoch/revision. C1 candidate not frozen.
+- strata_math::{Coord, Vec3, Aabb, Grid, bounded_from}: signed cm, x east y up z south; floor scaled integer arithmetic, Euclidean split, manifest-bound coordinates, checked translation. Grid::Region 400000, Chunk 10000, Macro 6400000 cm. Aabb half-open, coordinate-space validation at producer.
+- strata_world::{RegionKey, ChunkKey, grid_id, grid_at, edge_id, Stage, ObjectKey, ObjectId}: grid ids check cell intersection; edge requires adjacent distinct region/macro. ObjectKey stage 1..13, parent bytes, immutable birth anchor, ordinal epoch and semantic slot. ObjectId::sample(draw_index) returns raw u64; bounded(draw_index,bound) returns (value, accepted index), caller advances checked or chooses another slot. No mesh/list/traversal slot. Producer validates parent and duplicate keys. Visual stage is not canonical.
+- strata_web exports strata_c1_vector_ptr/len and memory, a bounded fixture-only ABI. JS reads exact bytes, never converts canonical i64/u64 to Number. Production mesh buffer ABI still requires A02/A10 agreement.
+
+A03 terrain uses region/chunk/macro and Stage::Geology/Hydrology. A04 history uses settlement/routes/parcel/history stages. A05 building/component/room/portal/collider, A06 semantic damage. A08/A09 use Manifest::decode/world_id and LE coordinates; no other genesis/hash. A02/A07/A10 consume Vec3/Aabb, shared source plans and IDs. Shared TerrainQuery/HistoryGraph/ParcelPlan/BuildingPlan/MeshBatch/Collider/Portal/MaterialId/PlayerPose/SignedEvent record layouts are owned by producers under A00 C1; this port does not implement their codecs or duplicate their algorithms. Keep all interface changes under A00 review.

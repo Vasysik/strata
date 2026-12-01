@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = ["crates/strata-core", "crates/strata-math", "crates/strata-world", "crates/strata-web"]
+exclude = ["prototype/core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[workspace.dependencies]
+sha2 = { version = "=0.10.9", default-features = false }
+strata-core = { path = "crates/strata-core" }
+strata-math = { path = "crates/strata-math" }
+strata-world = { path = "crates/strata-world" }
+
+[profile.release]
+lto = true
+codegen-units = 1
