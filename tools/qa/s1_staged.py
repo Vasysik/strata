@@ -71,6 +71,7 @@ def export(sha,paths):
             assert not (src/rel).exists(),f"overlapping ownership: {name}"
             (src/rel).parent.mkdir(parents=True,exist_ok=True)
             (src/rel).write_bytes(git("cat-file","blob",meta.split()[2]))
+            (src/rel).chmod(0o755 if meta.split()[0]=="100755" else 0o644)
 fetch(pins["review_ref"])
 raw_pins=git("show",pins["review_ref"]+":docs/coordination/S1-FREEZE-PINS.json")
 review=json.loads(raw_pins)
@@ -124,7 +125,12 @@ reviewed.write_text("".join(p+"\n" for p in paths))
 (evidence/"source-review-mismatches.json").write_text(json.dumps(mismatches,indent=2))
 state["source-inventory"]={"status":"fail" if mismatches else "pass","rows":len(rows),"mismatches":len(mismatches),"sha256":hashlib.sha256(inventory).hexdigest()}
 # Present audited bytes do not equal complete approved closure. Require explicit successor review.
-state["source-review"]={"status":"blocked","reason":"A00 003 review only, no complete approved successor"}
+approved=(not pins.get("review_only",True)
+    and review["source_policy"].get("approval_status")=="approved"
+    and review["source_policy"].get("approved_inventory_sha256")==hashlib.sha256(inventory).hexdigest()
+    and review["source_policy"].get("approved_candidate")==pins["candidate"]
+    and not mismatches)
+state["source-review"]={"status":"pass" if approved else "blocked","reason":"explicit reviewed source approval required; 003 is review only"}
 missing=[]
 for role in review["source_policy"]["required_roles"]:
     prefix="crates/strata-"+role+"/"

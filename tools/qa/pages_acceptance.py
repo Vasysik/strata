@@ -18,6 +18,8 @@ def main():
     # independently by the connector; record both exact identities.
     assert metadata.get("stage")=="legacy-prototype"
     assert len(metadata.get("commit",""))==40
+    if "--exact-commit" in sys.argv[4:]:
+        assert metadata["commit"]==sha,metadata
     paths=["index.html","game.js","standalone.html","core/strata_core.wasm","build.json"]
     assert all((site/p).is_file() and (site/p).stat().st_size>0 for p in paths)
     (out/"package.json").write_text(json.dumps({"pr_head":sha,"build":metadata,"files":{p:hashlib.sha256((site/p).read_bytes()).hexdigest() for p in paths}},indent=2))
