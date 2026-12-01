@@ -1,0 +1,2 @@
+# Chromium 140 includes WebCrypto Ed25519 (Chromium >=137 required).
+playwright==1.55.0
