@@ -186,3 +186,47 @@ A11 run 46741907843 pins intermediate A10 6503e4b; it is not acceptance of final
 A11 must refresh final pins, add verified legacy directory to stage invocation,
 and replace blocked browser-route gates with the real auto route tests.
 No integrated screenshots, successful package or S1 acceptance claimed until real CI.
+
+## Iteration 6 — staging only, upstream blocked
+
+Main 33883be60f337099d0b959eb012d500f0ddf82a8 includes owner-merged #14 and #16.
+A00 003-review ff932535 is not a complete generator closure or executable candidate.
+A11 staged 002 run 46742877026 / artifact 15538967571: actual projector compilation
+PASS (A10 pin 6503e4b); A07 WASM PASS; source-review FAIL 75 mismatches, missing
+architecture/decay producer roles, terrain/history absent from workspace membership.
+Official manifest, parcel, actual terrain, building/materials and all browser gates
+blocked. No S1 package, screenshots or route accepted.
+
+Corrected the previous subset comparison: A02/A05/A07 must now have EXACT identical
+TerrainTile DTOs, chunk->source hash catalog and same-world native plan hash; no extra
+surrounding render tiles. A04 engineered sample subset checked against that exact set.
+A02 receipt must cover every consumed asset; final stage independently checks catalog
+against both packaged renderer and physics metadata. Browser rejects empty draw/mesh
+output. Renderer getStats.sourceHashes and GPU byte counters remain diagnostics, not
+independent per-batch GPU upload proof; A02/A11 need actual upload evidence. Existing
+A02 stage_s1.py 8362157 expands its mandatory terrain set; successor A02 staging must
+use A05/A07 exact tile set, not weaken A10 equality to make a run green.
+
+```sh
+cd experiments/agent-10
+python3 -m unittest -v test_s1_provenance
+```
+
+Actual local Python 12/12 passed; Git blob equality confirmed for s1_provenance.py
+19ca5986b6ac8b2f57c2bc951c22db9be919458e and test_s1_provenance.py
+d300105543fdbff2f73444f39d242d1968b9c95f. Synthetic DTOs only for these rejection tests,
+never runtime fixtures. Modified JS runtime/stage syntax parsed in V8 (not full Node/browser).
+Downloaded A07 artifact 15538382020 exact f8aee56: scene.mjs SHA256
+a121c95370c83022b6c6235b7f143c754d777ea270cd96a5db04f0e3529db765 and WASM
+634d084897a911de10891170acc11ea64682d01c613bae51dbf93c41d86215d5; local Node
+scene-smoke.mjs against those exact bytes PASS synthetic ABI-only, tick 120,
+recoveries 0. Frozen legacy artifact 15535019624 all eight hashes rechecked.
+A09 last verified matrix pin 92636db has 12 native tests green but strict fmt failed;
+current dc2267a has no observed actual browser/WASM signed outbox acceptance. Disabled.
+
+A11: use exact successor pins, run the Python regression test, compile projector
+against reviewed A01 workspace. After official manifest/parcel and matched artifacts,
+use the existing three-argument stage-s1.mjs and s1-smoke.py SITE auto OUT
+--browser chromium/firefox; retain full input/pose evidence and notebook on success,
+partial trace on failure. Keep public root untouched; only owner-approved accepted
+same-artifact package may be deployed. No new UI, generation, physics or networking.
