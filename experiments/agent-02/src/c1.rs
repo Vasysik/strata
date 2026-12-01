@@ -97,10 +97,7 @@ pub struct MeshBatch {
 }
 
 pub fn chunk_of(point: Vec3Cm) -> [i64; 2] {
-    [
-        point[0].div_euclid(CHUNK_CM),
-        point[2].div_euclid(CHUNK_CM),
-    ]
+    [point[0].div_euclid(CHUNK_CM), point[2].div_euclid(CHUNK_CM)]
 }
 
 fn chunk_origin(chunk: [i64; 2]) -> Result<Vec3Cm, Error> {
@@ -162,10 +159,7 @@ impl MeshBatch {
             return Err(Error::UnknownKind);
         }
         let base = chunk_origin(self.chunk)?;
-        if self.origin[0] != base[0]
-            || self.origin[2] != base[2]
-            || !limits.contains(self.origin)
-        {
+        if self.origin[0] != base[0] || self.origin[2] != base[2] || !limits.contains(self.origin) {
             return Err(Error::OutOfBounds);
         }
         if self.vertices.is_empty() || self.indices.is_empty() || self.spans.is_empty() {
@@ -179,7 +173,7 @@ impl MeshBatch {
                 return Err(Error::OutOfBounds);
             }
         }
-        if !self.indices.len().is_multiple_of(3)
+        if !self.indices.chunks_exact(3).remainder().is_empty()
             || self
                 .indices
                 .iter()
@@ -192,7 +186,7 @@ impl MeshBatch {
             if span.component == [0; 32] {
                 return Err(Error::InvalidId);
             }
-            if span.first_index != next || span.count == 0 || !span.count.is_multiple_of(3) {
+            if span.first_index != next || span.count == 0 || span.count.checked_rem(3) != Some(0) {
                 return Err(Error::NonCanonical);
             }
             next = next.checked_add(span.count).ok_or(Error::Overflow)?;
@@ -217,7 +211,8 @@ impl MeshBatch {
             return Err(Error::ResourceLimit);
         }
         let mut out = Vec::with_capacity(size);
-        for &[a, b, c] in self.indices.as_chunks::<3>().0 {
+        for triangle in self.indices.chunks_exact(3) {
+            let [a, b, c] = [triangle[0], triangle[1], triangle[2]];
             let [a, b, c] = [a, b, c].map(|i| self.vertices[i as usize]);
             if a.material != b.material || a.material != c.material {
                 return Err(Error::NonCanonical);
@@ -391,8 +386,8 @@ pub fn solids_mesh(
             });
         }
         for index in [
-            0, 3, 2, 0, 2, 1, 4, 5, 6, 4, 6, 7, 0, 4, 7, 0, 7, 3,
-            1, 2, 6, 1, 6, 5, 3, 7, 6, 3, 6, 2, 0, 1, 5, 0, 5, 4,
+            0, 3, 2, 0, 2, 1, 4, 5, 6, 4, 6, 7, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5, 3, 7, 6, 3, 6,
+            2, 0, 1, 5, 0, 5, 4,
         ] {
             batch.indices.push(base + index);
         }
@@ -458,7 +453,7 @@ mod tests {
             assert!(b.indices.contains(&((z * 11) as u32)));
         }
         let gpu = b.to_gpu(HASH, LIMITS, [0; 3]).unwrap();
-        assert!(gpu.as_chunks::<7>().0.iter().all(|v| v[4] > 0.999));
+        assert!(gpu.chunks_exact(7).all(|v| v[4] > 0.999));
         let mut uneven = east;
         uneven.heights[60] = 50;
         assert_eq!(uneven.mesh(HASH, COMPONENT, 1, LIMITS).unwrap().lod, 0);
@@ -469,7 +464,10 @@ mod tests {
         assert_eq!(MaterialId::try_from(0), Err(Error::UnknownKind));
         assert_eq!(MaterialId::try_from(7), Err(Error::UnknownKind));
         let mut batch = tile([0, 0]).mesh(HASH, COMPONENT, 0, LIMITS).unwrap();
-        assert_eq!(batch.validate([7; 32], LIMITS), Err(Error::MissingDependency));
+        assert_eq!(
+            batch.validate([7; 32], LIMITS),
+            Err(Error::MissingDependency)
+        );
         batch.indices[0] = 121;
         assert_eq!(batch.validate(HASH, LIMITS), Err(Error::NonCanonical));
         batch.indices[0] = 0;

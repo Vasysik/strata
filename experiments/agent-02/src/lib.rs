@@ -239,8 +239,8 @@ fn fixture() -> Vec<f32> {
 fn valid_mesh(v: &[f32]) -> bool {
     !v.is_empty()
         && v.len() <= MAX_FLOATS
-        && v.len().is_multiple_of(STRIDE * 3)
-        && v.as_chunks::<STRIDE>().0.iter().all(|a| {
+        && v.chunks_exact(STRIDE * 3).remainder().is_empty()
+        && v.chunks_exact(STRIDE).all(|a| {
             a.iter().all(|n| n.is_finite())
                 && (dot([a[3], a[4], a[5]], [a[3], a[4], a[5]]) - 1.).abs() < 0.001
                 && (0.0..=1.0).contains(&a[6])
@@ -260,7 +260,7 @@ fn scene() -> &'static Scene {
     MESH.get_or_init(|| {
         let mesh = fixture();
         let mut chunks: BTreeMap<(i32, i32), Vec<f32>> = BTreeMap::new();
-        for t in mesh.as_chunks::<21>().0 {
+        for t in mesh.chunks_exact(21) {
             let x = ((t[0] + t[7] + t[14]) / 300.).floor() as i32;
             let z = ((t[2] + t[9] + t[16]) / 300.).floor() as i32;
             chunks.entry((x, z)).or_default().extend_from_slice(t);
@@ -274,7 +274,7 @@ fn scene() -> &'static Scene {
             let oz = z as f32 * 100.;
             let mut min = [f32::INFINITY; 3];
             let mut max = [f32::NEG_INFINITY; 3];
-            for v in vertices.as_chunks_mut::<STRIDE>().0 {
+            for v in vertices.chunks_exact_mut(STRIDE) {
                 v[0] -= ox;
                 v[2] -= oz;
                 for i in 0..3 {
@@ -405,8 +405,7 @@ pub extern "C" fn free_camera_ptr(
     pitch: f32,
     aspect: f32,
 ) -> *const f32 {
-    if ![x, y, z, yaw, pitch, aspect].iter().all(|v| v.is_finite())
-        || !(0.5..=4.).contains(&aspect)
+    if ![x, y, z, yaw, pitch, aspect].iter().all(|v| v.is_finite()) || !(0.5..=4.).contains(&aspect)
     {
         return camera_ptr(0., 16. / 9.);
     }
@@ -434,8 +433,8 @@ mod tests {
         let a = fixture();
         assert!(valid_mesh(&a));
         assert_eq!(a, fixture());
-        assert!(a.as_chunks::<STRIDE>().0.iter().any(|p| p[1] > 25.));
-        assert!(a.as_chunks::<STRIDE>().0.iter().any(|p| p[1] < -1.));
+        assert!(a.chunks_exact(STRIDE).any(|p| p[1] > 25.));
+        assert!(a.chunks_exact(STRIDE).any(|p| p[1] < -1.));
     }
     #[test]
     fn normals_and_terrain_seams() {
