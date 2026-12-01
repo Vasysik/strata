@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Explicit commands for reviewed snapshot fixtures. No README/script discovery.
+set -uo pipefail
+id="$1"
+source_root="$(realpath "$2")"
+out="$(realpath -m "$3")"
+qa="$(realpath "$(dirname "$0")")"
+mkdir -p "$out"
+cd "$source_root/experiments/agent-$id" || exit 1
+export CARGO_TERM_COLOR=never
+fail=0
+printf 'check\texit\n' > "$out/status.tsv"
+run() {
+  local name="$1"; shift
+  echo "=== $name: $* ==="
+  "$@" > "$out/$name.log" 2>&1
+  local code=$?
+  cat "$out/$name.log"
+  printf '%s\t%s\n' "$name" "$code" >> "$out/status.tsv"
+  if ((code)); then fail=1; fi
+  return "$code"
+}
+capture() {
+  local name="$1" file="$2"; shift 2
+  run "$name" bash -c 'dest="$1"; shift; "$@" > "$dest"' _ "$file" "$@"
+}
+run host bash -c 'uname -a; lscpu; python --version; node --version; rustc -Vv; cargo -V'
+if [[ -f Cargo.toml ]]; then
+  if [[ ! -f Cargo.lock ]]; then
+    run committed-lock false
+    run resolve cargo generate-lockfile
+  fi
+  if [[ -f Cargo.lock ]]; then cp Cargo.lock "$out/Cargo.lock"; fi
+  run fmt cargo fmt --all -- --check
+  run native-tests cargo test --locked --workspace
+  run native-build cargo build --locked --workspace
+  run clippy cargo clippy --locked --workspace --all-targets -- -D warnings
+fi
+case "$id" in
+  00) run oracle python3 conformance.py -v ;;
+  01)
+    capture oracle "$out/oracle.txt" python3 scripts/oracle.py
+    run oracle-golden cmp fixtures/vectors.txt "$out/oracle.txt"
+    capture native-vectors "$out/native.txt" cargo run --locked --quiet --bin vectors
+    run native-golden cmp fixtures/vectors.txt "$out/native.txt"
+    run wasm-target rustup target add wasm32-unknown-unknown
+    run wasm-build cargo build --locked --release --target wasm32-unknown-unknown --manifest-path wasm/Cargo.toml
+    run wasm-parity node scripts/wasm-parity.mjs target/wasm32-unknown-unknown/release/strata_a01_wasm.wasm "$out/native.txt" fixtures/vectors.txt
+    if [[ -f target/wasm32-unknown-unknown/release/strata_a01_wasm.wasm ]]; then cp target/wasm32-unknown-unknown/release/strata_a01_wasm.wasm "$out/"; fi ;;
+  02)
+    run js node --check renderer.js
+    run wasm-target rustup target add wasm32-unknown-unknown
+    run wasm-build cargo build --locked --release --target wasm32-unknown-unknown
+    python3 -m http.server 8082 --bind 127.0.0.1 > "$out/http.log" 2>&1 &
+    server=$!
+    trap 'kill "$server" 2>/dev/null || true' EXIT
+    run http-ready bash -c 'for i in {1..30}; do curl -fsS http://127.0.0.1:8082/ >/dev/null && exit 0; sleep 1; done; exit 1'
+    run browser python3 smoke.py
+    if [[ -d artifacts ]]; then cp -r artifacts "$out/renderer"; fi ;;
+  03)
+    run release cargo build --locked --release
+    run terrain /usr/bin/time -v target/release/strata-a03-terrain 42 -1 0 "$out/atlas"
+    run terrain-repeat target/release/strata-a03-terrain 42 -1 0 "$RUNNER_TEMP/a03-repeat"
+    run repeat bash -c 'set -e; n=0; for f in "$1"/*.csv "$1"/*.ppm; do [[ -f "$f" ]] || continue; cmp "$f" "$2/$(basename "$f")"; n=$((n+1)); done; test "$n" -gt 0' _ "$out/atlas" "$RUNNER_TEMP/a03-repeat" ;;
+  04)
+    capture graph "$out/graph.json" cargo run --locked -- json
+    run json python3 -m json.tool "$out/graph.json"
+    capture atlas "$out/atlas.html" cargo run --locked -- atlas
+    run atlas-browser python3 "$qa/experiment_browser.py" preview "$out/atlas.html" "$out" ;;
+  05)
+    run export cargo run --locked -- "$out/buildings"
+    run geometry python3 "$qa/experiment_browser.py" geometry "$out/buildings" "$out" ;;
+  06)
+    run atlas cargo run --locked --release -- "$out/atlas" 42
+    run repeat cargo run --locked --release -- "$RUNNER_TEMP/a06-repeat" 42
+    run albedo cmp "$out/atlas/albedo.rgba" "$RUNNER_TEMP/a06-repeat/albedo.rgba"
+    run roughness cmp "$out/atlas/roughness.r8" "$RUNNER_TEMP/a06-repeat/roughness.r8"
+    run hashes sha256sum "$out/atlas/albedo.rgba" "$out/atlas/roughness.r8"
+    run wasm-target rustup target add wasm32-unknown-unknown
+    run wasm-build cargo build --locked --lib --target wasm32-unknown-unknown
+    run atlas-browser python3 "$qa/experiment_browser.py" preview "$out/atlas/preview.html" "$out" ;;
+  07) capture trace "$out/trace.csv" cargo run --locked -- --trace
+      run trace-check python3 -c 'import csv,sys; rows=list(csv.reader(open(sys.argv[1]))); assert len(rows)>2 and len(rows[0])>1' "$out/trace.csv" ;;
+  08) run js node --check client.js
+      run network-smoke python3 smoke.py ;;
+  09) run partitions cargo test --locked permutations_and_partition
+      run recovery cargo test --locked restart_and_corruption ;;
+  10) run js-app node --check app.mjs
+      run js-audio node --check audio.mjs
+      run js-tests node test.mjs
+      run chromium python3 "$qa/experiment_browser.py" a10 "$PWD" "$out" chromium
+      run firefox python3 "$qa/experiment_browser.py" a10 "$PWD" "$out" firefox ;;
+  *) exit 2 ;;
+esac
+exit "$fail"
