@@ -1,13 +1,13 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><title>STRATA A08 network laboratory</title>
 <style>body{background:#202020;color:#ddd;font:16px monospace;max-width:900px;margin:2em auto}input,textarea,button{font:inherit;background:#333;color:#ddd;padding:6px}label{display:block;margin:8px}pre{white-space:pre-wrap}canvas{border:1px solid #777;max-width:100%}</style>
-<h1>STRATA A08 network laboratory</h1><p>Experimental anonymous session, not a production world. Direct WebRTC may disclose IP addresses to peers. TURN-only requires your own reachable TURN server. No STUN by default.</p>
+<h1>STRATA A08 network laboratory</h1><p>C1 authenticated ephemeral session; experimental discovery, not a production world. Direct WebRTC may disclose IP addresses to peers. TURN-only requires your own reachable TURN server. No STUN by default.</p>
 <label>Bootstrap A <input id="a" size="35" value="http://127.0.0.1:8081"></label>
 <label>Bootstrap B <input id="b" size="35" value="http://127.0.0.1:8082"></label>
-<label>World ID (test fixture) <input id="world" size="64" value="abababababababababababababababababababababababababababababababab"></label>
+<label>C1 World ID (A01 golden fixture) <input id="world" size="64" value="921b08694aaaacf31288944d6e87a3c14b167a9d0f361b0c8d65958c3e0b511e"></label>
 <label>ICE servers (JSON array; credentials held in memory only)<br><textarea id="ice" rows="3" cols="65">[]</textarea></label>
 <label><input type="checkbox" id="relay">TURN-only (no direct candidates)</label>
 <button id="start">Connect</button> <button id="stop">Disconnect</button>
 <p>Move using arrow keys, or click the map. A cell is 64 units. Leaving adjacent cells drops the connection.</p>
 <canvas id="map" width="640" height="320"></canvas><pre id="status">Disconnected</pre>
-<script src="/client.js"></script></html>
+<script src="./client.js"></script></html>
