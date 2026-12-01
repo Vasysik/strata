@@ -49,6 +49,49 @@ fn preimage(bytes: &[u8]) -> Vec<u8> {
     p
 }
 
+
+const PROOF_DOMAIN: &[u8] = b"STRATA/session-proof/C1\0";
+
+/// Crypto-only adapter for A08's already constructed exact C1 proof preimage.
+/// A08 owns the channel, challenge, peer tuples, expiry and replay checks.
+fn proof_author(manifest: &Manifest, proof: &[u8]) -> Result<Hash> {
+    let n = PROOF_DOMAIN.len();
+    if proof.len() != n + 164
+        || !proof.starts_with(PROOF_DOMAIN)
+        || proof[n..n + 32] != manifest.world_id().bytes()
+        || proof[n + 32..n + 36] != [1, 0, 0, 0]
+    {
+        return Err(Error::Scope);
+    }
+    proof[n + 36..n + 68].try_into().map_err(|_| Error::Format)
+}
+
+pub fn sign_session_proof(
+    manifest: &Manifest,
+    key: &SigningKey,
+    proof: &[u8],
+) -> Result<[u8; 64]> {
+    if proof_author(manifest, proof)? != key.verifying_key().to_bytes() {
+        return Err(Error::Signature);
+    }
+    Ok(key.sign(proof).to_bytes())
+}
+
+pub fn verify_session_proof(
+    manifest: &Manifest,
+    author: Hash,
+    proof: &[u8],
+    signature: [u8; 64],
+) -> Result<()> {
+    if proof_author(manifest, proof)? != author {
+        return Err(Error::Signature);
+    }
+    VerifyingKey::from_bytes(&author)
+        .map_err(|_| Error::Signature)?
+        .verify_strict(proof, &Signature::from_bytes(&signature))
+        .map_err(|_| Error::Signature)
+}
+
 struct Reader<'a>(&'a [u8]);
 
 impl<'a> Reader<'a> {
