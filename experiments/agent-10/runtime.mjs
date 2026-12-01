@@ -2,6 +2,8 @@
 // Both receive the same A01-decoded A05/A03 source records via prepare-s1.py.
 import {createRenderer} from './render/renderer.js';
 import {loadScene} from './render/scene-loader.mjs';
+import {cameraFromA07} from './render/camera.mjs';
+import {verifyManifest,sha} from './render/records.mjs';
 import {createScenePhysics} from './physics/scene.mjs';
 import {createRouteTracker} from './s1-route-tracker.mjs';
 
@@ -25,6 +27,14 @@ export async function openS1({canvas,scene}){
   json('./physics.json',32*1024*1024),json('./acoustics.json',2*1024*1024)
  ]);
  need(physics.worldId===renderScene.worldId&&physics.worldId===scene.world,'Producer WorldId mismatch');
+ const read=async(path,max)=>{const r=await fetch(new URL(path,import.meta.url),{redirect:'error'});need(r.ok&&r.body,'Missing '+path);
+  const reader=r.body.getReader(),parts=[];let n=0;try{for(;;){const {done,value}=await reader.read();if(done)break;n+=value.length;need(n<=max,'Oversized '+path);parts.push(value);}}finally{await reader.cancel();reader.releaseLock();}
+  const b=new Uint8Array(n);let off=0;for(const p of parts){b.set(p,off);off+=p.length;}return b;};
+ const [manifest,generator,parameters]=await Promise.all([read('./manifest.bin',160),read('./generator.txt',2*1024*1024),read('./params.txt',2*1024*1024)]);
+ await verifyManifest(manifest,scene.world);
+ need(await sha(manifest)===await sha(renderScene.manifest),'A02 manifest bytes differ');
+ const hex=b=>Array.from(b,v=>v.toString(16).padStart(2,'0')).join('');
+ need(await sha(generator)===hex(manifest.subarray(64,96))&&await sha(parameters)===hex(manifest.subarray(96,128)),'Manifest commitments differ');
  need(physics.plan.sourceHash===scene.planHash&&physics.building===scene.building&&physics.parcel===scene.parcel&&physics.history===scene.history,'A05 identity mismatch');
  need(acoustic.schema==='strata-a06-acoustics-v1'&&acoustic.world===physics.worldId&&acoustic.building===physics.building&&acoustic.source_hash===physics.plan.sourceHash,'A06 acoustic source mismatch');
  const profile=new Map(acoustic.materials.map(m=>[m.id,m])),roomAcoustic=new Map(acoustic.rooms.map(m=>[m.id,m]));
@@ -46,13 +56,13 @@ export async function openS1({canvas,scene}){
   need(Object.keys(tileHashes).length===physics.tiles.length,'Missing rendered terrain');
   const sim=await createScenePhysics(new URL('./physics/strata_a07_controller.wasm',import.meta.url));
   const initial=sim.load(physics,{worldId:stats.worldId,planHash:physics.plan.sourceHash,tileHashes});
+  need(initial.recoveries===0n&&initial.droppedEvents===0n,'A07 invalid initial scene');
   const recovery=initial.recoveries,dropped=initial.droppedEvents,tracker=createRouteTracker(physics.plan,scene.route);
   let pose=initial,last=null,paused=true,lastInput={yaw:camera.yawCd,pitch:camera.pitchCd};
   // Derive the visual eye exclusively from the A07 camera snapshot; global cm
   // are for render only, never written back to canonical controller position.
   function setEye(s){
-   const eyeCm=s.eye.map((v,i)=>{need(Number.isFinite(v),'Nonfinite A07 eye');return safeInt(BigInt(physics.origin[i])+BigInt(Math.round(v*100)));});
-   renderer.setCamera({worldId:physics.worldId,eyeCm,yawCd:s.pose?.yaw??lastInput.yaw,pitchCd:s.pose?.pitch??lastInput.pitch});
+   renderer.setCamera(cameraFromA07(physics.worldId,physics.origin,s,lastInput.yaw,lastInput.pitch));
   }
   setEye(initial);renderer.pause(true);
   function convert(s){
@@ -78,10 +88,11 @@ export async function openS1({canvas,scene}){
     need(!paused,'Controller paused');
     lastInput={yaw:yawCd(sample.yaw),pitch:pitchCd(sample.pitch)};
     pose=sim.advance(sample.ns,{x:sample.x,z:sample.z,climb:sample.climb,focused:!!(sample.flags&8),sprint:!!(sample.flags&1),crouch:!!(sample.flags&2),jump:!!(sample.flags&4),yaw:lastInput.yaw,pitch:lastInput.pitch});
-    if(!pose.pose&&pose.tick===initial.tick){pose=sim.advance(16666667,{focused:true,yaw:lastInput.yaw,pitch:lastInput.pitch});}
+    if(!pose.pose&&pose.tick===initial.tick&&sample.flags&8){return null;}
     return convert(pose);
    },
    draw(){const s=renderer.getStats();need(s.ready,'A02 renderer unavailable');setEye(pose);},
+   evidence(){const s=renderer.getStats();return {backend:s.backend,frames:s.frames,triangles:s.triangles,gpuMeshBytes:s.gpuMeshBytes,gpuAtlasBytes:s.gpuAtlasBytes,sourceHashes:s.sourceHashes,eyeCm:cameraFromA07(physics.worldId,physics.origin,pose,lastInput.yaw,lastInput.pitch).eyeCm.map(String),grounded:pose.grounded,recoveries:String(pose.recoveries),droppedEvents:String(pose.droppedEvents)};},
    pause(){paused=true;sim.advance(0,{focused:false,yaw:lastInput.yaw,pitch:lastInput.pitch});renderer.pause(true);},
    resume(){paused=false;renderer.pause(false);},
    setQuality(width){renderer.setQuality(width);},
