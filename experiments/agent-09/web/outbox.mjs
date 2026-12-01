@@ -61,6 +61,30 @@ export class EventCodec {
     return bytes(this.inScope(1, bytes(seed, 32)), 32);
   }
 
+  // A08 supplies the exact domain-separated proof; transport owns replay checks.
+  signSessionProof(seed, proof) {
+    const input = new Uint8Array(32 + bytes(proof, 188).length);
+    input.set(bytes(seed, 32));
+    input.set(proof, 32);
+    try {
+      return bytes(this.inScope(4, input), 64);
+    } finally {
+      input.fill(0);
+    }
+  }
+
+  verifySessionProof(author, proof, signature) {
+    const input = new Uint8Array(96 + bytes(proof, 188).length);
+    input.set(bytes(author, 32));
+    input.set(bytes(signature, 64), 32);
+    input.set(proof, 96);
+    try {
+      return this.inScope(5, input).length === 0;
+    } catch {
+      return false;
+    }
+  }
+
   create(seed, counter, prev, kind, position, text) {
     if (typeof counter !== "bigint" || counter < 1n || counter > 1000000000n) {
       throw new RangeError("invalid counter");

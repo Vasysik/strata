@@ -437,3 +437,30 @@ fn same_unsigned_id_alternate_valid_signature() {
     assert_eq!(left.view().status[&a.id()], Status::Applied);
     assert_eq!(left.frames(&[a.id()]).unwrap(), vec![a.bytes().to_vec()]);
 }
+
+#[test]
+fn session_proof_crypto_for_a08() {
+    let m = manifest();
+    let signer = key(1);
+    let author = signer.verifying_key().to_bytes();
+    let verifier = key(2).verifying_key().to_bytes();
+    let mut proof = b"STRATA/session-proof/C1\0".to_vec();
+    proof.extend(m.world_id().bytes());
+    proof.extend([1, 0, 0, 0]);
+    proof.extend(author);
+    proof.extend(verifier);
+    proof.extend([3; 16]);
+    proof.extend([4; 16]);
+    proof.extend([5; 32]);
+    assert_eq!(proof.len(), 188);
+    let signature = sign_session_proof(&m, &signer, &proof).unwrap();
+    verify_session_proof(&m, author, &proof, signature).unwrap();
+    assert!(verify_session_proof(&m, verifier, &proof, signature).is_err());
+    assert!(sign_session_proof(&m, &key(2), &proof).is_err());
+    proof[187] ^= 1;
+    assert!(verify_session_proof(&m, author, &proof, signature).is_err());
+    proof[187] ^= 1;
+    let other = strata_world::fixture::dev_manifest([0; 32]);
+    assert!(verify_session_proof(&other, author, &proof, signature).is_err());
+    assert!(verify_session_proof(&m, author, &proof[..187], signature).is_err());
+}

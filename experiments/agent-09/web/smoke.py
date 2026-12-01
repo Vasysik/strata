@@ -49,13 +49,33 @@ try:
           try { a09.codec.verify(frame); return false; } catch { return true; }
         }""")
         assert rejected
+        proof_ok = page.evaluate("""() => {
+          const codec = a09.codec;
+          const seed = crypto.getRandomValues(new Uint8Array(32));
+          const author = codec.publicKey(seed);
+          const verifier = codec.publicKey(crypto.getRandomValues(new Uint8Array(32)));
+          const proof = new Uint8Array(188);
+          const prefix = new TextEncoder().encode('STRATA/session-proof/C1' + String.fromCharCode(0));
+          proof.set(prefix);
+          proof.set(codec.world, 24);
+          proof.set([1,0,0,0], 56);
+          proof.set(author, 60);
+          proof.set(verifier, 92);
+          proof.set(crypto.getRandomValues(new Uint8Array(64)), 124);
+          const signature = codec.signSessionProof(seed, proof);
+          seed.fill(0);
+          const accepted = codec.verifySessionProof(author, proof, signature);
+          proof[187] ^= 1;
+          return accepted && !codec.verifySessionProof(author, proof, signature);
+        }""")
+        assert proof_ok
         assert not errors, errors
         page.reload()
         page.wait_for_function("window.a09 !== undefined && !document.querySelector('#save').disabled")
         page.screenshot(path=str(a.evidence / f"a09-{a.engine}.png"))
         (a.evidence / f"a09-{a.engine}.json").write_text(json.dumps({
             "reload_exact_bytes": True, "counters": counters,
-            "tampered_signature_rejected": rejected, "replicated": 0
+            "tampered_signature_rejected": rejected, "wasm_session_proof": proof_ok, "replicated": 0
         }, indent=2))
         ctx.close()
         browser.close()

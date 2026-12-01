@@ -41,7 +41,7 @@ pub extern "C" fn a09_output_len() -> usize {
 }
 
 /// Return 0 on success; 1 format/scope, 2 resource, 3 signature/integrity.
-/// op 0 init manifest+region, 1 public key, 2 create signed event, 3 verify.
+/// op 0 init, 1 public key, 2 create, 3 verify event, 4 sign proof, 5 verify proof.
 #[unsafe(no_mangle)]
 pub extern "C" fn a09_call(op: u32, len: usize) -> u32 {
     ABI.with(|cell| {
@@ -138,6 +138,17 @@ fn run(a: &mut Abi, op: u32, input: &[u8]) -> Result<Vec<u8>> {
             b.push(e.draft.kind as u8);
             b.push(e.draft.op as u8);
             Ok(b)
+        }
+        4 => {
+            let seed = r.arr()?;
+            let key = SigningKey::from_bytes(&seed);
+            Ok(sign_session_proof(manifest, &key, r.0)?.to_vec())
+        }
+        5 => {
+            let author = r.arr()?;
+            let signature = r.arr()?;
+            verify_session_proof(manifest, author, r.0, signature)?;
+            Ok(Vec::new())
         }
         _ => Err(Error::Format),
     }
