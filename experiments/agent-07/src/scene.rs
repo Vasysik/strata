@@ -127,12 +127,7 @@ impl Observer {
         }
         self.active = now;
         if interact && !self.interact_held {
-            if let Some(id) = self
-                .zones
-                .iter()
-                .find(|z| z.near(player))
-                .map(|z| z.id)
-            {
+            if let Some(id) = self.zones.iter().find(|z| z.near(player)).map(|z| z.id) {
                 self.push(Event {
                     kind: 3,
                     portal: id,
@@ -228,7 +223,10 @@ impl SceneInput {
                 }
             }
         }
-        let spawn_chunk = [self.spawn[0].div_euclid(10_000), self.spawn[2].div_euclid(10_000)];
+        let spawn_chunk = [
+            self.spawn[0].div_euclid(10_000),
+            self.spawn[2].div_euclid(10_000),
+        ];
         if !tiles.contains_key(&spawn_chunk) {
             return Err(Error::Bounds);
         }
@@ -296,9 +294,10 @@ impl Scene {
         }
         let frame = self.frame;
         let observer = &mut self.observer;
-        self.player.advance_observed(&self.world, ns, input, focused, |p| {
-            observer.observe(p, frame, interact);
-        })
+        self.player
+            .advance_observed(&self.world, ns, input, focused, |p| {
+                observer.observe(p, frame, interact);
+            })
     }
 
     pub fn player(&self) -> &Controller {
