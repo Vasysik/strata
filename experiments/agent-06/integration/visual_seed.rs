@@ -1,27 +1,14 @@
 //! A06 bridge to A01's actual shared C1 records; no duplicate canonical codec.
 use std::fmt::Write as _;
-use strata_a06_decay_experiment::{tile_origin, Material, VISUAL_VERSION};
+use strata_decay::{c1::{palette, selected_seed}, tile_origin, VISUAL_VERSION};
 use strata_core::{hex, Manifest};
-use strata_world::records::{visual_seed, BuildingPlan, HistoryGraph, MaterialId, ParcelPlan, TerrainQuery, TerrainTile};
+use strata_world::records::{BuildingPlan, HistoryGraph, MaterialId, ParcelPlan, TerrainQuery, TerrainTile};
 
 fn read(path: &str, max: u64) -> Result<Vec<u8>, String> {
     if std::fs::metadata(path).map_err(|e| e.to_string())?.len() > max {
         return Err("input limit".into());
     }
     std::fs::read(path).map_err(|e| e.to_string())
-}
-
-fn palette(id: MaterialId) -> Material {
-    // Shared C1 type at the integration boundary. The experimental enum
-    // remains a private-in-practice palette selector, never a second wire codec.
-    match id {
-        MaterialId::Concrete => Material::Concrete,
-        MaterialId::PanelJoint => Material::PanelJoint,
-        MaterialId::Asphalt => Material::Asphalt,
-        MaterialId::Steel => Material::Steel,
-        MaterialId::Glass => Material::Glass,
-        MaterialId::Paint => Material::Paint,
-    }
 }
 
 fn main() -> Result<(), String> {
@@ -38,25 +25,11 @@ fn main() -> Result<(), String> {
     let p = ParcelPlan::decode(&read(&args[5], limit)?, &m).map_err(|e| format!("{e:?}"))?;
     let h = HistoryGraph::decode(&read(&args[6], limit)?, &m).map_err(|e| format!("{e:?}"))?;
     let epoch = m.genesis().final_epoch;
-    let cx = (p.footprint.min.x + p.footprint.max.x).div_euclid(2);
-    let cz = (p.footprint.min.z + p.footprint.max.z).div_euclid(2);
-    if b.parcel != p.id || b.history != p.history || b.typology != 1 || b.floors != 9
-        || p.typology != 1 || !p.abandoned || h.region != p.region || h.final_epoch != epoch
-        || t.request.x != cx || t.request.z != cz || t.request.epoch != epoch
-        || t.request.layer != 0
-        || t.sample.natural_y.checked_add(i64::from(p.grade_delta_cm)) != Some(p.entrance.y)
-    {
-        return Err("S1 parcel, plan, history, terrain or grade mismatch".into());
-    }
-    let e = h.events.iter().find(|e| e.id == p.history).ok_or("missing final event")?;
-    if e.parcel != Some(p.id) || e.kind != 9 || !e.abandoned || e.maintenance != p.maintenance {
-        return Err("final history mismatch".into());
-    }
+    let seed = selected_seed(&m, &b, &t, &p, &h)?;
     let source = b.hash(&m).map_err(|e| format!("{e:?}"))?;
     let terrain = t.hash(&m).map_err(|e| format!("{e:?}"))?;
     let parcel = p.hash(&m).map_err(|e| format!("{e:?}"))?;
     let history = h.hash(&m).map_err(|e| format!("{e:?}"))?;
-    let seed = visual_seed(&m, b.id, VISUAL_VERSION, 0);
     let mut out = format!(
         r#"{{"world":"{}","building":"{}","parcel":"{}","history":"{}","source_hash":"{}","terrain_source":"{}","parcel_source":"{}","history_source":"{}","seed":"{}","visual_version":{},"epoch":{},"moisture":{},"terrain_quality":{},"tiles":["#,
         hex(&m.world_id().bytes()), hex(&b.id), hex(&p.id), hex(&p.history), hex(&source),
