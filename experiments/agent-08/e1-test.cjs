@@ -2,7 +2,7 @@
 const E1=require("./web/e1.js");
 const assert=require("node:assert/strict");
 const {webcrypto}=require("node:crypto");
-globalThis.crypto=webcrypto;
+if (!globalThis.crypto) Object.defineProperty(globalThis,"crypto",{value:webcrypto,configurable:true});
 const hex=b=>Buffer.from(b).toString("hex");
 const id=n=>n.toString(16).padStart(64,"0");
 const entry=n=>({id:id(n),digest:id(n+1000)});
