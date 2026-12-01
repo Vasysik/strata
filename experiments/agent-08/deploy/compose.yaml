@@ -53,7 +53,11 @@ services:
       - "--total-quota=24"
       - "--user-quota=12"
       - "--log-file=stdout"
+    # Upstream turnserver is marked cap_net_bind_service=ep. Dropping
+    # this bounding-set bit makes execve fail EPERM, even on port 3478.
+    # Keep every other capability dropped and no-new-privileges enabled.
     cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
     security_opt: ["no-new-privileges:true"]
 
 networks:
