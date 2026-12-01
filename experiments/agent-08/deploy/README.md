@@ -1,13 +1,16 @@
 # A08 local deployment candidate — not production
 
-Linux Docker Engine with Compose v2; host network namespace (not Windows/macOS).
-Two Rust containers, two ports, one coturn container, all loopback-bound.
-Only run on a trusted isolated test host. The allow-loopback-peers TURN option
-is intentional for this lab, NEVER use it on an Internet-facing TURN server.
+Linux Docker Engine with Compose v2 (not Windows/macOS).
+Two Rust containers bind loopback using host networking. Coturn binds its
+private internal bridge address 172.30.8.2, UDP 3478, relay ports 49160–49200.
+No host port publication or external deployment; host Chromium routes directly
+into the Docker bridge. Reserve 172.30.8.0/24 for this lab; do not run on a host
+where that subnet overlaps an existing network. Only a trusted isolated host.
+No allow-loopback-peers exception is needed. No public advertised address/NAT.
 Secrets are ephemeral environment values, not committed. Container process/
 inspect metadata is visible to local Docker administrators. No TLS/public
-deployment or independent-host claim. Image tags are pinned but digests and
-actual pulls/builds require A11 verification; not yet run by A08.
+deployment or independent-host claim. Image tags are pinned. CI records actual pulls/builds; prior loopback-only
+TURN run failed ICE gathering, current bridge candidate requires runtime proof.
 
 From experiments/agent-08:
 
@@ -25,8 +28,14 @@ docker compose -f deploy/compose.yaml down
 unset A08_FEDERATION_KEY TURN_PASSWORD
 ```
 
-The relay-only test uses actual browser ICE stats; each selected local AND
-remote candidate must be relay. It does not infer TURN usage from a checkbox.
+The test first requires actual UDP STUN Binding, then an authenticated
+Chromium relay-only allocation with the exact advertised private address and
+relay-port range. It records ICE candidate/error events and gathering state.
+Each of the three authenticated clients must have two selected local AND
+remote relay candidates, positive RTC sent/received bytes and actual pose
+reception. It does not infer TURN usage from a checkbox. CI retains coturn
+logs, container state, route and allocation evidence on failure, redacting
+credentials. Local private lab addresses may appear in diagnostic artifacts.
 No real separate NATs are simulated. For independent operators, a later
 owner-approved production plan needs separately configured node identities,
 TLS/WSS, authenticated federation and replay protection, exact origin allowlist,
