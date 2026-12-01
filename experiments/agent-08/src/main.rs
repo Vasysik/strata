@@ -91,8 +91,7 @@ impl Node {
         v.into_iter().take(MAX_NEIGHBORS).map(|(_, k)| k).collect()
     }
     fn mutual(&self, from: &str, to: &str) -> bool {
-        self.neighbors(from).iter().any(|k| k == to)
-            && self.neighbors(to).iter().any(|k| k == from)
+        self.neighbors(from).iter().any(|k| k == to) && self.neighbors(to).iter().any(|k| k == from)
     }
     fn enqueue(&mut self, to: &str, msg: String, now: u64) -> Reply {
         let Some(peer) = self.peers.get_mut(to) else {
