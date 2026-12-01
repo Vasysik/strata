@@ -4,7 +4,7 @@ import {Ambience} from './audio.mjs';
 const $=id=>document.getElementById(id),menu=$('menu'),canvas=$('view'),input=inputState(),audio=new Ambience();
 const kind=['','Поселение','Промышленность','Магистраль','Улица','Участок','Строительство','Реконструкция','Закрытие','Упадок'];
 const causes=['','Пригодность территории','Спрос','Ресурсы','Доступность','Обслуживание','Истощение','Замещение'];
-const objectives=['Ожидание появления','Исследуйте улицу и найдите вход','Войдите на лестницу','Поднимитесь к комнате','Изучите историческую находку','Запишите наблюдение в блокнот','Вернитесь через проход','Спуститесь по лестнице','Выйдите наружу','Маршрут завершён'];
+const objectives=['Ожидание появления','Исследуйте улицу и найдите вход','Войдите на лестницу','Поднимитесь к комнате','Изучите историческую находку','Запишите наблюдение в блокнот','Вернитесь через проход','Спуститесь по лестнице','Выйдите наружу','Вернитесь на улицу','Маршрут завершён'];
 let runtime,bound,run=M.newRun(),playing=false,entered=false,last=0,locked=false,drag=null,sound=false,lastFoot=null,walk=0,storageBlocked=false,stored=[],cellSet=new Set(),lastSample=null;
 let settings={fov:60,quality:320,volume:.35,contrast:false,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,subtitles:true,keys:['KeyW','KeyA','KeyS','KeyD']};
 function add(list,text){const li=document.createElement('li');li.textContent=text;list.append(li);}
@@ -90,7 +90,7 @@ async function boot(){
   const sameHashes=(a,b)=>a.length===b.length&&a.every(v=>b.includes(v));
   if(actual.world!==scene.world||bound.planHash!==expected.planHash||bound.parcel!==expected.parcel||bound.building!==expected.building||actual.materials.atlasHash!==scene.materials.atlasHash||!sameHashes(actual.render.terrainHashes,scene.render.terrainHashes)||['entryPortal','stairPortal','roomPortal','room'].some(k=>bound.route[k]!==expected.route[k])||bound.route.spawnFeet.some((v,i)=>v!==expected.route.spawnFeet[i]))throw Error('Loaded producer scene differs from packaged scene');
   const v=runtime.initialView?.();if(v)input.orient(v.yaw,v.pitch);runtime.pause();loadLocal();showSettings();$('play').disabled=false;status('Rust/WASM · WebGL2 · offline. Сеть не подключена.');$('storage').textContent=storageBlocked?$('storage').textContent:'Локальный блокнот; A09 не подключён.';
- }catch(e){runtime?.pause?.();bound=null;status('S1 недоступен: отсутствует или несовместима обязательная подсистема.');error(e.message);$('play').disabled=true;}
+ }catch(e){try{runtime?.pause?.();}catch{}bound=null;status('S1 недоступен: отсутствует или несовместима обязательная подсистема.');error(e.message);$('play').disabled=true;}
  requestAnimationFrame(frame);
 }
 // Read-only evidence probe, enabled only for QA. It cannot change inputs, pose or route.
