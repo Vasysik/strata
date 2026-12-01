@@ -2,16 +2,18 @@
 
 All tasks initially open; baseline preservation is not an accepted task until CI and review pass. Each task has a verifiable gate. Within a phase, default equal weight. Dependencies: P0 before production implementation; P1/P2 precede P3 geometry; P3 before P4/P5 historical art; P6 feasibility starts in P0, P7 requires protocol/identity; P8 requires playable engine plus core network/persistence; P9 requires all gates. Parallel work is permitted when interfaces and tests are defined. No task closes solely because code exists.
 
+Evidence for the accepted foundation criteria: [review ledger](qa/foundation-acceptance.md). A checked task is accepted only within its written gate; it does not imply a released S1 world.
+
 ## P0 — Foundation
 
-- [ ] **P0-01 Preserve v0.1 playable baseline.** Acceptance: source and one-file HTML run; record exact limitations.
-- [ ] **P0-02 Initialize Cargo workspace and pinned toolchain.** Acceptance: native and wasm build commands work from repository root; lockfile committed.
+- [x] **P0-01 Preserve v0.1 playable baseline.** Acceptance: source and one-file HTML run; record exact limitations.
+- [x] **P0-02 Initialize Cargo workspace and pinned toolchain.** Acceptance: native and wasm build commands work from repository root; lockfile committed.
 - [ ] **P0-03 Formatting, clippy, unit and artifact CI.** Acceptance: clean PR runs; intentionally broken fixture fails.
-- [ ] **P0-04 Browser smoke and screenshots.** Acceptance: Chromium and Firefox launch, input and chunk movement pass; record renderer tier.
-- [ ] **P0-05 Canonical genesis schema.** Acceptance: encode/decode, version/seed validation and world ID golden fixture.
-- [ ] **P0-06 Checked fixed-point math and coordinate grid.** Acceptance: negative coordinates, limits, overflow, rounding property tests.
-- [ ] **P0-07 Stateless stage-keyed PRNG and object IDs.** Acceptance: independent substreams, permutation-invariant golden vectors.
-- [ ] **P0-08 Cross-platform deterministic harness.** Acceptance: x86_64, ARM64 and actual WASM output identical.
+- [x] **P0-04 Browser smoke and screenshots.** Acceptance: Chromium and Firefox launch, input and chunk movement pass; record renderer tier.
+- [x] **P0-05 Canonical genesis schema.** Acceptance: encode/decode, version/seed validation and world ID golden fixture.
+- [x] **P0-06 Checked fixed-point math and coordinate grid.** Acceptance: negative coordinates, limits, overflow, rounding property tests.
+- [x] **P0-07 Stateless stage-keyed PRNG and object IDs.** Acceptance: independent substreams, permutation-invariant golden vectors.
+- [x] **P0-08 Cross-platform deterministic harness.** Acceptance: x86_64, ARM64 and actual WASM output identical.
 - [ ] **P0-09 Reference seeds/routes/benchmark harness.** Acceptance: publish frame times, memory, region generation time and hardware.
 - [ ] **P0-10 Diagnostics and tracing.** Acceptance: in-game renderer/seed/version/chunks/network status; no secret logging.
 - [ ] **P0-11 Networking feasibility spike.** Acceptance: three browser clients, two independent relay endpoints, loss and TURN-only test.
