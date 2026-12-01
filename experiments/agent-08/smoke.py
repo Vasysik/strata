@@ -4,6 +4,8 @@ import argparse
 import json
 import os
 import secrets
+import socket
+import struct
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import subprocess
@@ -210,15 +212,83 @@ def federation():
             if proxy is not None:
                 proxy.close()
 
+def turn_binding(host):
+    """Real unauthenticated STUN binding on the same UDP listening port.
+    This is connectivity only; browser preflight must also allocate a relay.
+    """
+    for _ in range(20):
+        tx = secrets.token_bytes(12)
+        request = struct.pack("!HHI", 1, 0, 0x2112A442) + tx
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.settimeout(1)
+                sock.connect((host, 3478))
+                sock.send(request)
+                response = sock.recv(2048)
+                kind, length, cookie = struct.unpack("!HHI", response[:8])
+                assert kind == 0x0101 and cookie == 0x2112A442
+                assert response[8:20] == tx and length == len(response)-20
+                print("TURN UDP STUN binding PASS", host, 3478, flush=True)
+                return
+        except (OSError, struct.error):
+            time.sleep(.25)
+    raise RuntimeError("coturn UDP binding unavailable")
+
+
+def turn_preflight(browser, ice_servers, host, evidence):
+    page = browser.new_page()
+    try:
+        page.goto("http://127.0.0.1:8081")
+        result = page.evaluate("""async ({iceServers}) => {
+          const pc = new RTCPeerConnection({iceServers,iceTransportPolicy:"relay"});
+          const candidates=[], errors=[], states=[];
+          pc.onicecandidate=e=>{
+            if(e.candidate) {
+              const c=e.candidate;
+              candidates.push({type:c.type,address:c.address,port:c.port,protocol:c.protocol});
+            }
+          };
+          pc.onicecandidateerror=e=>errors.push({code:e.errorCode,text:e.errorText});
+          pc.onicegatheringstatechange=()=>states.push(pc.iceGatheringState);
+          try {
+            pc.createDataChannel("allocation");
+            await pc.setLocalDescription(await pc.createOffer());
+            await new Promise(resolve=>{
+              const t=setTimeout(resolve,20000);
+              const done=()=>{if(pc.iceGatheringState==="complete"){clearTimeout(t);resolve();}};
+              pc.addEventListener("icegatheringstatechange",done);done();
+            });
+            return {policy:pc.getConfiguration().iceTransportPolicy,
+              gathering:pc.iceGatheringState,candidates,errors,states};
+          } finally {pc.close();}
+        }""", {"iceServers": ice_servers})
+        (evidence / "a08-turn-allocation.json").write_text(json.dumps(result, indent=2))
+        print("actual browser TURN allocation", json.dumps(result), flush=True)
+        assert result["policy"] == "relay" and result["gathering"] == "complete", result
+        assert result["candidates"] and all(
+            c["type"] == "relay" and c["address"] == host and
+            49160 <= c["port"] <= 49200 and c["protocol"] == "udp"
+            for c in result["candidates"]), result
+    finally:
+        page.close()
+
+
 def turn_only():
     """Requires externally started local Compose; real selected relay pairs."""
     user = os.environ["TURN_USER"]
     password = os.environ["TURN_PASSWORD"]
-    ice = json.dumps([{"urls": ["turn:127.0.0.1:3478?transport=udp"],
-                       "username": user, "credential": password}])
+    host = os.environ.get("A08_TURN_HOST", "172.30.8.2")
+    assert host == "172.30.8.2", "local private Compose address only"
+    ice_servers = [{"urls": [f"turn:{host}:3478?transport=udp"],
+                    "username": user, "credential": password}]
+    ice = json.dumps(ice_servers)
+    evidence = Path(os.environ.get("A08_EVIDENCE_DIR", str(ROOT / "evidence")))
+    evidence.mkdir(parents=True, exist_ok=True)
+    turn_binding(host)
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         crypto_preflight(browser)
+        turn_preflight(browser, ice_servers, host, evidence)
         pages = [browser.new_context().new_page() for _ in range(3)]
         for page in pages:
             page.on("pageerror", lambda e: print("PAGE ERROR", e, flush=True))
@@ -228,8 +298,10 @@ def turn_only():
             page.click("#start")
         states = [wait(page, lambda s: s["authenticated"] == 2 and
                        s["active"] == 2 and len(s["metrics"]["rtc"]) == 2 and
-                       all(p["localType"] == "relay" and p["remoteType"] == "relay"
-                           for p in s["metrics"]["rtc"]), timeout=60)
+                       s["metrics"]["poses"] > 0 and
+                       all(p["policy"] == "relay" and p["localType"] == "relay" and
+                           p["remoteType"] == "relay" and p["bytesSent"] > 0 and
+                           p["bytesReceived"] > 0 for p in s["metrics"]["rtc"]), timeout=60)
                   for page in pages]
         print("TURN-only verified selected pairs", json.dumps(states), flush=True)
         evidence = Path(os.environ.get("A08_EVIDENCE_DIR", str(ROOT / "evidence")))
