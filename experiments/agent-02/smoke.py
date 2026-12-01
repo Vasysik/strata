@@ -3,6 +3,7 @@ import argparse
 import json
 import platform
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from playwright.sync_api import sync_playwright
 
 parser = argparse.ArgumentParser()
@@ -11,6 +12,15 @@ parser.add_argument("--chromium", default=None)
 parser.add_argument("--gpu", action="store_true", help="Require actual WebGPU instead of fallback")
 parser.add_argument("--software-webgpu", action="store_true", help="Enable Chromium software WebGPU (not hardware evidence)")
 args = parser.parse_args()
+
+
+def url(**params):
+    parts = urlsplit(args.url)
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    query.update(params)
+    return urlunsplit(parts._replace(query=urlencode(query)))
+
+
 out = Path("artifacts")
 out.mkdir(exist_ok=True)
 with sync_playwright() as p:
@@ -21,8 +31,8 @@ with sync_playwright() as p:
     page = browser.new_page(viewport={"width": 1312, "height": 900}, device_scale_factor=1)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    mode = "?backend=webgpu" if args.gpu else "?backend=webgl"
-    page.goto(args.url + mode)
+    mode = "webgpu" if args.gpu else "webgl"
+    page.goto(url(backend=mode))
     page.wait_for_function("STRATA_A02.ready && STRATA_A02.frames >= 3", timeout=30000)
     page.click("#pause")
     data = page.evaluate("STRATA_A02")
@@ -53,7 +63,7 @@ with sync_playwright() as p:
     page.locator("canvas").screenshot(path=str(out / (name + "-culled.png")))
     # Render same camera with no culling; compare exact visible pixels.
     baseline = browser.new_page(viewport={"width": 1312, "height": 900}, device_scale_factor=1)
-    baseline.goto(args.url + mode + "&cull=off")
+    baseline.goto(url(backend=mode, cull="off"))
     baseline.wait_for_function("STRATA_A02.ready && STRATA_A02.frames >= 3", timeout=30000)
     baseline.click("#pause")
     baseline.click("#reset")
@@ -95,13 +105,13 @@ with sync_playwright() as p:
     assert not errors, errors
     (out / ("webgpu.json" if args.gpu else "webgl2.json")).write_text(json.dumps(data, indent=2))
     if args.gpu:
-        page.goto(args.url + "?loss-test=1")
+        page.goto(url(**{"loss-test": "1"}))
         page.wait_for_function("STRATA_A02.ready && STRATA_A02.backend === 'WebGPU' && STRATA_A02_LOSE", timeout=30000)
         page.evaluate("STRATA_A02_LOSE()")
         page.wait_for_function("STRATA_A02.ready && STRATA_A02.backend === 'WebGL2'", timeout=30000)
         page.wait_for_function("STRATA_A02.depthTest.passed && STRATA_A02.frames >= 3")
         print("Actual WebGPU device.destroy() -> WebGL2 fallback passed")
-    page.goto(args.url + "?backend=unsupported")
+    page.goto(url(backend="unsupported"))
     page.wait_for_function("STRATA_A02.error !== null")
     assert "unavailable" in page.locator("#status").inner_text().lower()
     browser.close()
