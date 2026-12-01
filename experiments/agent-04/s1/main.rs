@@ -4,8 +4,9 @@ use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 use std::fmt::Write as _;
 use std::cell::RefCell;
 use strata_core::{hex, Hash, Manifest};
-use strata_math::{Grid, Vec3};
-use strata_world::{edge_id, grid_id, ObjectKey, Stage};
+use strata_math::{Aabb, Grid, Vec3};
+use strata_world::{edge_id, grid_id, ChunkKey, ObjectKey, RegionKey, Stage};
+use strata_world::records::{HistoryEvent, HistoryGraph, ParcelPlan, GradeOverlay as GradeBody, TerrainTile, MaterialId};
 use strata_a03_terrain::c1::{BasinTerrain, GradeOverlay, GradePatch, TerrainSample, WorldContext};
 use strata_a03_terrain::STEP_CM;
 
@@ -455,6 +456,99 @@ fn handoff(m: &Manifest, l: &Landscape, h: &History) -> Result<String, String> {
     Ok(out)
 }
 
+fn export_records(m: &Manifest, l: &Landscape, h: &History, dir: &std::path::Path) -> Result<(), String> {
+    let grade = overlay(l, h)?;
+    let (chosen, _) = selected(l, h, &grade)?;
+    let write = |name: &str, bytes: &[u8]| std::fs::write(dir.join(name), bytes).map_err(|e| e.to_string());
+    let by_id: BTreeMap<_, _> = h.events.iter().map(|e| (e.id, e)).collect();
+    if by_id.len() != h.events.len() {
+        return Err("duplicate semantic event ID".into());
+    }
+    let mut index = String::from("{\"graphs\":[");
+    for (i, (rx, rz)) in [(-1, 0), (0, 0)].into_iter().enumerate() {
+        // C1 current decoder requires predecessor closure. Include external
+        // ancestor records verbatim, explicitly identify them in the index.
+        let mut closure: BTreeSet<Hash> = h.events.iter()
+            .filter(|e| e.at.x.div_euclid(400_000) == rx && e.at.z.div_euclid(400_000) == rz)
+            .map(|e| e.id).collect();
+        let mut stack: Vec<_> = closure.iter().copied().collect();
+        while let Some(k) = stack.pop() {
+            for p in &by_id[&k].prev {
+                if closure.insert(*p) { stack.push(*p); }
+            }
+        }
+        let graph = HistoryGraph {
+            region: RegionKey { rx, rz },
+            final_epoch: 6,
+            events: h.events.iter().filter(|e| closure.contains(&e.id)).map(|e| HistoryEvent {
+                id: e.id, epoch: e.epoch, stage: e.stage, kind: e.kind, subject: e.subject,
+                anchor: e.at, predecessors: e.prev.clone(), cause: e.cause, parcel: e.parcel,
+                maintenance: e.maintenance, abandoned: e.abandoned,
+            }).collect(),
+        };
+        let bytes = graph.encode(m).map_err(|e| format!("{e:?}"))?;
+        if HistoryGraph::decode(&bytes, m).map_err(|e| format!("{e:?}"))? != graph {
+            return Err("history codec roundtrip mismatch".into());
+        }
+        let file = format!("history-{rx}-{rz}.bin");
+        write(&file, &bytes)?;
+        if i != 0 { index.push(','); }
+        write!(index, r#"{{"file":"{}","region":[{rx},{rz}],"hash":"{}","external_event_ids":["#, file, hex(&graph.hash(m).map_err(|e| format!("{e:?}"))?)).unwrap();
+        let external: Vec<_> = graph.events.iter().filter(|e| e.anchor.x.div_euclid(400_000) != rx || e.anchor.z.div_euclid(400_000) != rz).map(|e| quoted(e.id)).collect();
+        index.push_str(&external.join(","));
+        index.push_str("]}");
+    }
+    let (rx, rz) = region(chosen.cell);
+    let parcel = ParcelPlan {
+        id: chosen.id, region: RegionKey { rx, rz }, birth_epoch: chosen.epoch,
+        history: chosen.history, footprint: Aabb {
+            min: Vec3 { x: chosen.at.x - 1200, y: chosen.entry.y, z: chosen.at.z - 1200 },
+            max: Vec3 { x: chosen.at.x + 1200, y: chosen.entry.y + 1, z: chosen.at.z + 1200 },
+        }, entrance: chosen.entry, road: chosen.road, typology: 1,
+        grade_delta_cm: chosen.grade, maintenance: chosen.maintenance, abandoned: chosen.abandoned,
+    };
+    let bytes = parcel.encode(m).map_err(|e| format!("{e:?}"))?;
+    if ParcelPlan::decode(&bytes, m).map_err(|e| format!("{e:?}"))? != parcel {
+        return Err("parcel codec roundtrip mismatch".into());
+    }
+    write("selected-parcel.bin", &bytes)?;
+    write!(index, r#"],"world":"{}","selected_parcel":"{}","selected_history":"{}","parcel_hash":"{}","grade_bodies":["#, hex(&h.world), hex(&parcel.id), hex(&parcel.history), hex(&parcel.hash(m).map_err(|e| format!("{e:?}"))?)).unwrap();
+    // A01 GradeOverlay has a local body codec, NOT a standalone C1 tag.
+    for (i, g) in grade.patches().iter().enumerate() {
+        let body = GradeBody { parcel: g.parcel, min_x: g.min_x, min_z: g.min_z, max_x: g.max_x, max_z: g.max_z, epoch: g.epoch, delta_cm: g.delta_cm };
+        let bytes = body.encode_body(m).map_err(|e| format!("{e:?}"))?;
+        if GradeBody::decode_body(&bytes, m).map_err(|e| format!("{e:?}"))? != body {
+            return Err("grade body codec mismatch".into());
+        }
+        let name = format!("grade-{}.bin", hex(&g.parcel));
+        write(&name, &bytes)?;
+        if i != 0 { index.push(','); }
+        write!(index, r#"{{"file":"{name}","sha256":"{}"}}"#, hex(&strata_core::commitment(&bytes))).unwrap();
+    }
+    index.push_str(r#"],"tiles":["#);
+    let mut first = true;
+    for cz in (chosen.at.z - 1200).div_euclid(10_000)..=(chosen.at.z + 1200).div_euclid(10_000) {
+        for cx in (chosen.at.x - 1200).div_euclid(10_000)..=(chosen.at.x + 1200).div_euclid(10_000) {
+            for layer in [0, 1] {
+                let t = if layer == 0 { l.terrain.tile(h.world, (cx, cz), 6, 0) } else { l.terrain.tile_with_grade(h.world, (cx, cz), 6, &grade) }.map_err(|e| format!("{e:?}"))?;
+                let tile = TerrainTile { chunk: ChunkKey { cx, cz }, epoch: 6, layer, origin: Vec3 { x: t.origin.0, y: t.origin.1, z: t.origin.2 }, step_cm: t.step_cm, heights: t.heights, material: MaterialId::Concrete };
+                let bytes = tile.encode(m).map_err(|e| format!("{e:?}"))?;
+                if TerrainTile::decode(&bytes, m).map_err(|e| format!("{e:?}"))? != tile {
+                    return Err("terrain tile codec roundtrip mismatch".into());
+                }
+                let name = format!("tile-{cx}-{cz}-{layer}.bin");
+                write(&name, &bytes)?;
+                if !first { index.push(','); }
+                first = false;
+                write!(index, r#"{{"file":"{name}","hash":"{}"}}"#, hex(&tile.hash(m).map_err(|e| format!("{e:?}"))?)).unwrap();
+            }
+        }
+    }
+    index.push_str("]}");
+    write("records.json", index.as_bytes())?;
+    write("manifest.bin", &m.encode())
+}
+
 fn vec3(v: Vec3) -> String {
     format!("[{},{},{}]", v.x, v.y, v.z)
 }
@@ -506,13 +600,16 @@ fn json(m: &Manifest, l: &Landscape, h: &History) -> String {
 fn main() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.len() != 4 {
-        return Err("usage: history MANIFEST.bin GENERATOR.txt PARAMS.txt HANDOFF.json".into());
+        return Err("usage: history MANIFEST.bin GENERATOR.txt PARAMS.txt OUTPUT_DIR".into());
     }
     let m = read_manifest(&args[0], &args[1], &args[2])?;
     let l = landscape(&m)?;
     let h = simulate(&m, &l, false);
     let handoff = handoff(&m, &l, &h)?;
-    std::fs::write(&args[3], handoff).map_err(|e| e.to_string())?;
+    let dir = std::path::Path::new(&args[3]);
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    export_records(&m, &l, &h, dir)?;
+    std::fs::write(dir.join("handoff.json"), handoff).map_err(|e| e.to_string())?;
     println!("{}", json(&m, &l, &h));
     Ok(())
 }
