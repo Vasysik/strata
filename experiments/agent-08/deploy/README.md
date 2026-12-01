@@ -42,3 +42,18 @@ TLS/WSS, authenticated federation and replay protection, exact origin allowlist,
 public TURN relay address/ports with short-lived credentials, firewall policies,
 secret rotation and disk quotas. Current loopback parser/shared secret cannot
 be promoted unchanged. No public deploy performed.
+
+## Coturn startup regression (iteration 7)
+
+Exact eeb9f8f run 46752222631, job 143020368230, artifact 15544745595
+(SHA256 a8776083d8e7f07b2abb954ea9b575822c1c3201e50b9e6ed7076a857ddca5ce):
+container Exited (126), entrypoint failed executing /usr/bin/turnserver with
+Operation not permitted. This occurred before ICE. The upstream image applies
+cap_net_bind_service=ep to turnserver; dropping all bounding capabilities can
+make execve return EPERM even on an unprivileged listening port. Restore only
+NET_BIND_SERVICE for coturn, not for Rust nodes. Keep cap_drop ALL and
+no-new-privileges, no privileged mode or public ports. CI records actual
+image file capabilities and process capability masks, redacted effective config,
+container state and logs even when stopped, before cleanup. UDP Binding is
+mandatory readiness; authenticated Allocate and actual relay-only traffic
+remain mandatory. No change to protocol, A09 pin, or public E1 policy.
