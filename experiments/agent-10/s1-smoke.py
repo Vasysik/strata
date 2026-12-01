@@ -1,0 +1,128 @@
+"""Run the actual S1 browser route; producer/A11 supplies physical input sequence.
+No fake runtime, pose setters or synthetic portal events. Requires reviewed staged bundle."""
+import argparse
+import json
+import threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+def run(root, actions_path, out, engine):
+    build = json.loads((root / "build.json").read_text())
+    assert build["stage"] == "s1-offline-candidate" and build["network"] == "offline"
+    actions = json.loads(actions_path.read_text())
+    assert isinstance(actions, list) and 1 <= len(actions) <= 500
+    out.mkdir(parents=True, exist_ok=True)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(root)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}/"
+    errors, external, evidence = [], [], []
+    try:
+        with sync_playwright() as pw:
+            browser = getattr(pw, engine).launch()
+            ctx = browser.new_context(viewport={"width": 1280, "height": 720}, accept_downloads=True)
+            ctx.tracing.start(screenshots=True, snapshots=True, sources=True)
+            page = ctx.new_page()
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("request", lambda r: external.append(r.url) if not r.url.startswith(base) and not r.url.startswith("blob:") else None)
+            def snapshot():
+                return page.evaluate("STRATA_S1_QA()")
+            try:
+                page.goto(base + "?qa=1")
+                page.wait_for_function("window.STRATA_S1_QA && STRATA_S1_QA().ready", timeout=30000)
+                page.screenshot(path=str(out / "menu.png"))
+                page.locator("#play").click()
+                page.wait_for_function("STRATA_S1_QA().phase===1")
+                start = snapshot()
+                assert start["world"] == build["world_id"] and start["planHash"] == build["plan_hash"]
+                page.screenshot(path=str(out / "street.png"))
+                for a in actions:
+                    kind = a["action"]
+                    if kind == "walk":
+                        keys = a["keys"]
+                        assert 1 <= len(keys) <= 4 and len(set(keys)) == len(keys)
+                        assert all(k in ("w","a","s","d","Shift","c","e","q","Space") for k in keys)
+                        ms = a["ms"]
+                        assert type(ms) is int and 1 <= ms <= 5000
+                        for k in keys:
+                            page.keyboard.down(k)
+                        try:
+                            page.wait_for_timeout(ms)
+                        finally:
+                            for k in reversed(keys):
+                                page.keyboard.up(k)
+                    elif kind == "look":
+                        dx, dy = a["dx"], a["dy"]
+                        assert type(dx) is int and type(dy) is int and abs(dx) <= 400 and abs(dy) <= 300
+                        page.mouse.move(640, 360)
+                        if page.evaluate("document.pointerLockElement !== document.querySelector('#view')"):
+                            page.mouse.down()
+                            try:
+                                page.mouse.move(640+dx, 360+dy, steps=4)
+                            finally:
+                                page.mouse.up()
+                        else:
+                            page.mouse.move(640+dx, 360+dy, steps=4)
+                    elif kind == "checkpoint":
+                        phase = a["phase"]
+                        assert type(phase) is int and 1 <= phase <= 9
+                        page.wait_for_function("(p)=>STRATA_S1_QA().phase===p", arg=phase, timeout=5000)
+                        page.screenshot(path=str(out / f"phase-{phase}.png"))
+                    elif kind == "discover":
+                        assert snapshot()["phase"] == 4
+                        page.locator("#discover").click()
+                        assert snapshot()["phase"] == 5
+                        assert page.locator("#history li").count() > 0
+                        page.screenshot(path=str(out / "history.png"))
+                        page.locator("#play").click()
+                    elif kind == "note":
+                        assert snapshot()["phase"] == 5
+                        page.keyboard.press("n")
+                        text = "S1 historical field note <img src=x onerror=alert(1)>"
+                        page.locator("#note").fill(text)
+                        page.locator("#save-note").click()
+                        assert snapshot()["phase"] == 6 and snapshot()["notes"] == 1
+                        assert text in page.locator("#notes").inner_text() and page.locator("#notes img").count() == 0
+                        page.screenshot(path=str(out / "notebook.png"))
+                        page.locator("#play").click()
+                    else:
+                        raise AssertionError(f"Unknown action: {kind}")
+                    s = snapshot()
+                    assert s["ready"] and s["world"] == start["world"] and s["planHash"] == start["planHash"]
+                    evidence.append({k: s[k] for k in ("phase","feet","tick","view","notes")})
+                page.wait_for_function("STRATA_S1_QA().phase===9", timeout=5000)
+                final = snapshot()
+                assert final["tick"] > start["tick"] and final["notes"] == 1
+                assert max(s["feet"][1] for s in evidence if s["feet"]) > start["feet"][1] + 100
+                page.screenshot(path=str(out / "returned.png"))
+                page.keyboard.press("n")
+                with page.expect_download() as dl:
+                    page.locator("#export").click()
+                dl.value.save_as(str(out / "drafts.json"))
+                assert json.loads((out / "drafts.json").read_text())["world"] == start["world"]
+                page.reload()
+                page.wait_for_function("STRATA_S1_QA().ready")
+                page.locator('[data-tab="notebook"]').click()
+                assert "S1 historical field note" in page.locator("#notes").inner_text()
+                assert snapshot()["notes"] == 1
+                assert not errors, errors
+                assert not external, external
+                (out / "result.json").write_text(json.dumps({"build":build,"browser":engine,"start":start,"end":final,"actions":evidence,"errors":errors,"external":external}, indent=2))
+            finally:
+                ctx.tracing.stop(path=str(out / "trace.zip"))
+                (out / "errors.json").write_text(json.dumps(errors))
+                ctx.close()
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    p.add_argument("root", type=Path)
+    p.add_argument("route_inputs", type=Path)
+    p.add_argument("out", type=Path)
+    p.add_argument("--browser", choices=["chromium","firefox","webkit"], default="chromium")
+    a = p.parse_args()
+    run(a.root.resolve(), a.route_inputs.resolve(), a.out.resolve(), a.browser)
