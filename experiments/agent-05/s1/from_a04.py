@@ -81,7 +81,8 @@ def prepare(src, manifest, terrain, staging):
     pid = checked_hex(handoff["parcel"], 32)
     hid = checked_hex(handoff["history"], 32)
     road = checked_hex(handoff["road"], 32)
-    if records["selected_parcel"] != pid or records["selected_history"] != hid:
+    if (records["selected_parcel"] != pid or records["selected_history"] != hid
+            or history.get("selected_parcel") != pid or history.get("selected_history") != hid):
         raise ValueError("selected record mismatch")
     frame = max(history["epochs"], key=lambda e: e["epoch"])
     parcels = [p for p in frame["parcels"] if p["id"] == pid]
@@ -175,7 +176,7 @@ def main():
     index.write_text(prepare(src,manifest.read_bytes(),args.terrain.resolve(),staging),encoding="ascii")
     cargo=Path(__file__).resolve().with_name("Cargo.toml")
     cmd=["cargo","+1.85.1","run","--locked","--release","--manifest-path",str(cargo),"--",
-         str(manifest),str(shared/"S1-GENERATOR-v1.txt"),str(shared/"S1-PARAMS-v1.txt"),
+         str(manifest),str(shared/"generator.txt"),str(shared/"params.txt"),
          str(staging),str(index),str(out)]
     result=subprocess.run(cmd,check=False)
     if result.returncode:
