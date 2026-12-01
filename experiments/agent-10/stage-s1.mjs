@@ -22,9 +22,9 @@ async function bytes(path,limit){
 const receipt=JSON.parse((await bytes('bundle.json',1000000)).toString('utf8'));
 if(receipt.stage!=='s1-offline-candidate'||!receipt.producers||!receipt.files||typeof receipt.files!=='object')throw Error('Expected producer bundle receipt');
 for(const agent of ['A01','A02','A03','A04','A05','A06','A07'])if(!/^[a-f0-9]{40}$/.test(receipt.producers[agent]||''))throw Error('Missing producer SHA '+agent);
-for(const p of ['scene.json','history.json','manifest.bin','generator.txt','parameters.txt','runtime.mjs'])if(!Object.hasOwn(receipt.files,p))throw Error('Missing S1 producer output '+p);
+for(const p of ['scene.json','history.json','manifest.bin','generator.txt','params.txt','runtime.mjs'])if(!Object.hasOwn(receipt.files,p))throw Error('Missing S1 producer output '+p);
 const files=Object.entries(receipt.files);
-if(files.length>256||!files.some(([p])=>p.endsWith('.wasm')))throw Error('Missing actual WASM payload or excess assets');
+if(files.length>256||!['render/strata_a02.wasm','physics/strata_a07_controller.wasm','render/camera.mjs','physics.json','acoustics.json','s1-route-tracker.mjs'].every(p=>Object.hasOwn(receipt.files,p)))throw Error('Missing actual WASM payload or excess assets');
 const reserved=new Set(['index.html','build.json','bundle.json','s1-app.mjs','s1-state.mjs','s1-input.mjs','audio.mjs','legacy']);
 let total=0;const loaded=new Map();
 for(const [p,hash] of files){
@@ -32,10 +32,11 @@ for(const [p,hash] of files){
  const b=await bytes(p,64*1024*1024);total+=b.length;if(total>128*1024*1024)throw Error('Producer bundle too large');
  if(digest(b)!==hash)throw Error('Producer asset digest mismatch: '+p);loaded.set(p,b);
 }
+for(const p of ['render/strata_a02.wasm','physics/strata_a07_controller.wasm'])if(loaded.get(p).subarray(0,4).toString('hex')!=='0061736d')throw Error('Invalid WASM '+p);
 const manifest=loaded.get('manifest.bin');
 if(manifest.length!==160||manifest.subarray(0,8).toString('ascii')!=='STRATAC1')throw Error('C1 manifest length/magic mismatch');
 // Check byte commitments; A01 runtime must independently decode and validate the actual manifest and world.
-if(digest(loaded.get('generator.txt'))!==manifest.subarray(64,96).toString('hex')||digest(loaded.get('parameters.txt'))!==manifest.subarray(96,128).toString('hex'))throw Error('C1 generator/parameter commitment mismatch');
+if(digest(loaded.get('generator.txt'))!==manifest.subarray(64,96).toString('hex')||digest(loaded.get('params.txt'))!==manifest.subarray(96,128).toString('hex'))throw Error('C1 generator/parameter commitment mismatch');
 const scene=JSON.parse(loaded.get('scene.json').toString('utf8')),graph=JSON.parse(loaded.get('history.json').toString('utf8'));
 const bound=s1.bind(scene,graph);
 if(receipt.world!==bound.world)throw Error('Receipt WorldId mismatch');
