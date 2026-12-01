@@ -64,3 +64,14 @@ pub extern "C" fn a07_read(field: u32) -> f64 {
         }
     })
 }
+
+#[no_mangle]
+pub extern "C" fn a07_recover() -> i32 {
+    DEMO.with(|d| {
+        let mut demo = d.borrow_mut();
+        let Some(d) = demo.as_mut() else {
+            return 0;
+        };
+        i32::from(d.player.recover(&d.world))
+    })
+}

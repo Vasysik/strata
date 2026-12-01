@@ -173,14 +173,17 @@ pub struct World {
     solids: Vec<Solid>,
     ladders: Vec<Ladder>,
     index: index::Grid,
+    fall_limit: f64,
 }
 impl World {
     fn new(solids: Vec<Solid>, ladders: Vec<Ladder>) -> Self {
         let index = index::Grid::new(&solids);
+        let fall_limit = solids.iter().map(|s| s.lo.1).fold(f64::INFINITY, f64::min) - 5.;
         Self {
             solids,
             ladders,
             index,
+            fall_limit,
         }
     }
 
@@ -347,6 +350,7 @@ pub struct Controller {
     clock: u64,
     ticks: u64,
     jump_held: bool,
+    climbing: bool,
 }
 impl Controller {
     pub fn spawn(world: &World, anchor: V) -> Option<Self> {
@@ -361,6 +365,7 @@ impl Controller {
             clock: 0,
             ticks: 0,
             jump_held: false,
+            climbing: false,
         })
     }
     pub fn position(&self) -> V {
@@ -371,6 +376,9 @@ impl Controller {
     }
     pub fn crouched(&self) -> bool {
         self.height == CROUCH
+    }
+    pub fn climbing(&self) -> bool {
+        self.climbing
     }
     pub fn ticks(&self) -> u64 {
         self.ticks
@@ -386,6 +394,7 @@ impl Controller {
         {
             self.pos = p;
             self.vy = 0.;
+            self.climbing = false;
             self.grounded = true;
             self.last_safe = p;
             self.clock = 0;
@@ -414,7 +423,7 @@ impl Controller {
         true
     }
     pub fn tick(&mut self, world: &World, input: Input) -> bool {
-        if (!world.free(self.pos, self.height) || self.pos.1 < -20.) && !self.recover(world) {
+        if (!world.free(self.pos, self.height) || self.pos.1 < world.fall_limit) && !self.recover(world) {
             return false;
         }
         if input.crouch {
@@ -476,6 +485,7 @@ impl Controller {
             }
         }
         self.pos = pos;
+        self.climbing = climbing;
         self.grounded = floor && !climbing;
         if self.grounded || (ceiling && self.vy > 0.) {
             self.vy = 0.;

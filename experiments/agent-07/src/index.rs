@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 type Cell = (i32, i32, i32);
 const SIZE: f64 = 4.;
 const MAX_CELLS: i64 = 4096;
+const MAX_ENTRIES: i64 = 1_000_000;
 
 #[derive(Clone, Debug)]
 pub(super) struct Grid {
@@ -33,13 +34,16 @@ impl Grid {
             cells: BTreeMap::new(),
             oversized: vec![],
         };
+        let mut entries = 0;
         for (i, solid) in solids.iter().enumerate() {
             let a = cell(solid.lo);
             let b = cell(solid.hi);
-            if count(a, b) > MAX_CELLS {
+            let needed = count(a, b);
+            if needed > MAX_CELLS || entries + needed > MAX_ENTRIES {
                 grid.oversized.push(i);
                 continue;
             }
+            entries += needed;
             for x in a.0..=b.0 {
                 for y in a.1..=b.1 {
                     for z in a.2..=b.2 {
