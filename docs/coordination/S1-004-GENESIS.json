@@ -1,0 +1,675 @@
+{
+  "candidate": "s1-stabilization-004",
+  "source_approval_ref": "8a248bd89edf3eaab845eea5a4e66d5e6198acb6",
+  "approved_inventory_sha256": "2b4a19bdfaac41dae3cf45eaf819768e8186b9bd80b5563bcbe62cad7e6861e4",
+  "semantic_list_sha256": "c04f2fbfd95a842c993556778f99c79b25c6639309f71ac0921392e034e5ee8e",
+  "semantic_count": 49,
+  "run": 46757458056,
+  "job": 143036813345,
+  "artifact": 15547355137,
+  "artifact_zip_sha256": "34c7bba68be0ccfedfe3e68196e56cb248d4782aff2a9709a28eacfa496ce1c6",
+  "world_id": "347321482b9cdf11462e106f343e8999c2f50c80b43db196adb5db752b96733b",
+  "generator_digest": "a48505e2161be29101f9d1ef78fe036e8a52d358438c2823cb55dded5232af60",
+  "parameter_digest": "e02c56581a67a0f9c429ceb3326ab576c57cf5490c9be15e644a8d8afb5425a5",
+  "genesis_sha256": {
+    "build.json": "3c24dae7b5ca9c31596fdaedb9ab47d53c808f068766eb43182737149e457812",
+    "generator.txt": "a48505e2161be29101f9d1ef78fe036e8a52d358438c2823cb55dded5232af60",
+    "manifest.bin": "78d623e423a654c8272bac3db6e1d980c5a1c2331815655185954d516a10f08d",
+    "params.txt": "e02c56581a67a0f9c429ceb3326ab576c57cf5490c9be15e644a8d8afb5425a5",
+    "world-id.txt": "c1b9b5b9b6c3fe898a3f63b646e0bc7bb662f195ae8de7afa14ed288d8341c90"
+  },
+  "natural_sha256": {
+    "cells.csv": "e715924c4d75a106ec250ebbfb1f60c1407a26c492a4f5ffdf43e7da06b8bed7",
+    "east-0.bin": "461bee11a69849169944c7612fdb5ac3e3f0b694ec87f00a7b2b1a754d56941e",
+    "east-0.csv": "bc333bb18c45169f264cf4186cf2e825f7b18cb2dc93836a179d0bad4dc58215",
+    "manifest.bin": "78d623e423a654c8272bac3db6e1d980c5a1c2331815655185954d516a10f08d",
+    "queries.bin": "b6bbfa2b46334de40c3f5b0f287f87a31272ce55f4f34b88e93a2a42ebfe5df1",
+    "queries.csv": "d9b14abc2580b344694ec7b6413330a2a10a08c1d536e58de69fd04ebf9efdb1",
+    "region-evidence.txt": "dc1bc3ed49bbf74c60e618902e095ddc3e90498bc54c8e8301d887e4b05dbed4",
+    "seam.csv": "9261e96567bf73d75258fead478740c30b2046dc1737a3d306d40261a75b502d",
+    "triangles.bin": "cbde35849796fc95dd5ab34d9557081f3178309b1106a5113c938b99a7607600",
+    "west-0.bin": "df5d205d07d399e9e7196b6d0342056ac49dc7388a5e6d7dff17bfcc236a4b5a",
+    "west-0.csv": "d3d7e88329be09247262f9319816af706a2b9ec31375a81223f558879980b0fc",
+    "world.txt": "65a514b57e98c7f9b81cd02b91c0d054c1cc9b2a4a50876a6b70984779381987"
+  },
+  "nature": {
+    "queries": 512,
+    "tiles": 3200,
+    "seam_vertices": 401,
+    "mismatches": 0,
+    "west_evidence": "55bf612b52104660cafe7058ebd340b81c0d5e84325602f80cc84de55f57e9a9",
+    "east_evidence": "0896d7aff595a97e085b3ffd2a53086d5d95b51ed55ed64762a9478f2259df1f"
+  },
+  "original_archive_hash_exception": "pipeline.log (tee appended after internal hash capture; original ZIP immutable)",
+  "source_closure_approval": "unchanged",
+  "owner_world_acceptance": "pending",
+  "resume_policy": {
+    "mode": "verify-and-reuse",
+    "regenerate_manifest": false,
+    "compare_all_natural_outputs": true,
+    "allowed_child_env": {
+      "history": {
+        "CARGO_PROFILE_RELEASE_LTO": "false"
+      },
+      "material-query-build": {
+        "CARGO_PROFILE_RELEASE_LTO": "false"
+      }
+    },
+    "fresh_targets": true,
+    "gate_wrapper_approval": "approved_execution_only",
+    "exact_gate_revision": {
+      "commit": "4c8bd25d9eacd35f525e6de76b652f2f18c54623",
+      "files": [
+        {
+          "path": "tools/qa/s1_resume_004.py",
+          "git_blob": "685e2e0ebb7d25fdb75321c26e4f7677e354d2a3",
+          "sha256": "d30c08d7df175811bb20e75f6b561da2bc4c0e886278637986f2d339c34799ab"
+        },
+        {
+          "path": "tools/qa/finalize_evidence.py",
+          "git_blob": "a7d4a9da8be24278afe30e146a63e2186a1ccd19",
+          "sha256": "9f0ff3cc1e1ed5361315a1b29512f50597bb2df405bc541ad9dc0164e174bfb5"
+        },
+        {
+          "path": ".github/workflows/a11-s1.yml",
+          "git_blob": "497388f3cc43cf81427448ad7a085aa7e03f07b0",
+          "sha256": "785c54a41ac2323ce0e8f15ced18790fc41cda769280c320222baa099d9a3fe8"
+        },
+        {
+          "path": "tools/qa/s1_staged.py",
+          "git_blob": "99cfb32d1cfd3be222701505120d4b8143852c31",
+          "sha256": "8654a56b98872e9ebc98807ea0d5922dcc8283d57ecf796b2eb3aa0e35e320c4"
+        },
+        {
+          "path": "tools/qa/candidates/004-approved.json",
+          "git_blob": "65135c61c69fc742d8b028400d98495faf633a00",
+          "sha256": "0b44bf3e84d4755c01783d36ce73d3487e53a304a676eb1f19a8b2bd40f521b7"
+        },
+        {
+          "path": "tools/qa/check_004_approval.py",
+          "git_blob": "dca6f3b4a41f43f46190993a2330c153e37a3fb5",
+          "sha256": "e3ec40ec906b04191a6b7dc263ad1f595ad82356f0e59a5c0b821076ac241729"
+        },
+        {
+          "path": "tools/qa/s1_nature.rs",
+          "git_blob": "3860df9980f9b4d1d7ba934dd19e06fb3db3ae8c",
+          "sha256": "e2bf72fe204961a9fe2a446343015b8d109f63ad6e5bba3b6e54ceb2237b58ce"
+        },
+        {
+          "path": "tools/qa/s1_records.rs",
+          "git_blob": "ed5566c4ce85138a26a26d5aa9b50445024b2349",
+          "sha256": "8298e0d37326efa0c01573df057d6bc984a877cad77846d3a1558c35ea140a0b"
+        }
+      ],
+      "run": 46760292579,
+      "job": 143046797792,
+      "scope": "verify original approved inventory and frozen genesis, reuse natural, compile-only child override, mandatory reproduced natural equality before parcel; preserve all other gates; hash finalized outside tee",
+      "diagnostic_cause_status": "operational fix proven: original GNU ld errors absent with scoped LTO=false, A04 linked and executed, A06 link PASS and retained ELF .o; original LTO=true object magic control still pending"
+    }
+  },
+  "integration_status": {
+    "pass": 49,
+    "fail": 2,
+    "blocked": 11,
+    "offline_accepted": false,
+    "connected_accepted": false
+  },
+  "E1_enabled": false,
+  "resume_evidence": {
+    "run": 46760292579,
+    "job": 143046797792,
+    "artifact": 15546472986,
+    "zip_sha256": "d9dae00932b905b214414d7f348272c3d690111ac8f5b846a207b7de4e75f4e6",
+    "receipt_verified": 94,
+    "receipt_mismatches": 0,
+    "genesis_bytes_equal": 6,
+    "natural_bytes_equal": 12,
+    "history_reproduced_natural_extra": "diagnostics.json",
+    "history_reproduced_natural_byte_mismatches": 0,
+    "material_query_build": "pass",
+    "material_query_rlib_object_magic": "7f454c4602010100",
+    "history_link": "pass",
+    "history_actual_causality_test": "pass",
+    "history_strict": "fail: rustfmt --check on frozen semantic A04 adapter main.rs",
+    "selection_trace": {
+      "status": "selected twice; records not yet exported due to strict fmt failure and tmp cleanup",
+      "parcel_id": "4c05bcfe25fc2d96d9c7df8951ca3a93cdcf20c0ff5d036ebb276358325c54c7",
+      "lineage_id": "477845d885000e678fc84d18a1f5457571d64c30131e6b3bbfef203b59ec12c2",
+      "pair": [
+        [
+          -14,
+          9
+        ],
+        [
+          1,
+          6
+        ]
+      ],
+      "total_pairs": 39060,
+      "tried": 1,
+      "road_cells": 27,
+      "rail_cells": 27,
+      "west_candidates": 210,
+      "east_candidates": 186,
+      "report_sha256": "9a5be6e80bb00a1cb72c74ba3ae954520dd0277b996938148e6f9638f85e7c13",
+      "log_sha256": "2d09d3008fa4d07881713fa5d76bb3bdcffa133aaeab00126a5b0d7161a1d879"
+    },
+    "pass": 35,
+    "fail": 2,
+    "blocked": 18,
+    "offline_accepted": false,
+    "connected_accepted": false
+  },
+  "diagnostic_capture_revision": {
+    "approval_status": "approved_diagnostic_execution_only",
+    "commit": "99fc7e8d1e3668ba8baca58b7013bcaf246896cd",
+    "files": [
+      {
+        "path": "tools/qa/history_capture_004.py",
+        "git_blob": "58c9e09f138a4a917734dc93e26d5abf1f41c16d",
+        "sha256": "f7cc41713a5117ffec3c68bd3cebdbb7595ca1cff53847881f5e437f9ef28217"
+      },
+      {
+        "path": "tools/qa/s1_resume_004.py",
+        "git_blob": "aa020f453af518a8243d5d667c5a2b4a95f1296e",
+        "sha256": "53cf551dbd0c248c95042e56f95adb0134f726c813737a24b8aa2772282128f4"
+      },
+      {
+        "path": ".github/workflows/a11-s1.yml",
+        "git_blob": "b3cbe6bc8bd5e21e2bfffb0eefeb3601f67ff8b1",
+        "sha256": "368285119a1b6582bb825c745a0bc1d463e38c215cb98f7dfedc3ab15028d081"
+      },
+      {
+        "path": "tools/qa/finalize_evidence.py",
+        "git_blob": "a7d4a9da8be24278afe30e146a63e2186a1ccd19",
+        "sha256": "9f0ff3cc1e1ed5361315a1b29512f50597bb2df405bc541ad9dc0164e174bfb5"
+      },
+      {
+        "path": "tools/qa/s1_staged.py",
+        "git_blob": "99cfb32d1cfd3be222701505120d4b8143852c31",
+        "sha256": "8654a56b98872e9ebc98807ea0d5922dcc8283d57ecf796b2eb3aa0e35e320c4"
+      },
+      {
+        "path": "tools/qa/candidates/004-approved.json",
+        "git_blob": "65135c61c69fc742d8b028400d98495faf633a00",
+        "sha256": "0b44bf3e84d4755c01783d36ce73d3487e53a304a676eb1f19a8b2bd40f521b7"
+      }
+    ],
+    "run": 46761327919,
+    "conditions": [
+      "original semantic source and build.sh bytes unchanged",
+      "exact original generation, repeat, validation and tests preserved",
+      "capture actual data before lint; all five strict checks still executed with original nonzero outcomes",
+      "all 12 natural bytes match, only previously hashed diagnostics.json extra allowed",
+      "exact previously observed parcel/history and repeat reports match",
+      "no full S1 acceptance while any strict gate fails"
+    ],
+    "owner_fmt_disposition": "pending",
+    "scope": "downstream diagnostic only"
+  },
+  "history_evidence": {
+    "run": 46761327919,
+    "job": 143050389225,
+    "executor": "99fc7e8d1e3668ba8baca58b7013bcaf246896cd",
+    "artifact": 15547627902,
+    "zip_sha256": "65795593acb2651c78384ebceceae6962204b95c201de03ae9c7b7b44e1ef051",
+    "receipt_sha256": "2008c9940a8f1f0a3224501c2c8bd902dce0dfd115fac3eef389684b42917b09",
+    "finalized_hashes": 144,
+    "mismatches": 0,
+    "genesis_bytes_equal": 6,
+    "natural_bytes_equal": 12,
+    "world_id": "347321482b9cdf11462e106f343e8999c2f50c80b43db196adb5db752b96733b",
+    "history_data": "pass: diagnostic actual producer output",
+    "strict_history": "fail",
+    "strict_status": {
+      "history-fmt": 0,
+      "history-clippy": 0,
+      "adapter-fmt": 1,
+      "adapter-clippy": 0,
+      "browser": 0
+    },
+    "atlas_browser": "pass Chromium and Firefox",
+    "events": 38,
+    "frames": 7,
+    "final_epoch": 6,
+    "grade_bodies": 6,
+    "terrain_records": 8,
+    "approach_samples": 239,
+    "selected_parcel": {
+      "id": "4c05bcfe25fc2d96d9c7df8951ca3a93cdcf20c0ff5d036ebb276358325c54c7",
+      "history": "477845d885000e678fc84d18a1f5457571d64c30131e6b3bbfef203b59ec12c2",
+      "region": [
+        0,
+        0
+      ],
+      "birth_epoch": 3,
+      "grade_delta_cm": 13,
+      "entrance_cm": [
+        48800,
+        24370,
+        175000
+      ],
+      "footprint_cm": [
+        [
+          48800,
+          24370,
+          173800
+        ],
+        [
+          51200,
+          24371,
+          176200
+        ]
+      ],
+      "road_anchor_cm": [
+        25000,
+        24540,
+        175000
+      ],
+      "typology": 1,
+      "bytes": 231,
+      "sha256": "2083e5c9b46bafb3542ac65ca33838023b2dc5f427c485c677999c51f26f7acc",
+      "c1_hash": "c706c447c578f39fb1c5e0cc147833af656c803a388bcd3c4fc5a37b2b6223cb"
+    },
+    "selected_query": {
+      "bytes": 114,
+      "sha256": "9c705d761e5fbd8e16d2a14185a0ec55282da824a2fa08c35076959e26577245",
+      "c1_hash": "8952c2512731ef684a34ea7c2adf17509dce49647b7e315e9285bff12d761b0c",
+      "a04_a06_exact_bytes": true
+    },
+    "history_graphs": [
+      {
+        "region": [
+          -1,
+          0
+        ],
+        "file": "history--1-0.bin",
+        "sha256": "352c9184a0ae78d40f81d11d881685eb163014fd9961e50234d4bfcfdeeac42b",
+        "c1_hash": "6a0b7cc51aba050d58c12a23e70623e564b9b75ef313e4604fc18cddd881ffdb"
+      },
+      {
+        "region": [
+          0,
+          0
+        ],
+        "file": "history-0-0.bin",
+        "sha256": "a9e57affe0bff6e341120d9a0c53464f1220a3532db04475981469d166023dd8",
+        "c1_hash": "e182fd616e139ca38b55d15469f8e7f98c035b4c708ce9f6c2c9e520f5b0dbd8"
+      }
+    ],
+    "records_sha256": "6ec4d4c28beac0e43ade8de5f6051f4b3b0e14468913b07b44f3b7981aeb2bad",
+    "history_json_sha256": "a4fb36134b3631b8848c98242e679e38944c17f17ea76364c4a5545b76a8e3bb",
+    "handoff_sha256": "f4f23859acf46061cac1575fe2e9e13b707a87b13de63914268034df2c20ff42",
+    "selected_grade_sha256": "5e0b856ae9cab438c21aacfe66560793d3f093cc0d2d10aaa02b9c8b2110d5b9",
+    "tiles_verified": 8,
+    "record_probe": "pass",
+    "pass": 41,
+    "fail": 2,
+    "blocked": 13,
+    "next_failure": {
+      "gate": "engineered-terrain",
+      "exit": 101,
+      "reason": "temporary symlink path dependency resolves inherited edition against scratch workspace without workspace.package.edition",
+      "export_executed": false
+    },
+    "offline_accepted": false,
+    "connected_accepted": false
+  },
+  "frozen_fmt_disposition": {
+    "status": "owner_decision_pending",
+    "strict_gate": "fail",
+    "path": "experiments/agent-04/s1/main.rs",
+    "origin": "c9f80fcafe6042b4bff0cfdc94149ec36a44284b",
+    "policy": "raw source commitments include this file; rustfmt changes its SHA256, generator digest and WorldId even if semantics equivalent. Do not edit frozen 004 or waive strict gate implicitly.",
+    "recommendation": "Accept architecture and 004 reproducible diagnostic dev evidence separately. Continue same-world diagnostic pipeline with strict FAIL visible. For release, either explicit owner-approved scoped exception to formatting of this immutable historical source with transparent acceptance policy, or retain strict requirement and plan a separately approved future genesis with formatting-only changes, complete source review and full revalidation. No successor created by this iteration.",
+    "release_waiver": false
+  },
+  "engineering_execution_revision": {
+    "approval_status": "approved_diagnostic_execution_only",
+    "commit": "e19abfa15c2c04738f24cbd28fe960f5bcaff05a",
+    "files": [
+      {
+        "path": "tools/qa/engineered_capture_004.py",
+        "git_blob": "c5c4adf66ecfcf00c8c0785e37c43b922f3ca8c4",
+        "sha256": "93a7338075879d4a65ac8379520e0d14283782c6156ce0da684d8c8d725da22a"
+      },
+      {
+        "path": "tools/qa/engineered_parity_004.py",
+        "git_blob": "ae174af0f3262277467ca104ad74b9b126b33855",
+        "sha256": "f4fd7290c0fc38d5a907d0970ca7a06870e1bcc75f853649b04d3b7e65270041"
+      },
+      {
+        "path": "tools/qa/s1_continue_004.py",
+        "git_blob": "ba426acdc6c6b4cf2b97dc7e7ce83d03966f3798",
+        "sha256": "a8ebed46164ebaee19a49f3b8b0a06527fd4ca61ea13b9e65ea77e6364176f87"
+      },
+      {
+        "path": ".github/workflows/a11-s1.yml",
+        "git_blob": "4c2c8942234925b6859b92910742fa6f1ab856c8",
+        "sha256": "6b610f556f7f63b951e2d42cec1268add5afccb770433f970919f32fbbd1f2c5"
+      },
+      {
+        "path": "tools/qa/finalize_evidence.py",
+        "git_blob": "a7d4a9da8be24278afe30e146a63e2186a1ccd19",
+        "sha256": "9f0ff3cc1e1ed5361315a1b29512f50597bb2df405bc541ad9dc0164e174bfb5"
+      },
+      {
+        "path": "tools/qa/s1_staged.py",
+        "git_blob": "99cfb32d1cfd3be222701505120d4b8143852c31",
+        "sha256": "8654a56b98872e9ebc98807ea0d5922dcc8283d57ecf796b2eb3aa0e35e320c4"
+      },
+      {
+        "path": "tools/qa/candidates/004-approved.json",
+        "git_blob": "65135c61c69fc742d8b028400d98495faf633a00",
+        "sha256": "0b44bf3e84d4755c01783d36ce73d3487e53a304a676eb1f19a8b2bd40f521b7"
+      }
+    ],
+    "run": 46765123830,
+    "upstream_artifact": 15547627902,
+    "conditions": [
+      "use exact reviewed assembly and original clean b10d1cf checkout",
+      "replace only four scratch Cargo.toml dependency paths; no canonical changes",
+      "same source target and unchanged lock for symlink and realpath Cargo metadata control",
+      "require full locked graph and original producer test/clippy/export/handoff checks",
+      "6400 actual C1 tile hashes, 3200 natural tile byte matches, eight A04 record byte matches, 239 approach samples and both seams before building",
+      "keep strict history FAIL and source receipt unchanged, no history/genesis rerun"
+    ],
+    "actual_result": "pending actual Cargo 1.85.1 run; no engineering or S1 acceptance inferred",
+    "review_notes": "initial 704b140 A/B control lacked lib target before first metadata; corrected e19abfa copies original shared.rs before both metadata commands. Exact lock bytes and names/version/source/edges and local manifest paths checked; explicit MSRV field comparison and registry checksum reporting requested for evidence; no claim of actual graph success until artifact.",
+    "receipt_comparison_successor": {
+      "approval_status": "approved_diagnostic_execution_only",
+      "commit": "6a802793bc8a2a28e705161524609e36ff71d2ee",
+      "run": 46765808070,
+      "changed_file": {
+        "path": "tools/qa/s1_continue_004.py",
+        "git_blob": "d1204eb0ff3c2bf39a55132f8ed94613935f399b",
+        "sha256": "de832a860a240a02c624835b408f6ae5a6cb1fa1051673f7eea92c084402e103"
+      },
+      "other_engineering_files_unchanged": true,
+      "control_run": 46765087724,
+      "control_artifact": 15550027179,
+      "control_zip_sha256": "063ffc7e069bec92d0f0b52695ec9ceffcbcb64d04805c9dacab0d9f3ee8a3e0",
+      "control_finalized_hashes": 125,
+      "control_failure": "pre-engineering raw record-hashes.tsv byte assertion; independent comparison 17/17 unique filename/digest rows equal, order alone differs",
+      "required": "strict 17 unique digest rows, exact map equality, report raw order difference, parity gate before engineering",
+      "actual_result": "pending exact run; no Cargo or engineering PASS inferred"
+    }
+  },
+  "engineering_evidence": {
+    "run": 46765808070,
+    "artifact": 15549667377,
+    "executor": "6a802793bc8a2a28e705161524609e36ff71d2ee",
+    "status": "pass",
+    "verified_again_in": {
+      "run": 46767684477,
+      "artifact": 15550447795
+    },
+    "lock_sha256": "f573a5482d83b3a49f36b150a240f30616830262eb82f610eadddfc3da1d6d49",
+    "locked_packages": 15,
+    "local_packages": 5,
+    "locked_edges_match": true,
+    "symlink_metadata_exit": 101,
+    "realpath_metadata_exit": 0,
+    "tiles": 6400,
+    "natural_byte_equal": 3200,
+    "selected_byte_equal": 8,
+    "approach_rows": 239,
+    "max_error_cm": 0,
+    "both_layer_seams": true,
+    "parity_sha256": "a611a01e766eec10de386806aa487f2678a95d3ba280bec17426b2d953b9c669",
+    "graph_sha256": "0791c6c449eeb8caf58435c5ff5e66eb82b99901c1e200b6847082d60202996b",
+    "terrain_sha256": {
+      "west-0.bin": "df5d205d07d399e9e7196b6d0342056ac49dc7388a5e6d7dff17bfcc236a4b5a",
+      "east-0.bin": "461bee11a69849169944c7612fdb5ac3e3f0b694ec87f00a7b2b1a754d56941e",
+      "west-1.bin": "e287b3c39f829f5619b0e2af219afe6340db7ff6457fa1d4a633fec71ca94d5a",
+      "east-1.bin": "6cee02f157f7c4c9b4b12c92d65bbe8babf504a0bdc17c66edadf863e7d52162",
+      "grade.csv": "b5ef4a8de06ad28d12766f37d4c3f9106b85c99a8ea4b4d878e15d6635bd36ca"
+    }
+  },
+  "building_evidence": {
+    "run": 46767684477,
+    "job": 143073949940,
+    "executor": "206d6ba76b5dacaf5fa7be7560558e53448639bb",
+    "artifact": 15550447795,
+    "zip_sha256": "e79beed79dbd7f0f5860160147e725444d0030b35315b3565ea49290e097bf83",
+    "receipt_sha256": "a9b7b48ea17513cc7f5477338b644af08a4e90ab169227f19d714415ded04f45",
+    "finalized_hashes": 220,
+    "mismatches": 0,
+    "upstream_bytes_equal": {
+      "genesis": 6,
+      "natural": 12,
+      "history": 66
+    },
+    "world_id": "347321482b9cdf11462e106f343e8999c2f50c80b43db196adb5db752b96733b",
+    "parcel_id": "4c05bcfe25fc2d96d9c7df8951ca3a93cdcf20c0ff5d036ebb276358325c54c7",
+    "building_id": "ef7fd43987803fcc1831c9b53c67ffe095e2a7f7a92422dd58070a307a40caa0",
+    "bytes": 140452,
+    "sha256": "1276994a06df00c6d13759be967fe0166a35b59cf91bb0a24bb75e7e999dcb3c",
+    "c1_hash": "5196d6ca2249ca3218e3f59906842aea7898468a5e82b8b429c072c299a0b5b1",
+    "visual_seed": "6288478682008971742",
+    "components": 1196,
+    "colliders": 1196,
+    "portals": 115,
+    "building_batches": 2,
+    "terrain_chunks": [
+      [
+        2,
+        17
+      ],
+      [
+        3,
+        17
+      ],
+      [
+        4,
+        17
+      ],
+      [
+        5,
+        17
+      ]
+    ],
+    "canonical_probe": "pass",
+    "route": "fail before tick 1: Bounds",
+    "native_source_catalog_not_gpu_audit": true,
+    "scene_sha256": "dc02a6022a4b9971466b76b1785fb26c1ad23ccf9dec4bebf5511b7e61dfa785",
+    "native_catalog_sha256": "bdad993cd580257b475e783dbaee042f057f9b539297a6624e2893dfd14a289d",
+    "route_sha256": "fb6274c7897181030e703d278af514c3649bee2a8be1b203f00a1e54ff6c1eff",
+    "colliders_sha256": "8241fba29dbe95131dc9c521c7fb40de158f201c9ae08e0dfcd7ef3ab87a0adf",
+    "portals_sha256": "70d9aec45ee9dc970b0f1820f6cc0bbb9a8f71323e39aeca43128c0e7605f188",
+    "pass": 49,
+    "fail": 2,
+    "blocked": 11
+  },
+  "physics_runtime_review": {
+    "status": "approved_exact_runtime_and_regression_gate_for_004_diagnostic_integration",
+    "original_runtime": "f8aee56bf7686a0b277de67567821b6c39860531",
+    "native_full_scene": "Bounds reproduced",
+    "native_isolated_spawn": {
+      "anchor_m": [
+        -242,
+        1.7,
+        -7
+      ],
+      "landed_m": [
+        -242,
+        1.7001,
+        -7.5
+      ],
+      "displacement_m": 0.50000001,
+      "grounded": true
+    },
+    "native_diagnostic_sha256": "ec39a79d2afd7e7d152e7be11484ead976fb95238238977c6d934887688d97da",
+    "independent_node_control": {
+      "wasm_artifact": 15538382020,
+      "wasm_sha256": "634d084897a911de10891170acc11ea64682d01c613bae51dbf93c41d86215d5",
+      "bridge_sha256": "a121c95370c83022b6c6235b7f143c754d777ea270cd96a5db04f0e3529db765",
+      "packet_bytes": 335500,
+      "packet_sha256": "65ef09e7b288a8101e97e1ba454cccab0c2148111d4729393c530cc865fe6605",
+      "result": "load: A07 error 2"
+    },
+    "policy": "No radius, SKIN, guard, waypoint tolerance, recovery, teleport, collider or canonical geometry changes to bypass failure. Full-scene instrument first. Prefer same-anchor grounded initialization; check full 3D <=0.5m and actual route start <=0.10m horizontal/<=0.20m vertical. Runtime change separate from frozen semantic source approval; require exact strict native/WASM and actual scene proof before successor approval.",
+    "approved_runtime": "4ac9fbedb9dda0d44d030525a0b390267f3db0e2",
+    "approved_gate_revision": {
+      "commit": "4ac9fbedb9dda0d44d030525a0b390267f3db0e2",
+      "scope": "exact #32 runtime lib.rs/scene.rs and three regression files recorded in candidate; any new A11 integration executor requires separate exact review. Not owner merge or complete S1 acceptance.",
+      "source_closure_approval_ref": "8a248bd89edf3eaab845eea5a4e66d5e6198acb6",
+      "approved_semantic_list_sha256": "c04f2fbfd95a842c993556778f99c79b25c6639309f71ac0921392e034e5ee8e",
+      "original_inventory_unchanged": true,
+      "world_id": "347321482b9cdf11462e106f343e8999c2f50c80b43db196adb5db752b96733b",
+      "strict_run": 46770711414,
+      "strict_job": 143083156676,
+      "artifact": 15551618915,
+      "artifact_zip_sha256": "b05734ba2a207e42fcccf5bbffa46a4f14cf4ada993681d2f59a7ea2ab236c2e",
+      "wasm_sha256": "06cd95de5264498c5f9e1c120ab83ad1bf3b056adc0de470ea5670539ab421fb",
+      "native_tests": 16,
+      "strict_fmt": true,
+      "strict_clippy": true,
+      "locked_native": true,
+      "wasm_debug_release": true,
+      "native_route": true,
+      "node_wasm_route": true,
+      "chromium_route": true,
+      "checkpoint_count": 544,
+      "ticks": 9328,
+      "phase_checkpoints": {
+        "street": 239,
+        "entry": 3,
+        "stairs": 26,
+        "apartment": 5,
+        "return": 271
+      },
+      "start_anchor_m": [
+        -242,
+        1.7,
+        -7
+      ],
+      "start_feet_m": [
+        -242,
+        1.7058000000000002,
+        -7
+      ],
+      "start_displacement_m": 0.0058,
+      "guard_m": 0.5,
+      "recoveries": 0,
+      "dropped_events": 0,
+      "native_chromium_max_delta_m": 5.685425984875427e-14,
+      "native_trace_sha256": "ead73585db0a3a57ef51b2a29de0b189a09f0819afabf7f1881e81625557fdee",
+      "native_contact_events_sha256": "60f0029760cfda4175c1fce2a2e1440481bc1a84aac13caef18f22547545604a",
+      "native_contact_events": 28,
+      "node_chromium_trace_sha256": "ec1a7cec0d175ba07635200002af814dfec3b0b9b018704b337d6d0a829f18f1",
+      "trace_rows": 9872,
+      "packet_sha256": "65ef09e7b288a8101e97e1ba454cccab0c2148111d4729393c530cc865fe6605",
+      "scope_limit": "native CPU source catalog parity, not A02 GPU readback; actual A10 composed package pending; strict A04 adapter-fmt FAIL retained"
+    },
+    "full_scene_cause": {
+      "run": 46770377856,
+      "job": 143082019521,
+      "executor": "3701ab3aa03799ac7c2acf5a3c6230750d5fb8d1",
+      "artifact": 15552735013,
+      "zip_sha256": "2a2b9b68227f307f00339c3e07cf47dc857c8b619803a6c1278a05c0d83ff843",
+      "verified_hashes": 19,
+      "solid_count": 1996,
+      "anchor": [
+        -242,
+        1.7,
+        -7
+      ],
+      "landed": [
+        -242,
+        1.7001,
+        -7.5
+      ],
+      "distance_m": 0.5000000099999999,
+      "branch": "spawn_displacement_guard",
+      "control": "Bounds",
+      "instrumented": "Bounds",
+      "diagnostic_gate_counts": {
+        "pass": 58,
+        "fail": 2,
+        "blocked": 11
+      }
+    },
+    "candidate": {
+      "pr": 32,
+      "commit": "4ac9fbedb9dda0d44d030525a0b390267f3db0e2",
+      "files": [
+        {
+          "path": ".github/workflows/a07-actual-004-spawn.yml",
+          "git_blob": "253b8bdf376c226a5248cceefe85e68566cd596b",
+          "sha256": "131fe0f904716e78f75ac9b280aff1fb0fa4ba8bfd8d9ade3dd234a26fcbdd2a"
+        },
+        {
+          "path": "experiments/agent-07/examples/actual_004.rs",
+          "git_blob": "1dc218f4cc51a037d03827a8ccfcf13b5c59de1a",
+          "sha256": "63dcd6c99dfb5bf763823d84991f26fcfab583cc77c302b9ed193edfb64603c1"
+        },
+        {
+          "path": "experiments/agent-07/integration/actual-004.mjs",
+          "git_blob": "9cfbd5fcc7ba1d3fd3903b1bc5a77307198a671b",
+          "sha256": "3c67257c627bb6cc600d0883625c12a1d463d60a50a7aa366692c16bb7bdd9ac"
+        },
+        {
+          "path": "experiments/agent-07/src/lib.rs",
+          "git_blob": "8b854ca74f33663c77e2a756d911c7c979ba2689",
+          "sha256": "f8222e0ecfac603c754763bd04e24c0504ca2df489f48d857a246a151ff4d1d1"
+        },
+        {
+          "path": "experiments/agent-07/src/scene.rs",
+          "git_blob": "5686a118b622e7923cc2ac8d2a7c2c50e9ddb228",
+          "sha256": "9536dba97befe102bbc0290314aa169a06054ff3b6a820408651e6dba768c776"
+        }
+      ],
+      "semantic_overlap": [],
+      "a07_lock_unchanged": true,
+      "scope_review": "acceptable for test only; bounded landed candidate <=0.5 including SKIN; anchor column first, original guard, legacy spawn/recovery unchanged",
+      "approval_status": "approved",
+      "first_attempt": {
+        "commit": "c8825a289c080d44d08f7f4005611bf5b20086cc",
+        "run": 46770460609,
+        "job": 143082294308,
+        "conclusion": "failure before strict build: harness rustfmt"
+      },
+      "previous_a07_gate_rows": 22,
+      "unchanged_a07_gate_rows": 20,
+      "changed_previous_gate_rows": 2,
+      "added_gate_files": 3
+    },
+    "independent_checker": {
+      "commit": "77abb2dcd6c05b50652de3b0a93bf184e0d58f1b",
+      "path": "experiments/agent-00/review_physics_004.mjs",
+      "sha256": "1c2a99562be0cf759f367f4a159f0690cca8937bd59270eec1399ae150c54132",
+      "git_blob": "1474f4c479d45970adf9750a1383b1527ea7dcfd",
+      "local_node_syntax": "pass",
+      "local_actual_baseline": "pass: expected exact error2",
+      "successor": {
+        "status": "pass",
+        "exact_artifact": 15551618915,
+        "wasm_sha256": "06cd95de5264498c5f9e1c120ab83ad1bf3b056adc0de470ea5670539ab421fb",
+        "local_node_reached": 544,
+        "local_node_ticks": 9328,
+        "local_node_recoveries": 0,
+        "local_node_dropped_events": 0,
+        "local_receipt_sha256": "4f68a43255a6c65bf5f67eed63012254d22ac5a6e346a76ab863e65f95958a69",
+        "trace_byte_equal_to_ci_node_and_chromium": true,
+        "trace_sha256": "ec1a7cec0d175ba07635200002af814dfec3b0b9b018704b337d6d0a829f18f1"
+      }
+    }
+  },
+  "network_experiment": {
+    "pr": 23,
+    "merged": true,
+    "head": "66583d02fd20e788269aaecfe2d69c1dd5503372",
+    "scope": "owner accepted isolated network experiment only",
+    "public_E1_enabled": false
+  },
+  "current_acceptance": {
+    "actual_physics_route": "pass at exact #32, separate runtime evidence",
+    "full_staged_run": "not yet repeated with reviewed successor executor",
+    "strict_history": "fail; owner disposition pending",
+    "gpu_readback": "pending",
+    "composed_browser": "pending",
+    "offline_accepted": false,
+    "connected_accepted": false
+  }
+}

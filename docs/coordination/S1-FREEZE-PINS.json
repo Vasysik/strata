@@ -1,0 +1,134 @@
+{
+  "repository": "Vasysik/strata",
+  "base": "202e42ebb6d316a8dd2879b2d46fdbaac43646af",
+  "toolchain": "1.85.1",
+  "stage": "s1-stabilization-003-review",
+  "agents": {
+    "10": {
+      "pr": 15,
+      "sha": "ef9fef8ab55be84737b8089f80332ce534151a97"
+    },
+    "11": {
+      "pr": 21,
+      "sha": "6b811494027eb5a0c4e93044023c7908905c016d"
+    },
+    "00": {
+      "pr": 22,
+      "sha": "3024c66d56161ab57adfdcfc61d0576a7909c7a7"
+    },
+    "01": {
+      "pr": 14,
+      "sha": "b10d1cf283fc936ee3e3c2b36e004a495b2fd455"
+    },
+    "02": {
+      "pr": 16,
+      "sha": "8362157aefbdec0ae31cd7784d1a73781bd4ebd0"
+    },
+    "03": {
+      "pr": 17,
+      "sha": "f1d1df6d419653b60ca388faa5d7f00377dfc355"
+    },
+    "04": {
+      "pr": 13,
+      "sha": "b0427f80cbcbb08ecb424a4a71b29832d716def9"
+    },
+    "05": {
+      "pr": 24,
+      "sha": "735436ae6f8bd0640f9684768e5a03dc7411b6e6"
+    },
+    "06": {
+      "pr": 18,
+      "sha": "e255a8d972c0489aa69e8edafb41bdda08b0c590"
+    },
+    "07": {
+      "pr": 20,
+      "sha": "f8aee56bf7686a0b277de67567821b6c39860531"
+    },
+    "08": {
+      "pr": 23,
+      "sha": "34784a286417b642961004658b466c2b48390cf6"
+    },
+    "09": {
+      "pr": 19,
+      "sha": "dc2267a6e8bab60cb9f71e515dd815b550b79f0d"
+    }
+  },
+  "source_policy": {
+    "semantic_doc_ref": "3024c66d56161ab57adfdcfc61d0576a7909c7a7",
+    "metadata_ref": "pin immutable commit containing final inventory and this file; agent 00 SHA selects unchanged semantic docs only",
+    "inventory": "S1-FREEZE-SOURCES.tsv",
+    "required_roles": [
+      "terrain",
+      "history",
+      "architecture",
+      "decay"
+    ],
+    "existing_production_roles": [
+      "terrain",
+      "history",
+      "architecture"
+    ],
+    "missing_production_roles": [
+      "decay"
+    ],
+    "root_membership_lock": "A01 b10d1cf root still only foundation; staged real members terrain/history/architecture then decay, A01-owned Cargo-generated lock and exact new provenance; no fabricated roles",
+    "inventory_sha256": "6c7d7c38febff1daefa5ae1732e6b871098d434686def44a1ff6302085a472b4",
+    "inventory_count": 80,
+    "source_review_status": "actual origin bytes audited; staged candidate not verified; full production closure missing"
+  },
+  "network": {
+    "E1_spec": "7b3943802decec98a193af6ff5b1ecf5d3b71bec",
+    "enabled": false
+  },
+  "freeze": "Frozen A00 successor review input (not yet executed); QA 001 and 002 immutable historical runs. No new feature, format, seed or region changes. New SHA needs explicitly reviewed successor and complete re-verification; never auto-follow heads.",
+  "owner_paths": {
+    "10": [
+      "experiments/agent-10"
+    ],
+    "11": [
+      "tools/qa",
+      "tests/qa"
+    ],
+    "00": [
+      "docs/coordination/C1.md",
+      "docs/coordination/S1-PARAMS-v1.txt"
+    ],
+    "01": [
+      "Cargo.toml",
+      "Cargo.lock",
+      "rust-toolchain.toml",
+      "crates/strata-core",
+      "crates/strata-math",
+      "crates/strata-world",
+      "crates/strata-web"
+    ],
+    "03": [
+      "crates/strata-terrain",
+      "experiments/agent-03"
+    ],
+    "04": [
+      "crates/strata-history",
+      "experiments/agent-04"
+    ],
+    "05": [
+      "crates/strata-architecture",
+      "experiments/agent-05"
+    ],
+    "06": [
+      "crates/strata-decay",
+      "experiments/agent-06"
+    ],
+    "02": [
+      "experiments/agent-02"
+    ],
+    "07": [
+      "experiments/agent-07"
+    ],
+    "08": [
+      "experiments/agent-08"
+    ],
+    "09": [
+      "experiments/agent-09"
+    ]
+  }
+}

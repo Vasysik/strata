@@ -1,0 +1,194 @@
+{
+  "repository": "Vasysik/strata",
+  "candidate": "s1-stabilization-004",
+  "stage": "s1-stabilization-004",
+  "base": "eb4816d7c6725ec8b8c17da640dda34726cb38a1",
+  "toolchain": "1.85.1",
+  "review_only": false,
+  "agents": {
+    "10": {
+      "pr": 15,
+      "sha": "2a5a1665ed4840c81acd219f70d8a5aa70bbb4e9"
+    },
+    "11": {
+      "pr": 21,
+      "sha": "63a61f61f80613c1e4c11205396d30f8efa097d7"
+    },
+    "00": {
+      "pr": 22,
+      "sha": "59dbd3e67d64ed12bf04ce5429fb415f247a61ff"
+    },
+    "01": {
+      "pr": 29,
+      "sha": "f6e3785e0c19d67ff539d3f21e2144ff99407418"
+    },
+    "02": {
+      "pr": 28,
+      "sha": "18a398a3ff513790b8057f233fba9f854c0cb143"
+    },
+    "03": {
+      "pr": 17,
+      "sha": "dfecc6c43ab816c336d2f0ae506b355b4b5ae56d"
+    },
+    "04": {
+      "pr": 13,
+      "sha": "c9f80fcafe6042b4bff0cfdc94149ec36a44284b"
+    },
+    "05": {
+      "pr": 24,
+      "sha": "9ca846623eaff1a415e4cb0170f9f4b87375c65f"
+    },
+    "06": {
+      "pr": 18,
+      "sha": "b2a66d3d9bbfaa5b2dcc5c905de1a586220f5130"
+    },
+    "07": {
+      "pr": 20,
+      "sha": "f8aee56bf7686a0b277de67567821b6c39860531"
+    },
+    "08": {
+      "pr": 23,
+      "sha": "eeb9f8fb97f80c6f693da2e6fe5986042394ac58"
+    },
+    "09": {
+      "pr": 19,
+      "sha": "eb5dce26048a5244f3135b7b0ac47738c75f62ea"
+    }
+  },
+  "owner_paths": {
+    "10": [
+      "experiments/agent-10"
+    ],
+    "11": [
+      "tools/qa"
+    ],
+    "00": [
+      "docs/coordination/C1.md",
+      "docs/coordination/S1-PARAMS-v1.txt",
+      "experiments/agent-00/review_s1.py"
+    ],
+    "01": [
+      "Cargo.toml",
+      "Cargo.lock",
+      "rust-toolchain.toml",
+      "crates",
+      "experiments/agent-01",
+      "docs/integration"
+    ],
+    "02": [
+      "experiments/agent-02"
+    ],
+    "03": [
+      "experiments/agent-03"
+    ],
+    "04": [
+      "experiments/agent-04"
+    ],
+    "05": [
+      "experiments/agent-05"
+    ],
+    "06": [
+      "experiments/agent-06"
+    ],
+    "07": [
+      "experiments/agent-07"
+    ],
+    "08": [],
+    "09": [
+      "experiments/agent-09"
+    ]
+  },
+  "a03_foundation_ref": "b10d1cf283fc936ee3e3c2b36e004a495b2fd455",
+  "source_policy": {
+    "inventory": "S1-004-INVENTORY.tsv",
+    "inventory_count": 194,
+    "inventory_sha256": "2b4a19bdfaac41dae3cf45eaf819768e8186b9bd80b5563bcbe62cad7e6861e4",
+    "semantic_list": "S1-004-SEMANTIC.txt",
+    "semantic_list_sha256": "c04f2fbfd95a842c993556778f99c79b25c6639309f71ac0921392e034e5ee8e",
+    "gate_inventory": "S1-004-GATES.tsv",
+    "gate_inventory_count": 145,
+    "gate_inventory_sha256": "da1c57239c0297dc1607207861a4b4cb1b9002c5fa773066fb622c35bfb77d85",
+    "root_lock_sha256": "24580e0f43f039ba10cd194e3dc51977fd8848ad919b9cab0abbdc40d18cfeef",
+    "required_roles": [
+      "terrain",
+      "history",
+      "architecture",
+      "decay"
+    ],
+    "reviewed_harnesses": [
+      "experiments/agent-02/Cargo.toml",
+      "experiments/agent-03/Cargo.toml",
+      "experiments/agent-04/Cargo.toml",
+      "experiments/agent-05/Cargo.toml",
+      "experiments/agent-05/s1/Cargo.toml",
+      "experiments/agent-06/Cargo.toml",
+      "experiments/agent-07/Cargo.toml",
+      "experiments/agent-09/Cargo.toml"
+    ],
+    "approval_status": "approved",
+    "approved_candidate": "s1-stabilization-004",
+    "approved_inventory_sha256": "2b4a19bdfaac41dae3cf45eaf819768e8186b9bd80b5563bcbe62cad7e6861e4",
+    "approved_semantic_list_sha256": "c04f2fbfd95a842c993556778f99c79b25c6639309f71ac0921392e034e5ee8e",
+    "approved_gate_inventory_sha256": "da1c57239c0297dc1607207861a4b4cb1b9002c5fa773066fb622c35bfb77d85",
+    "approved_workspace_sha": "f6e3785e0c19d67ff539d3f21e2144ff99407418"
+  },
+  "network": {
+    "enabled": false,
+    "E1_spec": "7b3943802decec98a193af6ff5b1ecf5d3b71bec"
+  },
+  "external_gate_artifacts": {
+    "legacy": {
+      "run_artifact": 15535019624,
+      "sha": "7a5521580a9bd46827551979e8a97fdab707c2a1",
+      "verified_by": "A10 stage-s1.mjs exact eight file hashes"
+    },
+    "storage": {
+      "run_artifact": 15542580370,
+      "sha": "eb5dce26048a5244f3135b7b0ac47738c75f62ea",
+      "files": {
+        "site/outbox.mjs": "521c1e60d6f95c7c3bab4a59bc291e5d2527170fb05f65d2dba8b5df5385162d",
+        "site/strata_a09_signed_log.wasm": "3d9a6540f0800a42fa3b2215d875f7d570eb281ad9995a14a89d30199fb9ee84"
+      }
+    },
+    "physics": {
+      "run_artifact": 15538382020,
+      "sha": "f8aee56bf7686a0b277de67567821b6c39860531",
+      "wasm_sha256": "634d084897a911de10891170acc11ea64682d01c613bae51dbf93c41d86215d5"
+    }
+  },
+  "historical_review": {
+    "commit": "ff932535c94c63f111bc59fea7786659140a027b",
+    "inventory_sha256": "6c7d7c38febff1daefa5ae1732e6b871098d434686def44a1ff6302085a472b4",
+    "unchanged": true
+  },
+  "visual_review": {
+    "exposure": 850,
+    "scope": "visual material review only; not canonical climate, history or terrain",
+    "approved": true
+  },
+  "preflight_previous": {
+    "review_ref": "e097755a9f81c4d32e49eadd1f077dc42d772ff2",
+    "runs": [
+      46754661555,
+      46755190002
+    ],
+    "artifacts": [
+      15545471221,
+      15543868110
+    ]
+  },
+  "approval_evidence": {
+    "review_ref": "584f09e01725af1969a90e923d016855ee5e784e",
+    "qa_preflight_sha": "996f2d39461f448be38564b0189ff8d2e80b523d",
+    "run": 46757011048,
+    "job": 143035207679,
+    "artifact": 15544669235,
+    "artifact_sha256": "8b22cd97371330e68c243629b5118ae6fbdcf8c588625c22646a478b067d1cd1",
+    "assembled_head": "8092d51718a27b331765e2ca6056637aff965a2b",
+    "verified_rows": 194,
+    "semantic_paths": 49,
+    "gate_rows": 145,
+    "locked_graphs": 9,
+    "scope": "A00 exact dev source closure approved; sole manifest CLI authorized for S1 test; final WorldId and release acceptance remain owner decision"
+  }
+}
