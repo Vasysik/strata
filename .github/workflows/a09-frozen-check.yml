@@ -83,6 +83,11 @@ jobs:
           ref: dc2267a6e8bab60cb9f71e515dd815b550b79f0d
           path: a09
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: qa
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -112,6 +117,7 @@ jobs:
           node integration/e1-storage-test.cjs "$stage" 2>&1 | tee "$out/e1-storage.log"
           sha256sum "$stage/"*.snapshot "$stage/event.stse" "$stage/a09-proof.wasm" > "$out/sha256sums.txt"
           cp "$stage/"*.snapshot "$out/"
+          python "$GITHUB_WORKSPACE/qa/experiments/agent-09/qa/rtc-e1.py" "$PWD" "$stage" "$out/rtc-e1" 2>&1 | tee "$out/rtc-e1.log"
           python integration/browser.py "$stage" 2>&1 | tee "$out/rtc-native-proof.log"
           python integration/browser.py "$stage" --a09-proof 2>&1 | tee "$out/rtc-wasm-proof.log"
       - uses: actions/upload-artifact@v4
