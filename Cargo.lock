@@ -74,17 +74,32 @@ dependencies = [
 ]
 
 [[package]]
-name = "strata-a01-core"
+name = "strata-core"
 version = "0.1.0"
 dependencies = [
  "sha2",
 ]
 
 [[package]]
-name = "strata-a01-wasm"
+name = "strata-math"
 version = "0.1.0"
 dependencies = [
- "strata-a01-core",
+ "strata-core",
+]
+
+[[package]]
+name = "strata-web"
+version = "0.1.0"
+dependencies = [
+ "strata-world",
+]
+
+[[package]]
+name = "strata-world"
+version = "0.1.0"
+dependencies = [
+ "strata-core",
+ "strata-math",
 ]
 
 [[package]]

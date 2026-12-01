@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STRATA C1 identity diagnostics</title>
+<h1>STRATA C1 identity diagnostics</h1>
+<p>Experimental identity fixture; not gameplay or a released world.</p>
+<p id="status" role="status">Running actual WASM comparison…</p>
+<pre id="vectors"></pre>
+<script type="module">
+import { checkC1 } from "./c1.mjs";
+const status = document.getElementById("status");
+try {
+  const text = await checkC1();
+  document.getElementById("vectors").textContent = text;
+  status.textContent = "PASS: executed WASM matches golden bytes";
+  status.dataset.result = "pass";
+} catch (error) {
+  status.textContent = "FAIL: " + String(error);
+  status.dataset.result = "fail";
+}
+</script>
+</html>
