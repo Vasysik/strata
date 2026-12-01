@@ -482,7 +482,7 @@
     "blocked": 11
   },
   "physics_runtime_review": {
-    "status": "pending_full_scene_cause_and_strict_successor_CI",
+    "status": "approved_exact_runtime_and_regression_gate_for_004_diagnostic_integration",
     "original_runtime": "f8aee56bf7686a0b277de67567821b6c39860531",
     "native_full_scene": "Bounds reproduced",
     "native_isolated_spawn": {
@@ -509,8 +509,59 @@
       "result": "load: A07 error 2"
     },
     "policy": "No radius, SKIN, guard, waypoint tolerance, recovery, teleport, collider or canonical geometry changes to bypass failure. Full-scene instrument first. Prefer same-anchor grounded initialization; check full 3D <=0.5m and actual route start <=0.10m horizontal/<=0.20m vertical. Runtime change separate from frozen semantic source approval; require exact strict native/WASM and actual scene proof before successor approval.",
-    "approved_runtime": null,
-    "approved_gate_revision": null,
+    "approved_runtime": "4ac9fbedb9dda0d44d030525a0b390267f3db0e2",
+    "approved_gate_revision": {
+      "commit": "4ac9fbedb9dda0d44d030525a0b390267f3db0e2",
+      "scope": "exact #32 runtime lib.rs/scene.rs and three regression files recorded in candidate; any new A11 integration executor requires separate exact review. Not owner merge or complete S1 acceptance.",
+      "source_closure_approval_ref": "8a248bd89edf3eaab845eea5a4e66d5e6198acb6",
+      "approved_semantic_list_sha256": "c04f2fbfd95a842c993556778f99c79b25c6639309f71ac0921392e034e5ee8e",
+      "original_inventory_unchanged": true,
+      "world_id": "347321482b9cdf11462e106f343e8999c2f50c80b43db196adb5db752b96733b",
+      "strict_run": 46770711414,
+      "strict_job": 143083156676,
+      "artifact": 15551618915,
+      "artifact_zip_sha256": "b05734ba2a207e42fcccf5bbffa46a4f14cf4ada993681d2f59a7ea2ab236c2e",
+      "wasm_sha256": "06cd95de5264498c5f9e1c120ab83ad1bf3b056adc0de470ea5670539ab421fb",
+      "native_tests": 16,
+      "strict_fmt": true,
+      "strict_clippy": true,
+      "locked_native": true,
+      "wasm_debug_release": true,
+      "native_route": true,
+      "node_wasm_route": true,
+      "chromium_route": true,
+      "checkpoint_count": 544,
+      "ticks": 9328,
+      "phase_checkpoints": {
+        "street": 239,
+        "entry": 3,
+        "stairs": 26,
+        "apartment": 5,
+        "return": 271
+      },
+      "start_anchor_m": [
+        -242,
+        1.7,
+        -7
+      ],
+      "start_feet_m": [
+        -242,
+        1.7058000000000002,
+        -7
+      ],
+      "start_displacement_m": 0.0058,
+      "guard_m": 0.5,
+      "recoveries": 0,
+      "dropped_events": 0,
+      "native_chromium_max_delta_m": 5.685425984875427e-14,
+      "native_trace_sha256": "ead73585db0a3a57ef51b2a29de0b189a09f0819afabf7f1881e81625557fdee",
+      "native_contact_events_sha256": "60f0029760cfda4175c1fce2a2e1440481bc1a84aac13caef18f22547545604a",
+      "native_contact_events": 28,
+      "node_chromium_trace_sha256": "ec1a7cec0d175ba07635200002af814dfec3b0b9b018704b337d6d0a829f18f1",
+      "trace_rows": 9872,
+      "packet_sha256": "65ef09e7b288a8101e97e1ba454cccab0c2148111d4729393c530cc865fe6605",
+      "scope_limit": "native CPU source catalog parity, not A02 GPU readback; actual A10 composed package pending; strict A04 adapter-fmt FAIL retained"
+    },
     "full_scene_cause": {
       "run": 46770377856,
       "job": 143082019521,
@@ -572,13 +623,17 @@
       "semantic_overlap": [],
       "a07_lock_unchanged": true,
       "scope_review": "acceptable for test only; bounded landed candidate <=0.5 including SKIN; anchor column first, original guard, legacy spawn/recovery unchanged",
-      "approval_status": "pending_strict_native_wasm_and_actual_scene_evidence",
+      "approval_status": "approved",
       "first_attempt": {
         "commit": "c8825a289c080d44d08f7f4005611bf5b20086cc",
         "run": 46770460609,
         "job": 143082294308,
         "conclusion": "failure before strict build: harness rustfmt"
-      }
+      },
+      "previous_a07_gate_rows": 22,
+      "unchanged_a07_gate_rows": 20,
+      "changed_previous_gate_rows": 2,
+      "added_gate_files": 3
     },
     "independent_checker": {
       "commit": "77abb2dcd6c05b50652de3b0a93bf184e0d58f1b",
@@ -587,7 +642,18 @@
       "git_blob": "1474f4c479d45970adf9750a1383b1527ea7dcfd",
       "local_node_syntax": "pass",
       "local_actual_baseline": "pass: expected exact error2",
-      "successor": "pending"
+      "successor": {
+        "status": "pass",
+        "exact_artifact": 15551618915,
+        "wasm_sha256": "06cd95de5264498c5f9e1c120ab83ad1bf3b056adc0de470ea5670539ab421fb",
+        "local_node_reached": 544,
+        "local_node_ticks": 9328,
+        "local_node_recoveries": 0,
+        "local_node_dropped_events": 0,
+        "local_receipt_sha256": "4f68a43255a6c65bf5f67eed63012254d22ac5a6e346a76ab863e65f95958a69",
+        "trace_byte_equal_to_ci_node_and_chromium": true,
+        "trace_sha256": "ec1a7cec0d175ba07635200002af814dfec3b0b9b018704b337d6d0a829f18f1"
+      }
     }
   },
   "network_experiment": {
@@ -596,5 +662,14 @@
     "head": "66583d02fd20e788269aaecfe2d69c1dd5503372",
     "scope": "owner accepted isolated network experiment only",
     "public_E1_enabled": false
+  },
+  "current_acceptance": {
+    "actual_physics_route": "pass at exact #32, separate runtime evidence",
+    "full_staged_run": "not yet repeated with reviewed successor executor",
+    "strict_history": "fail; owner disposition pending",
+    "gpu_readback": "pending",
+    "composed_browser": "pending",
+    "offline_accepted": false,
+    "connected_accepted": false
   }
 }
