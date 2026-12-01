@@ -408,12 +408,30 @@ mod tests {
         let valid_panel = |p: &mut Parcel| panel_ok(&m, &terrain, &cache, p);
         let reverse = simulate(&m, &l, true, &query, &valid_panel).unwrap();
         assert_eq!(json(&m, &l, &h, &terrain), json(&m, &l, &reverse, &terrain));
-        assert!(l.road.iter().any(|p| p.0 == 0));
-        assert!(l.road.iter().all(|p| land(&l.cells[p])));
+        assert_eq!(h.parcels.len(), 7);
+        assert_eq!(h.economics.len(), 7);
+        assert!(h.parcels[0].is_empty());
+        for epoch in 1..=6 {
+            assert!(h.events.iter().any(|e| e.epoch == epoch));
+        }
+        for (path, limit) in [(&l.road, 3500), (l.rail.as_ref().unwrap(), 1500)] {
+            assert_eq!(path.first(), Some(&l.sites[0]));
+            assert_eq!(path.last(), Some(&l.sites[1]));
+            assert!(path.iter().any(|p| p.0 == 0));
+            assert!(path.iter().all(|p| land(&l.cells[p])));
+            for edge in path.windows(2) {
+                let (a,b) = (edge[0],edge[1]);
+                assert_eq!(a.0.abs_diff(b.0) + a.1.abs_diff(b.1), 1);
+                assert!(l.cells[&a].natural_cm.abs_diff(l.cells[&b].natural_cm) <= limit);
+            }
+        }
         assert!(h.parcels[3].iter().any(|p| p.typology == 1));
         assert!(h.parcels[6].iter().any(|p| p.typology == 1));
         let grade = overlay(&m, &terrain, &h).unwrap();
-        assert!(selected(&terrain, &h, &grade).is_ok());
+        let (chosen, approach) = selected(&terrain, &h, &grade).unwrap();
+        assert_eq!(approach.first(), Some(&chosen.road_at));
+        assert!(approach.last().unwrap().y.abs_diff(chosen.entry.y) <= 5);
+        assert_eq!(chosen.entry.y, chosen.at.y + i64::from(chosen.grade));
         assert!(h.parcels[6].iter().all(|p| p.abandoned));
         let by_id: BTreeMap<_,_> = h.events.iter().map(|e|(e.id,e)).collect();
         assert_eq!(by_id.len(),h.events.len());
