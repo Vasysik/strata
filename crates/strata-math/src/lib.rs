@@ -119,6 +119,7 @@ pub fn bounded_from(
         draw = draw.checked_add(1).ok_or(Error::Overflow)?;
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -5,7 +5,10 @@ use strata_world::{edge_id, grid_at, grid_id, Grid, ObjectKey, Stage};
 
 #[test]
 fn golden_and_identity() {
-    assert_eq!(vector_text(), include_str!("../../../experiments/agent-01/fixtures/vectors.txt"));
+    assert_eq!(
+        vector_text(),
+        include_str!("../../../experiments/agent-01/fixtures/vectors.txt")
+    );
     let m = dev_manifest([42; 32]);
     assert_eq!(Manifest::decode(&m.encode()), Ok(m.clone()));
     for index in [16, 32, 64, 96, 152, 156] {
@@ -72,8 +75,19 @@ fn arithmetic_and_bounds() {
     let m = Manifest::new(g).unwrap();
     let p = Vec3 { x: -10, y: -5, z: 9 };
     assert_eq!(p.validate(&m), Ok(()));
-    assert_eq!(p.translate(Vec3 { x: 0, y: 10, z: 0 }, &m), Err(Error::Coordinate));
-    assert_eq!(grid_at(Grid::Region, &m, Coord::new(10).unwrap(), Coord::new(0).unwrap()), Err(Error::Coordinate));
+    assert_eq!(
+        p.translate(Vec3 { x: 0, y: 10, z: 0 }, &m),
+        Err(Error::Coordinate)
+    );
+    assert_eq!(
+        grid_at(
+            Grid::Region,
+            &m,
+            Coord::new(10).unwrap(),
+            Coord::new(0).unwrap()
+        ),
+        Err(Error::Coordinate)
+    );
 }
 #[test]
 fn grid_properties() {
@@ -87,29 +101,49 @@ fn grid_properties() {
                 assert!((0..d).contains(&r));
                 assert_eq!(q * d + r, x);
             }
-            assert_eq!(c.split(Grid::Chunk).0.div_euclid(40), c.split(Grid::Region).0);
-            assert_eq!(c.split(Grid::Region).0.div_euclid(16), c.split(Grid::Macro).0);
+            assert_eq!(
+                c.split(Grid::Chunk).0.div_euclid(40),
+                c.split(Grid::Region).0
+            );
+            assert_eq!(
+                c.split(Grid::Region).0.div_euclid(16),
+                c.split(Grid::Macro).0
+            );
         }
     }
     let m = dev_manifest([0; 32]);
     for grid in [Grid::Region, Grid::Macro] {
-        assert_eq!(edge_id(&m, grid, (-1, 0), (0, 0)), edge_id(&m, grid, (0, 0), (-1, 0)));
+        assert_eq!(
+            edge_id(&m, grid, (-1, 0), (0, 0)),
+            edge_id(&m, grid, (0, 0), (-1, 0))
+        );
         assert_eq!(edge_id(&m, grid, (0, 0), (1, 1)), Err(Error::Edge));
     }
-    assert_eq!(grid_id(Grid::Region, &m, i64::MAX, 0), Err(Error::Coordinate));
+    assert_eq!(
+        grid_id(Grid::Region, &m, i64::MAX, 0),
+        Err(Error::Coordinate)
+    );
 }
 #[test]
 fn ordering_and_separation() {
     let m = dev_manifest([5; 32]);
     let calc = |(x, z, s, o, c): (i64, i64, u32, u64, u64)| {
-        let region = grid_at(Grid::Region, &m, Coord::new(x).unwrap(), Coord::new(z).unwrap()).unwrap();
+        let region = grid_at(
+            Grid::Region,
+            &m,
+            Coord::new(x).unwrap(),
+            Coord::new(z).unwrap(),
+        )
+        .unwrap();
         let id = ObjectKey {
             stage: Stage::try_from(s).unwrap(),
             parent: region,
             anchor: Vec3 { x, y: 0, z },
             birth_epoch: 1,
             slot: o,
-        }.id(&m).unwrap();
+        }
+        .id(&m)
+        .unwrap();
         (id.sample(c), id)
     };
     let expected: Vec<_> = CASES.iter().copied().map(calc).collect();
@@ -120,7 +154,12 @@ fn ordering_and_separation() {
         }
     }
     let base = calc((0, 0, 1, 0, 0));
-    for variant in [(0, 0, 2, 0, 0),(0, 0, 1, 1, 0),(1, 0, 1, 0, 0),(0, 1, 1, 0, 0)] {
+    for variant in [
+        (0, 0, 2, 0, 0),
+        (0, 0, 1, 1, 0),
+        (1, 0, 1, 0, 0),
+        (0, 1, 1, 0, 0),
+    ] {
         let other = calc(variant);
         assert_ne!(base.0, other.0);
         assert_ne!(base.1, other.1);
@@ -138,9 +177,32 @@ fn ordering_and_separation() {
         slot: 1,
     };
     let id = key.id(&m).unwrap();
-    assert_ne!(id, ObjectKey { birth_epoch: 2, ..key }.id(&m).unwrap());
-    assert_ne!(id, ObjectKey { parent: [2; 32], ..key }.id(&m).unwrap());
-    assert_eq!(ObjectKey { birth_epoch: 101, ..key }.id(&m), Err(Error::Epoch));
+    assert_ne!(
+        id,
+        ObjectKey {
+            birth_epoch: 2,
+            ..key
+        }
+        .id(&m)
+        .unwrap()
+    );
+    assert_ne!(
+        id,
+        ObjectKey {
+            parent: [2; 32],
+            ..key
+        }
+        .id(&m)
+        .unwrap()
+    );
+    assert_eq!(
+        ObjectKey {
+            birth_epoch: 101,
+            ..key
+        }
+        .id(&m),
+        Err(Error::Epoch)
+    );
     for i in 0..1000 {
         let (value, draw) = id.bounded(i, 17).unwrap();
         assert!(value < 17 && draw >= i);

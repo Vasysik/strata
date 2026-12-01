@@ -1,7 +1,9 @@
 //! Golden vectors for actual native/WASM parity, not a released world.
 use crate::{grid_at, Grid, ObjectKey, Stage};
 use std::fmt::Write as _;
-use strata_core::{commitment, hex, Genesis, Hash, Manifest, CHUNK_CM, LIMIT, REGION_CM, VERTICAL_LIMIT};
+use strata_core::{
+    commitment, hex, Genesis, Hash, Manifest, CHUNK_CM, LIMIT, REGION_CM, VERTICAL_LIMIT,
+};
 use strata_math::{Coord, Vec3};
 
 pub const CASES: [(i64, i64, u32, u64, u64); 5] = [
