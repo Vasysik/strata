@@ -20,7 +20,16 @@ fn read_manifest(path: &str, generator: &str, params: &str) -> Result<Manifest, 
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let m = Manifest::decode(&bytes).map_err(|e| format!("{e:?}"))?;
     m.verify_generator(&std::fs::read(generator).map_err(|e| e.to_string())?).map_err(|e| format!("{e:?}"))?;
-    m.verify_parameters(&std::fs::read(params).map_err(|e| e.to_string())?).map_err(|e| format!("{e:?}"))?;
+    let parameter_bytes = std::fs::read(params).map_err(|e| e.to_string())?;
+    m.verify_parameters(&parameter_bytes).map_err(|e| format!("{e:?}"))?;
+    let params = std::str::from_utf8(&parameter_bytes).map_err(|e| e.to_string())?;
+    for (epoch, year) in YEARS.iter().enumerate() {
+        for expected in [format!("epoch.{epoch}.year={year}"), format!("epoch.{epoch}.label={}", ERAS[epoch])] {
+            if !params.lines().any(|line| line == expected) {
+                return Err(format!("A04 parameter mismatch: {expected}"));
+            }
+        }
+    }
     if m.genesis().namespace != NAMESPACE || m.genesis().final_epoch != 6 || m.genesis().seed != std::array::from_fn(|i| i as u8) {
         return Err("unsupported S1 development manifest".into());
     }
@@ -203,6 +212,7 @@ struct Economy {
 }
 struct History {
     world: Hash,
+    towns: [Hash; 2],
     edge: Hash,
     trunk: Hash,
     rail: Hash,
@@ -210,8 +220,18 @@ struct History {
     parcels: Vec<Vec<Parcel>>,
     economics: Vec<[Economy; 2]>,
 }
-fn event(m: &Manifest, subject: Hash, parcel: Option<Hash>, at: Vec3, epoch: u32, kind: u16, cause: u16, prev: Option<Hash>, maintenance: u16, abandoned: bool) -> Event {
-    Event { id: id(m, Stage::HistoryEvent, subject, at, epoch, u64::from(kind)), subject, parcel, at, epoch, kind, cause, prev: prev.into_iter().collect(), stage: if kind == 3 { 4 } else if kind == 4 { 5 } else if parcel.is_some() { 6 } else { 3 }, maintenance, abandoned }
+fn event(m: &Manifest, subject: (Hash, Option<Hash>), at: Vec3, epoch: u32, reason: (u16, u16), prev: Option<Hash>, state: (u16, bool)) -> Event {
+    let (subject, parcel) = subject;
+    let (kind, cause) = reason;
+    let (maintenance, abandoned) = state;
+    let stage = match kind {
+        3 => 4,
+        4 => 5,
+        5 => 6,
+        _ if parcel.is_some() => 7,
+        _ => 3,
+    };
+    Event { id: id(m, Stage::HistoryEvent, subject, at, epoch, u64::from(kind)), subject, parcel, at, epoch, kind, cause, prev: prev.into_iter().collect(), stage, maintenance, abandoned }
 }
 fn simulate(m: &Manifest, l: &Landscape, reverse: bool) -> History {
     let regions = l.sites.map(region);
@@ -237,7 +257,7 @@ fn simulate(m: &Manifest, l: &Landscape, reverse: bool) -> History {
     for epoch in 1..=6u32 {
         if epoch == 2 || epoch == 3 {
             let subject = if epoch == 2 { trunk } else { rail };
-            let mut e = event(m, subject, None, site_at[0], epoch, 3, 4, Some(last[0]), 1000, false);
+            let mut e = event(m, (subject, None), site_at[0], epoch, (3, 4), Some(last[0]), (1000, false));
             e.prev.push(last[1]);
             if let Some(p) = trunk_event {
                 e.prev.push(p);
@@ -272,12 +292,15 @@ fn simulate(m: &Manifest, l: &Landscape, reverse: bool) -> History {
             let demand = if epoch == 6 { old[i].population / 5 } else { 30 + current.consumed * 5 + epoch * 35 };
             let typology = match epoch { 1 => 2, 2 => 3, 3 | 4 => 1, 5 => 4, _ => 0 };
             let prev = if epoch > 1 { Some(last[i]) } else { None };
-            let town_event = event(m, town[i], None, site_at[i], epoch, if epoch == 1 { 1 } else if epoch == 2 && mined[i] > 0 { 2 } else if epoch == 6 { 8 } else { 6 }, if epoch == 1 { 1 } else if epoch == 2 { 3 } else if epoch == 6 { 5 } else { 2 }, prev, if epoch == 6 { 150 } else { 1000 }, epoch == 6);
+            let town_event = event(m, (town[i], None), site_at[i], epoch,
+                (if epoch == 2 && mined[i] > 0 { 2 } else if epoch == 6 { 8 } else { 1 },
+                 if epoch == 1 { 1 } else if epoch == 2 && mined[i] > 0 { 3 } else if epoch == 6 { 5 } else { 2 }),
+                prev, (if epoch == 6 { 150 } else { 1000 }, epoch == 6));
             last[i] = town_event.id;
             events.push(town_event);
             if epoch == 5 && i == 0 && demand > old[i].housing {
                 if let Some(p) = parcels.iter_mut().filter(|p| region(p.cell) == regions[i] && p.typology == 1).min_by_key(|p| p.id) {
-                    let e = event(m, p.id, Some(p.id), p.at, epoch, 7, 7, Some(p.history), 1000, false);
+                    let e = event(m, (p.id, Some(p.id)), p.at, epoch, (7, 7), Some(p.history), (1000, false));
                     p.history = e.id;
                     p.typology = 4;
                     p.built = epoch;
@@ -310,13 +333,15 @@ fn simulate(m: &Manifest, l: &Landscape, reverse: bool) -> History {
                     let entry = Vec3 { x: ex, y: at.y + i64::from(grade), z: ez };
                     let parcel_id = id(m, Stage::Parcel, town[i], at, epoch, 0);
                     let local = id(m, Stage::LocalRoute, town[i], entry, epoch, 0);
-                    let mut street = event(m, local, None, entry, epoch, 4, 4, Some(last[i]), 1000, false);
+                    let mut street = event(m, (local, None), entry, epoch, (4, 4), Some(last[i]), (1000, false));
                     if let Some(trunk) = trunk_event {
                         street.prev.push(trunk);
                     }
                     street.prev.sort_unstable();
                     street.prev.dedup();
-                    let mut e = event(m, parcel_id, Some(parcel_id), at, epoch, 6, if epoch == 2 { 3 } else { 2 }, Some(street.id), 1000, false);
+                    let allocation = event(m, (parcel_id, Some(parcel_id)), at, epoch, (5, 4), Some(street.id), (1000, false));
+                    let mut e = event(m, (parcel_id, Some(parcel_id)), at, epoch, (6, if epoch == 2 { 3 } else { 2 }), Some(allocation.id), (1000, false));
+                    events.push(allocation);
                     if let Some(rail) = rail_event {
                         e.prev.push(rail);
                     }
@@ -330,7 +355,7 @@ fn simulate(m: &Manifest, l: &Landscape, reverse: bool) -> History {
             }
             if epoch == 6 {
                 for p in parcels.iter_mut().filter(|p| region(p.cell) == regions[i]) {
-                    let e = event(m, p.id, Some(p.id), p.at, epoch, 9, 5, Some(p.history), 150, true);
+                    let e = event(m, (p.id, Some(p.id)), p.at, epoch, (9, 5), Some(p.history), (150, true));
                     p.history = e.id;
                     p.maintenance = 150;
                     p.abandoned = true;
@@ -350,7 +375,7 @@ fn simulate(m: &Manifest, l: &Landscape, reverse: bool) -> History {
         economics.push(economy);
     }
     events.sort_by_key(|e| (e.epoch, e.stage, e.id));
-    History { world: m.world_id().bytes(), edge, trunk, rail, events, parcels: frames, economics }
+    History { world: m.world_id().bytes(), towns: town, edge, trunk, rail, events, parcels: frames, economics }
 }
 fn overlay(m: &Manifest, l: &Landscape, h: &History) -> Result<GradeOverlay, String> {
     let mut patches: Vec<_> = h.parcels[6].iter().map(|p| GradeBody {
@@ -365,7 +390,7 @@ fn approach(l: &Landscape, h: &History, grade: &GradeOverlay, p: &Parcel) -> Opt
     let mut points = Vec::new();
     let dx = p.entry.x - p.road_at.x;
     let dz = p.entry.z - p.road_at.z;
-    let steps = ((dx.abs() + dz.abs() + 99) / 100).max(1);
+    let steps = (dx.unsigned_abs() + dz.unsigned_abs()).div_ceil(100).max(1) as i64;
     for i in 0..=steps {
         let x = p.road_at.x + dx * i / steps;
         let z = p.road_at.z + dz * i / steps;
@@ -535,7 +560,10 @@ fn quoted(id: Hash) -> String {
     format!("\"{}\"", hex(&id))
 }
 fn json(m: &Manifest, l: &Landscape, h: &History) -> String {
-    let mut out = format!(r#"{{"schema":"a04-s1-v2","manifest":"{}","world":{},"edge":{},"macro_quality":"provisional","terrain":[ "#, hex(&m.encode()), quoted(h.world), quoted(h.edge));
+    let selection = overlay(m, l, h).and_then(|g| selected(l, h, &g).map(|(p, _)| (p.id, p.history))).ok();
+    let mut out = format!(r#"{{"schema":"a04-s1-v2","manifest":"{}","world":{},"edge":{},"settlements":[{},{}],"selected_parcel":{},"selected_history":{},"macro_quality":"provisional","terrain":[ "#,
+        hex(&m.encode()), quoted(h.world), quoted(h.edge), quoted(h.towns[0]), quoted(h.towns[1]),
+        selection.map(|p| quoted(p.0)).unwrap_or_else(|| "null".into()), selection.map(|p| quoted(p.1)).unwrap_or_else(|| "null".into()));
     for (i, (&(x, z), s)) in l.cells.iter().enumerate() {
         if i > 0 { out.push(','); }
         write!(out, "[{x},{z},{},{},{},{}]", s.natural_cm, u8::from(land(s)), s.suitability, s.minerals).unwrap();
@@ -611,9 +639,17 @@ mod tests {
         let by_id: BTreeMap<_,_> = h.events.iter().map(|e|(e.id,e)).collect();
         assert_eq!(by_id.len(),h.events.len());
         for e in &h.events {
+            assert_eq!(e.id, id(&m, Stage::HistoryEvent, e.subject, e.at, e.epoch, u64::from(e.kind)));
+            assert!(e.prev.windows(2).all(|w| w[0] < w[1]));
             for prev in &e.prev { assert!((by_id[prev].epoch, by_id[prev].stage) < (e.epoch, e.stage)); }
         }
         for frame in &h.parcels {
+            for p in frame {
+                let owner = usize::from(region(p.cell).0 == 0);
+                assert_eq!(p.id, id(&m, Stage::Parcel, h.towns[owner], p.at, p.epoch, 0));
+                assert_eq!(p.road, id(&m, Stage::LocalRoute, h.towns[owner], p.entry, p.epoch, 0));
+                assert_eq!(by_id[&p.history].parcel, Some(p.id));
+            }
             let occupied: BTreeSet<_> = frame.iter().map(|p|p.cell).collect();
             assert_eq!(occupied.len(),frame.len());
             assert!(frame.iter().all(|p|land(&l.cells[&p.cell]) && p.grade.abs()<=100));
