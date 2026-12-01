@@ -136,3 +136,23 @@ acoustics.json includes source-linked WorldId, BuildingId, plan hash; material a
 ### Observed local evidence
 Node 22.16.0: exact Git blob IDs verified for a02_materials.mjs (916cafb55d096acfb79436f02c500b96814c2cc7) and materials-test.mjs (a1bc58519689b771b48fc900356c160f3f890490). node --check and node materials-test.mjs both passed: expected IDs, registry/seed, negative UV, exact digests, overlong/tampered input rejection, neutral baseline and immutable source. This test uses synthetic buffer fixtures only; not a Rust or GPU test.
 Current local cargo/rustc unavailable and direct GitHub DNS unavailable; real S1 producer records and latest exact-SHA CI not available here. A11 staged run 46738207301 stopped on unfrozen shared dev manifest parameters; no fake in-scene screenshot or Pages publication. A11 must refresh exact pins, generate verified producer files, run bridge/package/stage/capture, upload results, and only then HQ may publish. Nothing merged and no production backlog closed.
+
+## Iteration 5 — production port (feature freeze)
+
+A00 authorized minimal production move. Frozen reference: e255a8d972c0489aa69e8edafb41bdda08b0c590, A11 job 142981095263, verified Pages diagnostic candidate artifact 15538347120. The algorithm source is now crates/strata-decay/src/algorithm.rs, exact Git blob dac6d857ce6684763a672a460ba1a690451fce11 from the frozen experiment. No changes to v3 equations, material registry, scenario defaults, explicit opening event mapping, atmosphere or texture output. The experimental lib.rs only imports that one source by relative path, so the existing standalone Cargo.lock and CLI/gallery stay compatible. Stage both directories in isolated QA. Do not copy the algorithm into another source. Historical e255a8d remains the already verified gallery reference; no public deploy by A06.
+
+Production crate uses root workspace dependencies strata-core and strata-world (A01 owned). c1.rs holds shared MaterialId palette mapping and selected_seed validation moved from integration/visual_seed.rs; actual manifest decode/hash and JSON/record export remain CLI glue. No dependency on architecture, history or terrain crates: their common C1 records are inputs. No nested workspace, no independently generated canonical codec. The production library also tests the exact v3 fixture SHA-256 from the green A11 run. Root workspace membership and actual Cargo-generated root Cargo.lock are intentionally not edited by A06. A01/A11 must stage all real production roots then regenerate/check lock with Rust 1.85.1, review and commit root changes through A01. Existing independent experiment Cargo.lock remains byte-identical; no fabricated checksum.
+
+Required production gate in assembled locked workspace:
+```sh
+cargo +1.85.1 metadata --locked --format-version 1
+cargo +1.85.1 fmt --all -- --check
+cargo +1.85.1 test --locked -p strata-decay
+cargo +1.85.1 clippy --locked -p strata-decay --all-targets -- -D warnings
+cargo +1.85.1 build --locked -p strata-decay --target wasm32-unknown-unknown
+# from the assembled A06 directory:
+bash integration/build-seed.sh /path/to/assembled-root /tmp/a06-bridge
+```
+The bridge now requires the production crate in the actual locked workspace, rather than linking the experimental crate. Run the existing independent ten Rust tests, strict fmt/clippy, Python/Node tests and real Chromium flat gallery separately. Confirm seed42 fixture RGBA SHA256 3c402c1c70942e9b3406a7ceeada68d1debce095fa63beffe82f20f9700b5dcd; roughness c0d3c557b6a6af9eb681bf36c4fe1aec67c5d1192d480f4c53382597e34464bf. Golden fixture is regression evidence, not an actual S1 seed or parcel. New genesis source closure must be reviewed by A00; moving committed source changes commitments/WorldId, not permission to shop for seed or reuse old hashes.
+
+Source inventory for A00: crates/strata-decay/Cargo.toml, src/lib.rs, src/algorithm.rs, src/c1.rs; experiment compatibility Cargo.toml, Cargo.lock, src/lib.rs, src/main.rs, rust-toolchain.toml; integration/visual_seed.rs, build-seed.sh, build-query.sh, selected_query.rs, build_package.py, acoustics.py, route_cameras.py, plus c1_gallery.py (history rows and checks). Browser rendering/staging/capture assets and tests are review-only inputs; include them in QA provenance, not an invented canonical generator. A00/A01 choose final approved semantic closure and parameters; full exact inventory is supplied in PR comments. The actual S1 material, A02 before/after, route legibility and A10 acoustics still require verified producer records and CI. No artistic expansion or geometry mutation.
