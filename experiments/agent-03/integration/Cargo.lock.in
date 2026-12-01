@@ -74,23 +74,40 @@ dependencies = [
 ]
 
 [[package]]
-name = "strata-a01-core"
+name = "strata-a03-c1-bridge"
+version = "0.1.0"
+dependencies = [
+ "strata-a03-terrain",
+ "strata-core",
+ "strata-math",
+ "strata-world",
+]
+
+[[package]]
+name = "strata-a03-terrain"
+version = "0.1.0"
+
+[[package]]
+name = "strata-core"
 version = "0.1.0"
 dependencies = [
  "sha2",
 ]
 
 [[package]]
-name = "strata-a03-c1-bridge"
+name = "strata-math"
 version = "0.1.0"
 dependencies = [
- "strata-a01-core",
- "strata-a03-terrain",
+ "strata-core",
 ]
 
 [[package]]
-name = "strata-a03-terrain"
+name = "strata-world"
 version = "0.1.0"
+dependencies = [
+ "strata-core",
+ "strata-math",
+]
 
 [[package]]
 name = "typenum"
