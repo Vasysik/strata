@@ -1,0 +1,12 @@
+[package]
+name = "strata-a03-c1-bridge"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+resolver = "2"
+
+[dependencies]
+strata-a01-core = { path = "a01" }
+strata-a03-terrain = { path = "a03" }
