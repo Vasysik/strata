@@ -1,0 +1,80 @@
+{
+  "repository": "Vasysik/strata",
+  "base": "202e42ebb6d316a8dd2879b2d46fdbaac43646af",
+  "toolchain": "1.85.1",
+  "stage": "frozen-diagnostic-candidate-not-accepted",
+  "agents": {
+    "10": {
+      "pr": 15,
+      "sha": "a93463f172a1efe7ab8f52b3a291fbf67f96cb52"
+    },
+    "11": {
+      "pr": 21,
+      "sha": "c469b63884e9d80f72abeb5a7ee7f50a0ad14c55"
+    },
+    "00": {
+      "pr": 22,
+      "sha": "3024c66d56161ab57adfdcfc61d0576a7909c7a7"
+    },
+    "01": {
+      "pr": 14,
+      "sha": "875df567183d35fef6fdacb1dc9ece63d767fa8a"
+    },
+    "02": {
+      "pr": 16,
+      "sha": "8362157aefbdec0ae31cd7784d1a73781bd4ebd0"
+    },
+    "03": {
+      "pr": 17,
+      "sha": "151a6c8c0252f0b0eadafd01c7de8d782d9a4148"
+    },
+    "04": {
+      "pr": 13,
+      "sha": "b2e6b7eccbd89a3bbd5101db2d44c957ebb66bdf"
+    },
+    "05": {
+      "pr": 24,
+      "sha": "f5804eb076a93d60956951a936be07de8952b492"
+    },
+    "06": {
+      "pr": 18,
+      "sha": "821434ce102dcdc50c4ce868dc8ec7e2f682516f"
+    },
+    "07": {
+      "pr": 20,
+      "sha": "92ffee4baee692fcfee72c29849fc3b5d74c2a27"
+    },
+    "08": {
+      "pr": 23,
+      "sha": "cf5c0aacc8d47e3d55160d4467ce926841b52721"
+    },
+    "09": {
+      "pr": 19,
+      "sha": "76a8e77c91f74a052843085644dd73d96909164b"
+    }
+  },
+  "source_policy": {
+    "semantic_doc_ref": "3024c66d56161ab57adfdcfc61d0576a7909c7a7",
+    "metadata_ref": "separate immutable PR head containing this file",
+    "inventory": "S1-FREEZE-SOURCES.tsv",
+    "required_roles": [
+      "terrain",
+      "history",
+      "architecture",
+      "decay"
+    ],
+    "existing_production_roles": [
+      "history"
+    ],
+    "missing_production_roles": [
+      "terrain",
+      "architecture",
+      "decay"
+    ],
+    "root_membership_lock": "A01 owns; requires new reviewed commit after actual ports; do not mutate pinned root lock"
+  },
+  "network": {
+    "E1_spec": "7b3943802decec98a193af6ff5b1ecf5d3b71bec",
+    "enabled": false
+  }
+}
