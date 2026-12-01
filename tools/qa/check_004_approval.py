@@ -47,7 +47,7 @@ try:
             result[digest_key]=actual
         need(policy["semantic_list_sha256"]=="c04f2fbfd95a842c993556778f99c79b25c6639309f71ac0921392e034e5ee8e","semantic closure changed")
         need(policy["root_lock_sha256"]=="24580e0f43f039ba10cd194e3dc51977fd8848ad919b9cab0abbdc40d18cfeef","root lock mismatch")
-        need(review["visual_review"]["exposure"]==850,"visual review settings mismatch")
+        need(review["visual_review"]["exposure"]==850 and review["visual_review"]["approved"] is True,"visual review settings mismatch")
         need(review["network"]["enabled"] is False,"network must remain disabled")
         need(review["external_gate_artifacts"]["legacy"]["run_artifact"]==15535019624 and review["external_gate_artifacts"]["storage"]["run_artifact"]==15542580370,"external artifacts mismatch")
     result.update(status="pass",approved_workspace_sha=policy["approved_workspace_sha"],review_sha256=sha(raw))
