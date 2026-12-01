@@ -1,71 +1,122 @@
-# A08 P0-11 discovery / signaling experiment (draft)
+# A08 P0-11 / P6 networking experiment (draft)
 
-No production protocol, no dependency on A09 durable messages, no deployment.
-Rust 1.70+ native node (standard library only); JS browser glue for real WebRTC.
-The C1 world is the exact A01 golden development manifest, not a released world.
-Two independent processes hold ephemeral leases; clients register at both.
-There is no node-to-node federation yet: discovery works when peers share at
-least one bootstrap. No compulsory external STUN, TURN or account.
+Scope: isolated experiment; no production deployment or accepted protocol release.
+C1 ACK posted in #22. A01 owns canonical world generation, A09 owns signed durable events.
+The lab uses A01's exact 160-byte golden development manifest and WorldId
+`921b08694aaaacf31288944d6e87a3c14b167a9d0f361b0c8d65958c3e0b511e`
+from PR #14 @454139482bb88f7c4cc1cd3904351b191cbd9ea2, fixtures/vectors.txt.
+It checks SHA-256("STRATA/world/C1" || NUL || manifest) at startup.
+No silent fallback to the old ab fixture; no second canonical generator.
 
-## Run locally
-From this directory:
+## Local run
+
+Rust standard library only; Chromium with WebCrypto Ed25519 and WebRTC.
+Run from experiments/agent-08:
+
 ```sh
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked
 cargo build --locked
-WORLD=921b08694aaaacf31288944d6e87a3c14b167a9d0f361b0c8d65958c3e0b511e
+export WORLD=921b08694aaaacf31288944d6e87a3c14b167a9d0f361b0c8d65958c3e0b511e
 ./target/debug/strata-a08-spike 8081 "$WORLD"
-# another terminal, same WORLD definition:
+# another terminal, with the same WORLD:
 ./target/debug/strata-a08-spike 8082 "$WORLD"
 ```
-Open http://127.0.0.1:8081 in three Chromium windows (or three isolated contexts).
-Connect all, move independently via arrows. Green squares only represent
-received RTC poses, not synthetic players. JSON diagnostics report per-session
-application payload characters (ASCII protocol, excludes headers/DTLS/ICE)
-and last control-channel ping RTT in ms, not one-way latency or network bytes.
-Kill node 8081, inspect node 8082 status and move. Restart 8081, observe leases
-renew. Move >128 units away; return. Disconnect a browser; wait >12s.
-For reproducible automation see smoke.py (requires Python Playwright and Chromium).
-No fake results: Rust and end-to-end checks not executed in author environment.
 
-## Experimental wire
-POST text/plain, tab-delimited, prefix a08-v1, world (64 lower hex),
-session ID (32 lower hex), private registration token (64 lower hex).
-/lease adds integer x,z; response newline-delimited IDs (max eight).
-/signal adds recipient, offer|answer, random transaction ID (32 hex),
-base64 SDP (non-trickle ICE); /poll fetches one queued envelope.
-Independent leases expire after 12s; 128 clients, 8 neighbors, 16 queued frames,
-32KiB request, 8KiB headers, 16 concurrent connections, 12 requests/client/sec.
-AOI uses 64-unit cells and adjacent cells, stable distance ties.
-Only mutual nearest neighbors are allowed to signal, client caps union at 8.
-A peer with a lower session ID initiates. Transaction IDs suppress duplicate
-answers/offers on dual registration. Data channels: ordered reliable control
-(hello, ping, pong); unordered maxRetransmits=0 pose with sequence and expiry,
-512-char cap and 4KiB bufferedAmount backpressure. Failed attempts retry.
-Browser session IDs/tokens are ephemeral, not signed identity or durable events.
-No automatic migration to canonical framing until A00/A01/A09 approval.
+Open http://127.0.0.1:8081 in three Chromium windows. Connect; arrows or map
+click move a diagnostic point in meters (not A07 physics). Green points are
+received authenticated RTC poses. Shut down one node and observe the other.
+Set your own ICE servers as JSON, e.g. STUN/TURN URLs and temporary credentials,
+or leave empty for local testing. Relay-only requires a configured TURN URL.
+After ICE/negotiation failures, retries are bounded, backed off and switch
+to TURN-only if configured. Explicit relay-only never falls back to direct.
+No external STUN service is mandatory. Direct ICE can reveal peer IPs.
 
-## Security / limits
-Loopback only, plain HTTP, limited localhost CORS, not suitable for deployment.
-Local hostile clients can exhaust admission slots, spoof positions, or race
-identity before first lease; tokens only authenticate subsequent requests to
-each node and are not public keys. No network-wide Sybil protection.
-Direct ICE can disclose client IP to the other peer. For relay-only enter your
-own TURN server JSON (short-lived credentials) and select TURN-only. No
-automatic direct-to-TURN fallback beyond ICE's candidate selection; TURN-only
-and genuinely separate networks are untested. No WebSocket pose relay yet.
-Partition can hide other players. No persistent edits or signed events.
-Hotspot mutual-neighbor filtering can reduce connectivity; fairness and
-stable topology across independent operators still need evaluation.
-No server-side pose authority, no durable delivery guarantee across reconnect.
-Node parser is experimental; replace with reviewed HTTP/TLS stack before
-public use. No telemetry or asset dependencies. Project license undecided.
+## One-hop federation experiment
 
-## Integration / acceptance
-P0-11 remains open; P6-01,03–05,07–12,14–15 partial only.
-A00/A01: confirm canonical world ID and bounded binary control envelope.
-A09: own identity/signature schema and durable messages; no parallel schema here.
-A11: run cargo test --locked, build and smoke.py with real Chromium, report
-results, then inject loss/jitter and collect RTC getStats and packet capture.
-Next: explicit relay fallback, actual cross-network TURN-only testing,
-federation with bounded authenticated node membership and discovery, then
-50-peer hotspot. Rollback: discard this isolated branch; main unchanged.
+The two nodes can discover and signal to players registered on different home
+nodes without sharing browser tokens. Use the same randomly generated 32-byte
+hex secret locally (never commit it); for example, generate with
+`python3 -c 'import secrets; print(secrets.token_hex(32))'`.
+Pass it through a local environment variable A08_FEDERATION_KEY to both
+processes; configure A08_FEDERATION_PORT=8082 on node A and =8081 on B.
+The endpoints are loopback-only. A client on A may configure B as an unavailable
+second bootstrap (e.g. port 8089), and a client on B likewise; their actual
+discovery and SDP then traverse the node link, not dual client registration.
+Remote snapshots contain ID, x/z and remaining lease, not registration tokens.
+One configured peer, at most 128 remote leases, remote freshness capped at 4s,
+16 outgoing messages, no multi-hop forwarding; failed messages expire.
+Operator trust is a shared secret over loopback HTTP; this is **not** production
+operator authentication, TLS or permissionless membership. Trusted operators
+can misrepresent discovery. Independent public operators require agreed trust,
+TLS, replay protection, rate/admission and explicit owner deployment approval.
+
+## Transport / C1 mapping
+
+The discovery HTTP adapter remains experimental text a08-v1 with bounded
+32 KiB request body, 8 KiB HTTP headers, 128 local clients, 8 nearest neighbors,
+16 queued signals, 12 requests/client/sec, 12s local lease and 64m AOI cells.
+The 16-byte random registration ID is the RTC session nonce. Separate secret
+registration token authenticates HTTP lease/poll/signal locally; it is not
+a public key or cross-operator credential. Discovery positions are bounded
+integer meters; RTC PlayerPose uses canonical signed i64 centimeters.
+
+RTC uses binary STRF 104-byte little-endian header with exact world/version,
+kind/length/flags, author public key, session nonce and u64 sequence. Supported
+kinds 1 hello (manifest + zero capability mask), 2 challenge, 3 Ed25519 proof,
+4 pose, 6/7 ping/pong. Two-way proof uses the C1 domain and binds both public
+keys, nonces, challenge and world/version. Both proofs are required before
+accepting pose/control; control queue bounded 16, separate monotonic control
+and pose transmit sequence counters, stale receive sequence dropped on current
+channel, 20 pose messages/sec and 5s receive expiry. Pose record is exactly
+141 bytes, validates author/session/world, stance, range and bounds; lab uses
+y=0 and zero velocity/angles. No claim of anti-cheat or actual A07 integration.
+Ephemeral per-start keys; no import/export, durable identity or key pinning
+across browser starts; untrusted signaling can still substitute a first-contact
+identity. A09 owns durable event verification; kind 5 and reserved sync/ACK
+kinds are not enabled in the lab. No persistence or delivery guarantee.
+No WebSocket application-pose relay; retry via configured TURN only.
+
+## Test and evidence
+
+```sh
+python3 -m pip install playwright
+python3 -m playwright install chromium
+A08_EVIDENCE_DIR="$PWD/evidence" python3 smoke.py
+```
+
+The smoke includes three real Chromium contexts and two processes, bootstrap
+loss, AOI exit/rejoin and lease expiry. Then two single-home clients on A and
+one on B; a local forwarding proxy on each node link cuts/restores inter-node
+HTTP traffic while both processes remain alive. Test requires remote
+visibility to expire and then re-authenticate without changing browser session
+IDs; saves real screenshot and JSON only after successful recovery. This is
+a controlled discovery/signaling partition, not a physical network partition
+or measured packet loss. getStats reports selected ICE candidate types, bytes
+and RTT (if exposed); no IP addresses in diagnostics. Application byte counts
+exclude HTTP, ICE, DTLS and SCTP overhead. No throughput/Internet/TURN claim.
+
+Observed **old SHA** 3dac0f2: A11 job
+https://github.com/Vasysik/strata/actions/runs/46730327371/job/142939595434
+native build, six tests, clippy and JS syntax passed; fmt failed.
+Three browsers had two active peers each; after first bootstrap loss, all
+still had two peers and ping RTT 1/3/1 ms on one runner. Not C1 evidence.
+The exact CI rustfmt diff was applied in 92fe31d; subsequent Rust changes
+need strict formatting, compile and lint checks on current head.
+The C1 binary codec was exercised in JS isolate on cd67313: 141-byte pose,
+245-byte pose frame, 112-byte ping, nine rejected malformed header variants,
+stale sequence drop, bad stance rejection. Crypto/browser not executed there.
+New federation, crypto handshake and smoke must run on updated A11 pinned SHA.
+
+## Pages and integration
+
+web/index.html uses a relative client.js path and can be copied to a static
+Pages demo directory. It does not host signaling, TURN or a node. Current
+loopback Rust server only accepts localhost CORS; HTTPS public Pages usage
+requires an explicitly configured origin and owner-approved HTTPS reverse proxy
+or appropriate local browser access. Do not deploy experimental plain HTTP
+to public networks. See A00/A01/A09 contract review #22/#14/#19, A11 #21.
+No P0-11 or P6 acceptance gate closed. Next: verify current SHA CI, independent
+hosts and forced TURN, packet-loss/latency/traffic measurements, then authenticated
+multi-operator federation and A09 durable sync/ACK integration.
