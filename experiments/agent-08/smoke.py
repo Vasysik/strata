@@ -8,7 +8,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent
 BIN = ROOT / "target/debug/strata-a08-spike"
-WORLD = "ab" * 32
+WORLD = "921b08694aaaacf31288944d6e87a3c14b167a9d0f361b0c8d65958c3e0b511e"
 def launch(port):
     p = subprocess.Popen([str(BIN), str(port), WORLD])
     try:
@@ -49,7 +49,7 @@ def main():
                 page.goto("http://127.0.0.1:8081")
                 page.click("#start")
             for page in pages:
-                print("initial",wait(page,lambda s:s["active"]==2))
+                print("initial",wait(page,lambda s:s["active"]==2 and s["authenticated"]==2))
             before=status(pages[1])["metrics"]["poses"]
             a.terminate();a.wait();a=None
             pages[0].keyboard.press("ArrowRight")
