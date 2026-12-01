@@ -1,0 +1,45 @@
+"""Stage exact reviewed upstream checkouts; never writes other branches."""
+import argparse
+import pathlib
+import shutil
+import subprocess
+import os
+
+HERE = pathlib.Path(__file__).resolve().parent
+PINS = {
+    "A01": "0445e34ec7ee1d6a59dbf99d1f93dc04780723ba",
+    "A07": "f5d5496bab150c31ebd10687fad158691beedee2",
+    "A09": "deeddf6c4e3a20075465a1693256fb20d8e4ed3e",
+}
+p = argparse.ArgumentParser()
+for name in PINS:
+    p.add_argument("--" + name.lower(), required=True, type=pathlib.Path)
+p.add_argument("--out", required=True, type=pathlib.Path)
+args = p.parse_args()
+out = args.out.resolve()
+out.mkdir(parents=True, exist_ok=False)
+(out / "src").mkdir()
+manifest = (HERE / "Cargo.toml.in").read_text()
+for name, sha in PINS.items():
+    path = getattr(args, name.lower()).resolve()
+    actual = subprocess.check_output(["git", "-C", str(path), "rev-parse", "HEAD"], text=True).strip()
+    if actual != sha:
+        raise SystemExit(f"{name}: expected {sha}, got {actual}")
+    if subprocess.check_output(["git", "-C", str(path), "status", "--porcelain", "--untracked-files=no"], text=True).strip():
+        raise SystemExit(f"{name}: checkout has tracked modifications")
+    if any(c in str(path) for c in ('"', "\\", "\n")):
+        raise SystemExit("unsupported path")
+    manifest = manifest.replace("@" + name + "@", str(path))
+(out / "Cargo.toml").write_text(manifest)
+shutil.copyfile(HERE / "lib.rs", out / "src/lib.rs")
+fixture = args.a01.resolve() / "experiments/agent-01/fixtures/vectors.txt"
+hexline = next(line[9:] for line in fixture.read_text().splitlines() if line.startswith("manifest="))
+if len(bytes.fromhex(hexline)) != 160:
+    raise SystemExit("unexpected manifest length")
+(out / "manifest.hex").write_text(hexline + "\n")
+env = dict(os.environ, A08_MANIFEST_HEX=str(out / "manifest.hex"))
+# Candidate integration lock must be captured by CI and reviewed before production.
+subprocess.run(["cargo", "+1.85.1", "generate-lockfile"], cwd=out, env=env, check=True)
+subprocess.run(["cargo", "+1.85.1", "test", "--locked"], cwd=out, env=env, check=True)
+subprocess.run(["cargo", "+1.85.1", "build", "--locked", "--release",
+                "--target", "wasm32-unknown-unknown"], cwd=out, env=env, check=True)
