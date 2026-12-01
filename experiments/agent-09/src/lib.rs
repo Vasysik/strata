@@ -632,7 +632,7 @@ impl Replica {
             return Err(Error::Format);
         }
         let (b, h) = bytes.split_at(bytes.len() - 32);
-        if hash(b"STRATA/snapshot/C1", b) != h {
+        if hash(b"STRATA/snapshot/C1", b).as_slice() != h {
             return Err(Error::Integrity);
         }
         let mut r = Reader(b);
