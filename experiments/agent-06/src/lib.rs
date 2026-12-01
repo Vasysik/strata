@@ -485,7 +485,7 @@ mod tests {
             assert_ne!(a, atlas(seed.wrapping_add(1), SCENARIOS).unwrap());
             assert_eq!(a.rgba.len(), WIDTH * HEIGHT * 4);
             assert_eq!(a.roughness.len(), WIDTH * HEIGHT);
-            assert!(a.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+            assert!(a.rgba.iter().skip(3).step_by(4).all(|&a| a == 255));
         }
     }
     #[test]
