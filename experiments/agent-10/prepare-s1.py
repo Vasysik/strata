@@ -148,7 +148,7 @@ def prepare(args):
     shutil.copyfile(args.physics_module,out/"physics"/"scene.mjs")
     need(read(args.physics_wasm)[:4]==b"\0asm","not actual A07 WASM")
     shutil.copyfile(args.physics_wasm,out/"physics"/"strata_a07_controller.wasm")
-    for src,dst in [(args.manifest,"manifest.bin"),(args.generator,"generator.txt"),(args.parameters,"parameters.txt"),(args.history,"history.json"),(args.materials/"acoustics.json","acoustics.json"),(HERE/"runtime.mjs","runtime.mjs")]:
+    for src,dst in [(args.manifest,"manifest.bin"),(args.generator,"generator.txt"),(args.parameters,"parameters.txt"),(args.history,"history.json"),(args.materials/"acoustics.json","acoustics.json"),(HERE/"runtime.mjs","runtime.mjs"),(HERE/"s1-route-tracker.mjs","s1-route-tracker.mjs")]:
         shutil.copyfile(src,out/dst)
     (out/"scene.json").write_text(json.dumps(scene,ensure_ascii=False,indent=2))
     (out/"physics.json").write_text(json.dumps(projection,ensure_ascii=False))
