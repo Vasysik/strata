@@ -196,7 +196,11 @@ pub(super) fn start(node: &Arc<Mutex<Node>>, start: Instant, port: u16) -> std::
             let body = format!("{prefix}\t{msg}");
             if post(addr, "/federation/signal", &body).is_ok() {
                 let mut n = node.lock().unwrap();
-                if n.federation.outgoing.front().is_some_and(|(_, s)| s == &msg) {
+                if n.federation
+                    .outgoing
+                    .front()
+                    .is_some_and(|(_, s)| s == &msg)
+                {
                     n.federation.outgoing.pop_front();
                 }
             }
