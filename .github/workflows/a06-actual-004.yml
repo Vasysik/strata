@@ -1,0 +1,112 @@
+name: A06 actual 004 materials and GPU comparison
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/a06-actual-004.yml'
+      - 'experiments/agent-06/integration/run_actual_004.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: a06-actual-004-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  actual-004:
+    if: github.event_name != 'pull_request' || github.head_ref == 'work/a06-material-atlas'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: execution
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f6e3785e0c19d67ff539d3f21e2144ff99407418
+          path: root
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: dfecc6c43ab816c336d2f0ae506b355b4b5ae56d
+          path: a03
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b2a66d3d9bbfaa5b2dcc5c905de1a586220f5130
+          path: a06
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 18a398a3ff513790b8057f233fba9f854c0cb143
+          path: a02
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Download exact immutable producer ZIPs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/a06-input" evidence
+          for id in 15547355137 15550447795 15551618915; do
+            gh api "repos/Vasysik/strata/actions/artifacts/$id" > "$RUNNER_TEMP/a06-input/$id.json"
+            gh api "repos/Vasysik/strata/actions/artifacts/$id/zip" > "$RUNNER_TEMP/a06-input/$id.zip"
+          done
+          git -C execution rev-parse HEAD > evidence/executor-sha.txt
+          sha256sum execution/experiments/agent-06/integration/run_actual_004.py > evidence/executor.sha256
+      - name: Verify actual 004 artifact inputs and route
+        run: |
+          set -o pipefail
+          python -u execution/experiments/agent-06/integration/run_actual_004.py prepare "$RUNNER_TEMP/a06-input" "$RUNNER_TEMP/a06-work" evidence 2>&1 | tee evidence/intake.log
+      - name: Install pinned Rust
+        run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown
+      - name: Execute actual material exporter twice and compare all files
+        run: |
+          set -o pipefail
+          python -u execution/experiments/agent-06/integration/run_actual_004.py export "$RUNNER_TEMP/a06-work" evidence root a02 a03 a06 2>&1 | tee evidence/export.log
+      - name: Upload verified material handoff independently of renderer
+        uses: actions/upload-artifact@v4
+        with:
+          name: a06-004-materials-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            evidence/materials/
+            evidence/materials-receipt.json
+            evidence/intake.json
+            evidence/source-verification.json
+            evidence/selected-query.bin
+            evidence/executor-sha.txt
+            evidence/executor.sha256
+            evidence/export.log
+          if-no-files-found: error
+      - name: Install actual browser test dependencies
+        run: |
+          python -m pip install playwright==1.51.0 pillow==11.1.0
+          python -m playwright install --with-deps chromium
+      - name: Execute actual A02 renderer and before/after GPU readback
+        run: |
+          set -o pipefail
+          python -u execution/experiments/agent-06/integration/run_actual_004.py renderer "$RUNNER_TEMP/a06-work" evidence a02 a06 2>&1 | tee evidence/renderer.log
+      - name: Finalize diagnostic evidence without changing historical gates
+        if: always()
+        run: |
+          mkdir -p evidence
+          python - <<'PY'
+          import hashlib,json,pathlib
+          root=pathlib.Path("evidence")
+          assert not any(p.is_symlink() for p in root.rglob("*"))
+          result={p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.rglob("*")) if p.is_file() and p.name!="hashes.json"}
+          (root/"hashes.json").write_text(json.dumps(result,indent=2)+"\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a06-004-evidence-${{ github.event.pull_request.head.sha || github.sha }}
+          path: evidence/
+          if-no-files-found: error
