@@ -13,3 +13,9 @@ strata-math = { path = "@A01@/crates/strata-math" }
 strata-world = { path = "@A01@/crates/strata-world" }
 strata-a07-controller = { path = "@A07@/experiments/agent-07" }
 strata-a09-signed-log = { path = "@A09@/experiments/agent-09" }
+
+# Single accepted A01 source identity in the disposable integration workspace.
+[patch."https://github.com/Vasysik/strata"]
+strata-core = { path = "@A01@/crates/strata-core" }
+strata-math = { path = "@A01@/crates/strata-math" }
+strata-world = { path = "@A01@/crates/strata-world" }
