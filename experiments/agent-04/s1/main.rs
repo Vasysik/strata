@@ -8,20 +8,17 @@ use strata_world::RegionKey;
 #[cfg(test)]
 use strata_world::Stage;
 use strata_world::records::{HistoryEvent, HistoryGraph, ParcelPlan, GradeOverlay as GradeBody, TerrainTile, TerrainRequest, TerrainQuery};
-use strata_a03_terrain::c1::{BasinTerrain, GradeOverlay};
-use strata_a03_c1::{basin, grade_from_shared, produce_query, produce_tile};
+use strata_terrain::c1::{BasinTerrain, GradeOverlay};
+use strata_terrain::{basin, grade_from_shared, produce_query, produce_tile, read_s1_manifest};
 #[cfg(test)]
 use strata_history::id;
 use strata_history::{landscape, simulate, region, land, Landscape, History, Parcel, ERAS, YEARS};
 
-const NAMESPACE: [u8; 16] = *b"STRATA-S1-DEV001";
-
 fn read_manifest(path: &str, generator: &str, params: &str) -> Result<Manifest, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let m = Manifest::decode(&bytes).map_err(|e| format!("{e:?}"))?;
-    m.verify_generator(&std::fs::read(generator).map_err(|e| e.to_string())?).map_err(|e| format!("{e:?}"))?;
+    let generator_bytes = std::fs::read(generator).map_err(|e| e.to_string())?;
     let parameter_bytes = std::fs::read(params).map_err(|e| e.to_string())?;
-    m.verify_parameters(&parameter_bytes).map_err(|e| format!("{e:?}"))?;
+    let m = read_s1_manifest(&bytes, &generator_bytes, &parameter_bytes).map_err(|e| format!("{e:?}"))?;
     let params = std::str::from_utf8(&parameter_bytes).map_err(|e| e.to_string())?;
     for (epoch, year) in YEARS.iter().enumerate() {
         for expected in [format!("epoch.{epoch}.year={year}"), format!("epoch.{epoch}.label={}", ERAS[epoch])] {
@@ -29,9 +26,6 @@ fn read_manifest(path: &str, generator: &str, params: &str) -> Result<Manifest, 
                 return Err(format!("A04 parameter mismatch: {expected}"));
             }
         }
-    }
-    if m.genesis().namespace != NAMESPACE || m.genesis().final_epoch != 6 || m.genesis().seed != std::array::from_fn(|i| i as u8) {
-        return Err("unsupported S1 development manifest".into());
     }
     Ok(m)
 }
