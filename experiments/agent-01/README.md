@@ -17,13 +17,11 @@ Fixed-width LE; no padding, maps, floats, host sizes, or trailing bytes. H(domai
 - A00's C0 oracle remains an independent historical proposal; A01 C1 is a single replacement candidate, not an additional production protocol.
 
 ## Run and CI
-From experiments/agent-01 with Rust 1.85.1, Python and Node. First lock bootstrap (one time only, no hand-written checksums):
-    cargo generate-lockfile
-Commit Cargo.lock. Subsequent CI must use:
+From experiments/agent-01 with Rust 1.85.1, Python and Node. Cargo.lock committed from actual Cargo resolution in A11 run 46730193418 (artifact 15530524696); dependency manifests are unchanged between old and C1 snapshots. Subsequent CI must use:
     bash scripts/check.sh
 Script checks independent golden bytes, rustfmt, clippy, workspace tests, native vectors, actual Node WebAssembly instantiation/exports and bytes equal native/golden. Run on x86_64 and native ARM64; compare fixture SHA-256 across runners. No workflow edits from A01; A11 owns runner integration. If rustfmt fails, use cargo fmt --all and commit actual formatting. Do not mask failures or claim a build from a baseline prototype job. WASM pointer/len ABI is fixture-only (<=8192 bytes), not a production semantic-to-mesh API.
 
 ## Production integration plan (blocked until contract acceptance)
 Move manifest/WorldId/commitment to strata-core, checked coordinates and key math to strata-math, region/chunk/edge and world semantic interfaces to strata-world, parity wrapper to strata-web. Single root workspace, single Cargo.lock, no copied implementations; keep independent oracle as regression test and retire experimental Rust paths after equivalent production coverage. A00 approves field/stage/key/parameter schema; A11 supplies actual lock/format/lint/native/WASM/ARM64 results; A02/A10 agree typed byte ABI. No prototype, deployment or common backlog changes. Rollback by reverting the C1 experiment (no released world exists).
 
-Local evidence: independently calculated golden vectors using Python hashlib/struct; Rust/Cargo absent, DNS unavailable, no Rust/native/WASM/ARM64 execution or lock generation claimed. sha2 0.10.9 (RustCrypto, MIT OR Apache-2.0), pinned direct dependency; actual transitive resolution/audit pending.
+Local evidence: independently calculated golden vectors using Python hashlib/struct; Rust/Cargo absent, DNS unavailable, no C1 Rust/native/WASM/ARM64 execution claimed. A11 old snapshot 916588b passed 5 tests, native build, clippy and actual WASM parity (1310 bytes); fmt failed, and lock initially missing. Actual Cargo-generated lock extracted from artifact 15530524696 (ZIP SHA256 782013a3f81f6d3bde8878f88422aa8a3e12a7b554553bdab91394c79654e2d2; lock SHA256 d77d38b2cbfe98e31b77c4c4d32479f2cc5a23a99461883e1cee9b4f837f7569). Old tests are not C1 evidence. sha2 0.10.9 (RustCrypto, MIT OR Apache-2.0), pinned direct dependency; transitive resolution recorded in Cargo.lock; license/security audit pending.

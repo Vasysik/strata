@@ -5,6 +5,10 @@ fn vectors() -> &'static String {
     VECTORS.get_or_init(strata_a01_core::vector_text)
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn strata_a01_vector_len() -> usize { vectors().len() }
+pub extern "C" fn strata_a01_vector_len() -> usize {
+    vectors().len()
+}
 #[unsafe(no_mangle)]
-pub extern "C" fn strata_a01_vector_ptr() -> *const u8 { vectors().as_ptr() }
+pub extern "C" fn strata_a01_vector_ptr() -> *const u8 {
+    vectors().as_ptr()
+}
