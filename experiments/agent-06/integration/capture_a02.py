@@ -1,6 +1,4 @@
-"""Capture actual A02 renderer only, not A06 standalone gallery.
-A02 must implement the documented review API; absent API is an explicit failure.
-"""
+"""Capture the same actual A02 renderer with neutral versus generated atlas."""
 import argparse
 import json
 from pathlib import Path
@@ -9,56 +7,60 @@ from PIL import Image, ImageChops
 
 
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
+    p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("url")
-    p.add_argument("atlas", type=Path)
-    p.add_argument("out", type=Path)
-    a = p.parse_args()
-    expected = json.loads(a.atlas.read_text())
-    a.out.mkdir(parents=True, exist_ok=True)
-    errors = []
+    p.add_argument("site",type=Path)
+    p.add_argument("out",type=Path)
+    a=p.parse_args()
+    meta=json.loads((a.site/"material-atlas.json").read_text())
+    review=json.loads((a.site/"review.json").read_text())
+    build=json.loads((a.site/"review-build.json").read_text())
+    a.out.mkdir(parents=True,exist_ok=True)
+    errors=[]
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(args=["--enable-unsafe-swiftshader"])
-        page = browser.new_page(viewport={"width":1280,"height":900})
-        page.on("pageerror", lambda error: errors.append(str(error)))
+        browser=pw.chromium.launch(args=["--enable-unsafe-swiftshader"])
+        page=browser.new_page(viewport={"width":1280,"height":900})
+        page.on("pageerror",lambda e: errors.append(str(e)))
         page.goto(a.url)
-        page.wait_for_function("""() => window.STRATA_A02?.ready &&
-          window.STRATA_A02?.materialAtlas?.verified &&
-          typeof window.STRATA_A02.setMaterialEnabled === "function" &&
-          typeof window.STRATA_A02.freezeReviewCamera === "function" """)
-        page.evaluate("window.STRATA_A02.freezeReviewCamera()")
-        snapshot = """() => {
-          const s=window.STRATA_A02,a=s.materialAtlas;
-          return {world:a.world,building:a.building,parcel:a.parcel,source_hash:a.source_hash,
-            albedo_sha256:a.albedo_sha256,roughness_sha256:a.roughness_sha256,
-            mesh_hash:s.reviewMeshHash,camera:s.reviewCamera,triangles:s.triangles,
-            backend:s.backend,enabled:a.enabled,frames:s.frames};
-        }"""
-        def capture(enabled, name):
-            previous = page.evaluate("window.STRATA_A02.frames")
-            page.evaluate("(enabled) => window.STRATA_A02.setMaterialEnabled(enabled)",enabled)
-            page.wait_for_function("""([enabled,previous]) =>
-                window.STRATA_A02.materialAtlas.enabled === enabled &&
-                window.STRATA_A02.frames > previous + 1""",arg=[enabled,previous])
-            result=page.evaluate(snapshot)
-            for key in ("world","building","parcel","source_hash"):
-                assert result[key]==expected[key], (key,result[key],expected[key])
-            assert result["albedo_sha256"]==expected["albedo"]["sha256"]
-            assert result["roughness_sha256"]==expected["roughness"]["sha256"]
-            assert result["mesh_hash"] and result["camera"] and result["triangles"]>0
+        page.wait_for_function("""() => window.STRATA_A06_REVIEW?.ready &&
+          window.STRATA_A06_REVIEW.stats().frames > 2""")
+        def capture(mode,name):
+            page.evaluate("(mode) => window.STRATA_A06_REVIEW.setMode(mode)",mode)
+            previous=page.evaluate("window.STRATA_A06_REVIEW.stats().frames")
+            page.wait_for_function("""previous => window.STRATA_A06_REVIEW.stats().frames > previous+2""",arg=previous)
+            result=page.evaluate("""() => {const r=window.STRATA_A06_REVIEW;
+                return {mode:r.mode,camera:r.camera,digests:r.digests[r.mode],stats:r.stats()};}""")
+            s=result["stats"]
+            assert result["mode"]==mode and result["camera"]==review["camera"]
+            assert s["ready"] and s["depthTest"]["passed"] and s["backend"]=="WebGL2"
+            assert s["worldId"]==meta["world"]
+            assert set(s["sourceHashes"])=={r["sourceHash"] for r in review["records"]}
+            assert s["camera"]==list(map(str,review["camera"]["eyeCm"]))
+            assert s["triangles"]>0 and s["gpuMeshBytes"]>0 and s["gpuAtlasBytes"]==416160
+            assert not s["error"]
             page.locator("#view").screenshot(path=str(a.out/name))
             return result
-        before=capture(False,"a02-before.png")
-        after=capture(True,"a02-after.png")
-        for key in ("mesh_hash","camera","triangles","source_hash","backend"):
-            assert before[key]==after[key], ("comparison changed geometry/camera",key)
+        before=capture("neutral","a02-before.png")
+        after=capture("textured","a02-after.png")
+        for key in ("worldId","sourceHashes","camera","triangles","gpuMeshBytes","backend"):
+            assert before["stats"][key]==after["stats"][key],("comparison changed scene",key)
+        assert before["camera"]==after["camera"]
+        assert after["digests"]=={"albedo":meta["albedo"]["sha256"],"roughness":meta["roughness"]["sha256"]}
+        assert before["digests"]!=after["digests"]
         with Image.open(a.out/"a02-before.png") as b, Image.open(a.out/"a02-after.png") as c:
-            diff=ImageChops.difference(b.convert("RGB"),c.convert("RGB"))
-            assert diff.getbbox(), "atlas did not change actual renderer pixels"
-        assert not errors, errors
-        (a.out/"comparison.json").write_text(json.dumps({"before":before,"after":after},indent=2))
+            b,c=b.convert("RGB"),c.convert("RGB")
+            assert b.size==c.size
+            for image in (b,c):
+                assert len(image.getcolors(maxcolors=1000000) or [])>8,"blank/low-detail canvas"
+            changed=sum(v!=(0,0,0) for v in ImageChops.difference(b,c).getdata())
+            fraction=changed/(b.width*b.height)
+            assert fraction>.001,"atlas did not materially change actual renderer pixels"
+        assert not errors,errors
+        (a.out/"comparison.json").write_text(json.dumps({
+            "a02_sha":build["a02_sha"],"before":before,"after":after,
+            "changed_pixel_fraction":fraction},indent=2))
         browser.close()
 
 
-if __name__ == "__main__":
+if __name__=="__main__":
     main()
