@@ -1,3 +1,5 @@
+> **Archived C0 proposal.** Superseded for integration by [C1.md](C1.md). C0 remains historical fixture only; no production implementation or fallback.
+
 # C0 — contract candidates, not an accepted protocol
 P0-12/A00, issue #3. Review required from A01 (canonical types), A08 (transport), A09 (events), and geometry producers/consumers. A01 owns production implementation; C0 is an independent proposal/oracle only. No generator/world ID or production wire migration is authorized. All numeric limits below are candidate engineering bounds to be ratified, not measured capabilities.
 
