@@ -45,6 +45,7 @@ function createS1(){
   }
   if(phase===0&&snapshot.room===null&&snapshot.feet.every((v,i)=>Math.abs(v-r.spawnFeet[i])<=100))phase=1;
   need(snapshot.room===null||hex(snapshot.room),"Invalid A07 room ID");
+  if(phase===9&&snapshot.room===null&&Math.hypot(...snapshot.feet.map((v,i)=>v-r.spawnFeet[i]))<=150)phase=10;
   const trace=[...s.trace,{tick:snapshot.tick,feet:[...snapshot.feet],phase}].slice(-2048);
   return {...s,phase,lastTick:snapshot.tick,feet:[...snapshot.feet],room:snapshot.room,trace};
  }
