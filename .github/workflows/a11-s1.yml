@@ -5,6 +5,9 @@ on:
     paths:
       - 'tools/qa/s1_staged.py'
       - 'tools/qa/s1_resume_004.py'
+      - 'tools/qa/s1_continue_004.py'
+      - 'tools/qa/engineered_capture_004.py'
+      - 'tools/qa/engineered_parity_004.py'
       - 'tools/qa/history_capture_004.py'
       - 'tools/qa/finalize_evidence.py'
       - 'tools/qa/candidates/004-approved.json'
@@ -56,27 +59,20 @@ jobs:
           run-id: 46748978927
           name: a09-eb5dce2-native-wasm-browser
           path: ${{ runner.temp }}/s1-external/storage
-      - name: Download frozen official 004 outputs
+      - name: Download frozen verified 004 history and parcel
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 46757458056
-          name: s1-staged-6e40b4a87c46e0791683461d10c4ce9c071b427c
-          path: ${{ runner.temp }}/s1-frozen
-      - name: Download exact previous link diagnostic and selected-parcel evidence
-        uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 46760292579
-          name: s1-staged-9c38db7d1ded94397432850417227fd3c59be40a
-          path: ${{ runner.temp }}/s1-previous-resume
-      - name: Capture actual A04 records, retain strict failure and run downstream diagnostics
+          run-id: 46761327919
+          name: s1-staged-cfcbc1d6abbf69a235b3e5fcbf4a90d222970c80
+          path: ${{ runner.temp }}/s1-upstream
+      - name: Continue frozen 004 actual engineering and downstream
         env:
           RUSTUP_TOOLCHAIN: '1.85.1'
           S1_EXTERNAL_ARTIFACTS: ${{ runner.temp }}/s1-external
         run: |
           set -o pipefail
-          python -u tools/qa/s1_resume_004.py tools/qa/candidates/004-approved.json "$RUNNER_TEMP/s1" evidence "$RUNNER_TEMP/s1-frozen" "$RUNNER_TEMP/s1-previous-resume" 2>&1 | tee evidence/pipeline.log
+          python -u tools/qa/s1_continue_004.py tools/qa/candidates/004-approved.json "$RUNNER_TEMP/s1" evidence "$RUNNER_TEMP/s1-upstream" 2>&1 | tee evidence/pipeline.log
       - name: Finalize checksums after pipeline and tee exit
         if: always()
         run: python3 tools/qa/finalize_evidence.py evidence
