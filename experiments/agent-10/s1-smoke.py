@@ -2,17 +2,84 @@
 No fake runtime, pose setters or synthetic portal events. Requires reviewed staged bundle."""
 import argparse
 import json
+import math
+import time
+import csv
 import threading
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
+def drive_route(page, checkpoints, snapshot, capture, evidence):
+    """Feedback only from read-only observations, motion only through real keyboard events."""
+    directions=[("w",0),("w+d",math.pi/4),("d",math.pi/2),("s+d",3*math.pi/4),
+                ("s",math.pi),("s+a",-3*math.pi/4),("a",-math.pi/2),("w+a",-math.pi/4)]
+    def steer(target, strict):
+        deadline=time.monotonic()+35
+        best=float("inf")
+        improved=time.monotonic()
+        while time.monotonic()<deadline:
+            s=snapshot()
+            assert s["ready"] and s["playing"], ("controller stopped",s)
+            assert s["engine"]["recoveries"]=="0" and s["engine"]["droppedEvents"]=="0"
+            dx,dy,dz=[v-p for v,p in zip(target,s["feet"])]
+            dist=math.hypot(dx,dz)
+            tolerance=6 if strict else 12
+            if dist<=tolerance and abs(dy)<=(8 if strict else 34) and s["engine"]["grounded"]:
+                return s
+            metric=dist+abs(dy)
+            if metric<best-3:
+                best=metric;improved=time.monotonic()
+            if time.monotonic()-improved>6:
+                raise AssertionError(("stalled on actual waypoint",target,s))
+            if dist<3:
+                page.wait_for_timeout(34)
+                continue
+            yaw=s["view"]["yaw"]
+            angle=math.atan2(dx,-dz)-yaw
+            keys=min(directions,key=lambda d:abs(math.atan2(math.sin(angle-d[1]),math.cos(angle-d[1]))))[0].split("+")
+            for key in keys:
+                page.keyboard.down(key)
+            try:
+                page.wait_for_timeout(max(17,min(100,round(dist/3))))
+            finally:
+                for key in reversed(keys):
+                    page.keyboard.up(key)
+        raise AssertionError(("waypoint timeout",target,snapshot()))
+    discovered=False
+    for i,cp in enumerate(checkpoints):
+        s=steer(cp["feet"],cp["strict"])
+        evidence.append({"waypoint":i,"target":cp,**s})
+        if cp["strict"]:
+            capture(cp["phase"])
+        if cp["phase"]=="apartment" and cp["strict"]:
+            assert not discovered and s["phase"]==4,("room discovery gate",s)
+            page.keyboard.press("f")
+            assert snapshot()["phase"]==5
+            assert page.locator("#history li").count()>0
+            capture("history")
+            page.locator("#play").click()
+            page.keyboard.press("n")
+            text="S1 historical field note <img src=x onerror=alert(1)>"
+            page.locator("#note").fill(text)
+            page.locator("#save-note").click()
+            assert snapshot()["phase"]==6 and snapshot()["notes"]==1
+            assert text in page.locator("#notes").inner_text() and page.locator("#notes img").count()==0
+            capture("notebook")
+            page.locator("#play").click()
+            discovered=True
+    assert discovered
+
 def run(root, actions_path, out, engine):
     build = json.loads((root / "build.json").read_text())
     assert build["stage"] == "s1-offline-candidate" and build["network"] == "offline"
-    actions = json.loads(actions_path.read_text())
-    assert isinstance(actions, list) and 1 <= len(actions) <= 500
+    actions = json.loads(actions_path.read_text()) if actions_path else None
+    if actions is not None:
+        assert isinstance(actions, list) and 1 <= len(actions) <= 500
+    checkpoints=json.loads((root/"scene.json").read_text())["route"]["checkpoints"] if actions is None else None
+    if checkpoints is not None:
+        assert 1<=len(checkpoints)<=4096
     out.mkdir(parents=True, exist_ok=True)
     server = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(root)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -37,7 +104,9 @@ def run(root, actions_path, out, engine):
                 start = snapshot()
                 assert start["world"] == build["world_id"] and start["planHash"] == build["plan_hash"]
                 page.screenshot(path=str(out / "street.png"))
-                for a in actions:
+                if checkpoints is not None:
+                    drive_route(page,checkpoints,snapshot,lambda name:page.screenshot(path=str(out/f"{name}.png")),evidence)
+                for a in actions or []:
                     kind = a["action"]
                     if kind == "walk":
                         keys = a["keys"]
@@ -71,7 +140,7 @@ def run(root, actions_path, out, engine):
                         page.screenshot(path=str(out / f"phase-{phase}.png"))
                     elif kind == "discover":
                         assert snapshot()["phase"] == 4
-                        page.locator("#discover").click()
+                        page.keyboard.press("f")
                         assert snapshot()["phase"] == 5
                         assert page.locator("#history li").count() > 0
                         page.screenshot(path=str(out / "history.png"))
@@ -94,8 +163,16 @@ def run(root, actions_path, out, engine):
                 page.wait_for_function("STRATA_S1_QA().phase===10", timeout=5000)
                 final = snapshot()
                 assert final["tick"] > start["tick"] and final["notes"] == 1
+                assert final["engine"]["recoveries"]=="0" and final["engine"]["droppedEvents"]=="0"
                 assert max(s["feet"][1] for s in evidence if s["feet"]) > start["feet"][1] + 100
                 page.screenshot(path=str(out / "returned.png"))
+                trace=page.evaluate("STRATA_S1_TRACE()")
+                assert not trace["overflow"] and len(trace["samples"])>1
+                assert all(a["tick"]<b["tick"] for a,b in zip(trace["samples"],trace["samples"][1:]))
+                (out/"route-trace.json").write_text(json.dumps(trace,indent=2))
+                with (out/"route-trace.csv").open("w") as f:
+                    writer=csv.writer(f);writer.writerow(["tick","x_cm","y_cm","z_cm","phase","grounded","room"])
+                    writer.writerows([s["tick"],*s["feet"],s["phase"],s["grounded"],s["room"]] for s in trace["samples"])
                 page.keyboard.press("n")
                 with page.expect_download() as dl:
                     page.locator("#export").click()
@@ -110,6 +187,13 @@ def run(root, actions_path, out, engine):
                 assert not external, external
                 (out / "result.json").write_text(json.dumps({"build":build,"browser":engine,"start":start,"end":final,"actions":evidence,"errors":errors,"external":external}, indent=2))
             finally:
+                if not page.is_closed():
+                    try:
+                        (out/"last-state.json").write_text(json.dumps(snapshot(),indent=2))
+                        page.screenshot(path=str(out/"last-state.png"))
+                        (out/"partial-trace.json").write_text(json.dumps(page.evaluate("STRATA_S1_TRACE()")))
+                    except Exception:
+                        pass
                 ctx.tracing.stop(path=str(out / "trace.zip"))
                 (out / "errors.json").write_text(json.dumps(errors))
                 ctx.close()
@@ -121,8 +205,8 @@ def run(root, actions_path, out, engine):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("root", type=Path)
-    p.add_argument("route_inputs", type=Path)
+    p.add_argument("route_inputs", help="use auto for actual packaged A05 checkpoints, or a JSON action script")
     p.add_argument("out", type=Path)
     p.add_argument("--browser", choices=["chromium","firefox","webkit"], default="chromium")
     a = p.parse_args()
-    run(a.root.resolve(), a.route_inputs.resolve(), a.out.resolve(), a.browser)
+    run(a.root.resolve(), None if a.route_inputs=="auto" else Path(a.route_inputs).resolve(), a.out.resolve(), a.browser)
