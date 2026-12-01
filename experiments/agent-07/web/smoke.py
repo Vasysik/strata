@@ -23,4 +23,11 @@ with sync_playwright() as pw:
     assert after["feet"][0] > before["feet"][0] + 0.3
     page.screenshot(path=destination)
     Path(destination).with_suffix(".json").write_text(json.dumps({"before":before,"after":after}, indent=2))
+    # Exercise the external AS07 API in the same actual Chromium run.
+    # This is explicitly synthetic ABI evidence, not the shared S1 route.
+    external = page.evaluate("""async () => {
+        const { runSceneSmoke } = await import('./scene-smoke-browser.mjs');
+        return await runSceneSmoke();
+    }""")
+    Path(destination).with_suffix(".as07.json").write_text(json.dumps(external, indent=2))
     browser.close()
