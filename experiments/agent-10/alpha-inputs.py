@@ -21,7 +21,25 @@ for mode in ("wasm","chromium"):
     assert s["last"]["tick"]=="9328" and s["last"]["recoveries"]==s["last"]["droppedEvents"]=="0"
 assert (a/"building/renderer-sources-native.json").read_bytes()==(p/"native/renderer-sources-native.json").read_bytes()
 assert json.loads((p/"parity-cpu-diagnostic.json").read_text())["passed"]
-assert (a/"building/physics-scene.json").read_bytes()==(p/"physics.json").read_bytes()
+for name,h in {
+    "scene.as07":"65ef09e7b288a8101e97e1ba454cccab0c2148111d4729393c530cc865fe6605",
+    "physics-site/scene.mjs":"a121c95370c83022b6c6235b7f143c754d777ea270cd96a5db04f0e3529db765",
+    "native/a07-trace.csv":"ead73585db0a3a57ef51b2a29de0b189a09f0819afabf7f1881e81625557fdee",
+    "native/route-status.txt":"c2c7dba94dbfaf58d4389f3fb81d186fbd50983aecbd4b4d94dd3fd35df06f79",
+    "native/contact-events.csv":"60f0029760cfda4175c1fce2a2e1440481bc1a84aac13caef18f22547545604a"
+}.items(): assert digest(p/name)==h,name
+# The physics.json in A07 artifact is a separate legacy smoke, NOT the actual scene.
+import subprocess
+subprocess.run(["node","--input-type=module","-e",'''
+import {readFileSync as read} from "node:fs";
+import {pathToFileURL} from "node:url";
+import {resolve} from "node:path";
+const [a,p]=process.argv.slice(1);
+const {packScene}=await import(pathToFileURL(resolve(p,"physics-site/scene.mjs")));
+const actual=packScene(JSON.parse(read(resolve(a,"building/physics-scene.json"))),JSON.parse(read(resolve(a,"building/renderer-sources-native.json"))));
+if(!Buffer.from(actual).equals(read(resolve(p,"scene.as07"))))throw Error("actual AS07 mismatch");
+console.log("335500B exact physical packet verified");
+''',str(a),str(p)],check=True)
 for name in ("route-status.txt","a07-trace.csv","contact-events.csv"):
     copyfile(p/"native"/name,a/"building"/name)
 (e/"input-receipt.json").write_text(json.dumps({"world":world,"plan":plan,"geometry_artifact":15550447795,"physics_artifact":15551618915,"frozen_hashes":len(hashes),"native_trace_sha256":digest(p/"native/a07-trace.csv"),"runtime":"4ac9fbedb9dda0d44d030525a0b390267f3db0e2","strict_history":"FAIL frozen adapter-fmt; diagnostic alpha only","network":False},indent=2))

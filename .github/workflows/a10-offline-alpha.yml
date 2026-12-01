@@ -88,6 +88,9 @@ jobs:
       - name: Verify tested site and label alpha evidence
         run: |
           python experiments/agent-10/alpha-release.py evidence
+      - name: Drop compiler caches, preserve diagnostics
+        if: always()
+        run: rm -rf evidence/work
       - uses: actions/upload-artifact@v4
         if: always()
         with:
