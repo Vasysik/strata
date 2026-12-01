@@ -9,21 +9,27 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--url", default="http://127.0.0.1:8082/")
 parser.add_argument("--chromium", default=None)
 parser.add_argument("--gpu", action="store_true", help="Require actual WebGPU instead of fallback")
+parser.add_argument("--software-webgpu", action="store_true", help="Enable Chromium software WebGPU (not hardware evidence)")
 args = parser.parse_args()
 out = Path("artifacts")
 out.mkdir(exist_ok=True)
 with sync_playwright() as p:
-    browser = p.chromium.launch(executable_path=args.chromium, args=["--enable-unsafe-swiftshader"])
+    flags = ["--enable-unsafe-swiftshader"]
+    if args.software_webgpu:
+        flags += ["--enable-unsafe-webgpu", "--use-angle=swiftshader"]
+    browser = p.chromium.launch(executable_path=args.chromium, args=flags)
     page = browser.new_page(viewport={"width": 1312, "height": 900}, device_scale_factor=1)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    mode = "" if args.gpu else "?backend=webgl"
+    mode = "?backend=webgpu" if args.gpu else "?backend=webgl"
     page.goto(args.url + mode)
     page.wait_for_function("STRATA_A02.ready && STRATA_A02.frames >= 3", timeout=30000)
     page.click("#pause")
     data = page.evaluate("STRATA_A02")
     assert data["backend"] == ("WebGPU" if args.gpu else "WebGL2"), data
-    assert data["drawCalls"] == 1 and data["triangles"] > 1000, data
+    assert 0 < data["drawCalls"] <= data["totalChunks"] and data["triangles"] > 1000, data
+    assert data["culledChunks"] > 0, data
+    assert data["gpuMeshBytes"] <= 8_000_000, data
     if not args.gpu:
         assert data["depthTest"]["passed"], data
     assert page.locator("canvas").evaluate("(c) => getComputedStyle(c).imageRendering") == "pixelated"
@@ -33,6 +39,14 @@ with sync_playwright() as p:
     assert page.locator("canvas").evaluate("(c) => c.height") == 360
     page.select_option("#resolution", "320")
     page.wait_for_function("document.querySelector('canvas').width === 320")
+    page.click("#camera")
+    page.wait_for_function("STRATA_A02.camera !== null")
+    pos = page.evaluate("STRATA_A02.camera")
+    page.keyboard.down("KeyW")
+    page.wait_for_timeout(250)
+    page.keyboard.up("KeyW")
+    assert page.evaluate("STRATA_A02.camera")[2] < pos[2], "Free camera did not move"
+    page.click("#camera")
     page.click("#reset")
     page.wait_for_timeout(250)
     page.screenshot(path=str(out / ("webgpu.png" if args.gpu else "webgl2.png")))
@@ -46,6 +60,7 @@ with sync_playwright() as p:
     data["host"] = platform.platform()
     data["processor"] = platform.processor()
     data["route"] = "30 s orbit, screenshot at t=0, smoke only; not a benchmark"
+    data["softwareWebGPURequested"] = args.software_webgpu
     data["pageErrors"] = errors
     assert not errors, errors
     (out / ("webgpu.json" if args.gpu else "webgl2.json")).write_text(json.dumps(data, indent=2))

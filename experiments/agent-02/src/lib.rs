@@ -1,5 +1,7 @@
 //! Experimental render-only geometry. No canonical world generation.
-use std::{cell::RefCell, sync::OnceLock};
+use std::{cell::RefCell, collections::BTreeMap, sync::OnceLock};
+
+pub mod c1;
 
 type V = [f32; 3];
 pub const STRIDE: usize = 7; // xyz, normal xyz, gray albedo
@@ -195,19 +197,31 @@ fn building(out: &mut Vec<f32>, b: Block) {
 }
 fn fixture() -> Vec<f32> {
     let mut out = Vec::new();
-    for x in (-144..144).step_by(4) {
-        for z in (-160..80).step_by(4) {
-            let (x, z) = (x as f32, z as f32);
-            let p = |x, z| [x, height(x, z), z];
-            let gray = 0.35 + 0.018 * ((x + z) * 0.19).sin();
-            quad(
-                &mut out,
-                p(x, z),
-                p(x, z + 4.),
-                p(x + 4., z + 4.),
-                p(x + 4., z),
-                gray,
-            );
+    let limits = c1::Limits {
+        horizontal: 1_000_000_000_000,
+        vertical: 10_000_000,
+    };
+    // Authored test heights only, deliberately not A03 canonical data.
+    for x in -2..2i64 {
+        for z in -2..2i64 {
+            let origin = [x * c1::CHUNK_CM, 0, z * c1::CHUNK_CM];
+            let heights = std::array::from_fn(|i| {
+                let px = origin[0] as f32 * 0.01 + (i % 11) as f32 * 10.;
+                let pz = origin[2] as f32 * 0.01 + (i / 11) as f32 * 10.;
+                (height(px, pz) * 100.).round() as i64
+            });
+            let tile = c1::TerrainTile {
+                chunk: [x, z],
+                epoch: 1,
+                layer: 1,
+                origin,
+                step_cm: 1000,
+                heights,
+                material: c1::MaterialId::Concrete,
+            };
+            // Sentinel IDs only inside the synthetic fixture. They are NOT C1 hashes.
+            let batch = tile.mesh([1; 32], [2; 32], 1, limits).unwrap();
+            out.extend(batch.to_gpu([1; 32], limits, [0; 3]).unwrap());
         }
     }
     // Road and sidewalks occupy the flat fixture, separated from terrain depth.
@@ -232,18 +246,74 @@ fn valid_mesh(v: &[f32]) -> bool {
                 && (0.0..=1.0).contains(&a[6])
         })
 }
-static MESH: OnceLock<Vec<f32>> = OnceLock::new();
+// Finite render fixture grouped by triangle centroid into 100m bins. AABB
+// uses all actual triangle vertices, including cross-bin geometry. Production
+// producer batches will replace this grouping (no canonical clipping here).
+struct Scene {
+    vertices: Vec<f32>,
+    ranges: Vec<f32>,
+}
+static MESH: OnceLock<Scene> = OnceLock::new();
 thread_local! { static MATRIX: RefCell<[f32;16]>=const { RefCell::new([0.;16]) }; }
-fn mesh() -> &'static Vec<f32> {
-    MESH.get_or_init(fixture)
+
+fn scene() -> &'static Scene {
+    MESH.get_or_init(|| {
+        let mesh = fixture();
+        let mut chunks: BTreeMap<(i32, i32), Vec<f32>> = BTreeMap::new();
+        for t in mesh.as_chunks::<21>().0 {
+            let x = ((t[0] + t[7] + t[14]) / 300.).floor() as i32;
+            let z = ((t[2] + t[9] + t[16]) / 300.).floor() as i32;
+            chunks.entry((x, z)).or_default().extend_from_slice(t);
+        }
+        let mut scene = Scene {
+            vertices: Vec::with_capacity(mesh.len()),
+            ranges: Vec::with_capacity(chunks.len() * 10),
+        };
+        for ((x, z), mut vertices) in chunks {
+            let ox = x as f32 * 100.;
+            let oz = z as f32 * 100.;
+            let mut min = [f32::INFINITY; 3];
+            let mut max = [f32::NEG_INFINITY; 3];
+            for v in vertices.as_chunks_mut::<STRIDE>().0 {
+                v[0] -= ox;
+                v[2] -= oz;
+                for i in 0..3 {
+                    min[i] = min[i].min(v[i]);
+                    max[i] = max[i].max(v[i]);
+                }
+            }
+            scene.ranges.extend_from_slice(&[
+                (scene.vertices.len() / STRIDE) as f32,
+                (vertices.len() / STRIDE) as f32,
+                ox,
+                oz,
+                min[0],
+                min[1],
+                min[2],
+                max[0],
+                max[1],
+                max[2],
+            ]);
+            scene.vertices.extend(vertices);
+        }
+        scene
+    })
 }
 #[no_mangle]
 pub extern "C" fn mesh_ptr() -> *const f32 {
-    mesh().as_ptr()
+    scene().vertices.as_ptr()
 }
 #[no_mangle]
 pub extern "C" fn mesh_len() -> usize {
-    mesh().len()
+    scene().vertices.len()
+}
+#[no_mangle]
+pub extern "C" fn chunk_count() -> usize {
+    scene().ranges.len() / 10
+}
+#[no_mangle]
+pub extern "C" fn chunk_ranges_ptr() -> *const f32 {
+    scene().ranges.as_ptr()
 }
 #[no_mangle]
 pub extern "C" fn sky_gray() -> f32 {
@@ -325,6 +395,34 @@ pub extern "C" fn camera_ptr(t: f32, aspect: f32) -> *const f32 {
         m.borrow().as_ptr()
     })
 }
+/// Temporary render-only free camera, not A07 authoritative PlayerPose.
+#[no_mangle]
+pub extern "C" fn free_camera_ptr(
+    x: f32,
+    y: f32,
+    z: f32,
+    yaw: f32,
+    pitch: f32,
+    aspect: f32,
+) -> *const f32 {
+    if ![x, y, z, yaw, pitch, aspect].iter().all(|v| v.is_finite())
+        || !(0.5..=4.).contains(&aspect)
+    {
+        return camera_ptr(0., 16. / 9.);
+    }
+    let pitch = pitch.clamp(-1.5, 1.5);
+    let eye = [x, y, z];
+    let target = [
+        x + yaw.sin() * pitch.cos(),
+        y + pitch.sin(),
+        z - yaw.cos() * pitch.cos(),
+    ];
+    MATRIX.with(|m| {
+        *m.borrow_mut() = matrix(eye, target, aspect);
+        m.borrow().as_ptr()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -349,7 +447,7 @@ mod tests {
                 height(((i + 1) * 4) as f32, -100.).to_bits()
             );
         }
-        assert!(valid_mesh(mesh()));
+        assert!(valid_mesh(&scene().vertices));
     }
     #[test]
     fn depth_is_monotonic_and_clips() {
