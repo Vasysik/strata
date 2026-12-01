@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 8d9044379cb77ebbb4a7f067bf4546caaa6ca03f
+          ref: 3bb0cfb69bb3a7bd34a2f690eab409d9d7ed1566
           persist-credentials: false
           path: subject
       - run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy
@@ -25,7 +25,7 @@ jobs:
           set -uo pipefail
           mkdir evidence
           cd subject
-          test "$(git rev-parse HEAD)" = 8d9044379cb77ebbb4a7f067bf4546caaa6ca03f || exit 1
+          test "$(git rev-parse HEAD)" = 3bb0cfb69bb3a7bd34a2f690eab409d9d7ed1566 || exit 1
           git rev-parse HEAD > ../evidence/source-sha.txt
           cp Cargo.toml ../evidence/Cargo.toml
           cp Cargo.lock ../evidence/original-Cargo.lock
@@ -47,5 +47,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: a01-owner-lock-diagnostic-8d904437
+          name: a01-owner-lock-diagnostic-3bb0cfb6
           path: evidence/
