@@ -8,8 +8,9 @@ members = [
     "crates/strata-terrain",
     "crates/strata-history",
     "crates/strata-architecture",
+    "crates/strata-decay",
 ]
-# A05 grammar is a real path dependency, not a second root member.
+# Independent legacy workspaces are not production members.
 exclude = ["prototype/core", "experiments/agent-05", "experiments/agent-05/s1"]
 
 [workspace.package]

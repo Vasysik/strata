@@ -1,13 +1,15 @@
 //! A05 canonical panel-nine producer. One legacy local grammar, one C1 projection.
 //! A01 owns all record codecs; callers verify A03 natural anchor and A04 lineage.
+pub mod panel;
 mod slots;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use strata_a05_panel::{generate, validate, Bounds, BuildingPlan, Point, SiteFixture, Solid};
 use strata_core::{Hash, Manifest};
 use strata_math::{Aabb, Vec3};
 use strata_world::{records as rec, ObjectKey, Stage};
+
+use panel::{generate, validate, Bounds, BuildingPlan, Point, SiteFixture, Solid};
 
 type Cm = [i64; 3];
 const ZERO: Hash = [0; 32];
@@ -297,4 +299,3 @@ pub fn project(m: &Manifest, p: &rec::ParcelPlan, natural_y: i64) -> Result<Outp
         room_ids,
     })
 }
-
