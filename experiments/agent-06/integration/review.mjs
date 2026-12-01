@@ -43,6 +43,12 @@ async function start(){
     scene:scene(neutral),camera:cfg.camera,onStatus:s=>{$("status").textContent=s;}});
   state.stats=()=>api.getStats();
   state.camera=cfg.camera;
+  state.views=[{name:"exterior",camera:cfg.camera},...(cfg.interior_views??[])];
+  state.setView=name=>{
+    const view=state.views.find(v=>v.name===name);
+    if(!view||state.busy)throw Error("Invalid review viewpoint");
+    api.setCamera(view.camera);state.camera=view.camera;
+  };
   state.expected=cfg.expected;
   state.sourceHashes=records.map(r=>r.sourceHash);
   state.digests={neutral:{albedo:neutral.albedoSha256,roughness:neutral.roughnessSha256},
@@ -58,7 +64,7 @@ async function start(){
     state.busy=true;$("neutral").disabled=$("textured").disabled=true;
     try{
       await api.replaceScene(scene(mode==="neutral"?neutral:textured));
-      api.setCamera(cfg.camera);
+      api.setCamera(state.camera);
       state.mode=mode;label();
     } finally {state.busy=false;$("neutral").disabled=$("textured").disabled=false;}
   };
