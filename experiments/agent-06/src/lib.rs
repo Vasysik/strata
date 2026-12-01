@@ -6,7 +6,7 @@ pub const GUTTER: usize = 2;
 pub const STRIDE: usize = TILE + GUTTER * 2;
 pub const WIDTH: usize = STRIDE * 6;
 pub const HEIGHT: usize = STRIDE * 3;
-pub const VISUAL_VERSION: u32 = 2;
+pub const VISUAL_VERSION: u32 = 3;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u16)]
@@ -261,6 +261,9 @@ fn sample(seed: u64, m: Material, w: Weathering, x: usize, y: usize) -> ([u8; 3]
     let wear = i32::from(w.wear);
     let wet = i32::from(w.wetness);
     let stain = ((coarse + streak - 220).max(0) * wear) / 3000;
+    // Moisture follows local pores and runoff rather than uniformly darkening
+    // a whole facade. The underlying pattern is stable across historical rows.
+    let damp = ((255 - coarse + streak) * wet / 510).min(1000);
     let rust = ((patch + coarse + wear / 3 - 350).max(0) * wear / 160).min(1000);
     let mut rough = match m {
         Material::Concrete => 205,
@@ -313,7 +316,10 @@ fn sample(seed: u64, m: Material, w: Weathering, x: usize, y: usize) -> ([u8; 3]
             )
         }
     };
-    if m != Material::Asphalt && m != Material::Glass {
+    if matches!(m, Material::Concrete | Material::PanelJoint | Material::Paint) {
+        rgb = blend(rgb, [79, 84, 81], damp * 2 / 5);
+        rough -= damp / 18;
+    } else if m == Material::Steel {
         rgb = blend(rgb, [65, 70, 69], wet / 8);
     }
     (rgb, byte(rough))
@@ -439,6 +445,30 @@ mod tests {
             }),
             Err(InputError::Moisture)
         );
+    }
+    #[test]
+    fn wet_concrete_is_darker_but_remains_opaque() {
+        let dry = Weathering {
+            wear: 500,
+            wetness: 0,
+        };
+        let wet = Weathering {
+            wear: 500,
+            wetness: 1000,
+        };
+        let mut darker = 0;
+        for y in 0..TILE {
+            for x in 0..TILE {
+                let (a, ar) = sample(42, Material::Concrete, dry, x, y);
+                let (b, br) = sample(42, Material::Concrete, wet, x, y);
+                assert!(br <= ar);
+                assert!(b.iter().all(|&channel| channel >= 60));
+                if b[0] < a[0] {
+                    darker += 1;
+                }
+            }
+        }
+        assert!(darker > TILE * TILE / 2);
     }
     #[test]
     fn invalid_inputs() {
