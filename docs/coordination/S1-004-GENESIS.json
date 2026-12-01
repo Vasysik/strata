@@ -108,9 +108,9 @@
     }
   },
   "integration_status": {
-    "pass": 32,
+    "pass": 49,
     "fail": 2,
-    "blocked": 18,
+    "blocked": 11,
     "offline_accepted": false,
     "connected_accepted": false
   },
@@ -394,5 +394,129 @@
       "required": "strict 17 unique digest rows, exact map equality, report raw order difference, parity gate before engineering",
       "actual_result": "pending exact run; no Cargo or engineering PASS inferred"
     }
+  },
+  "engineering_evidence": {
+    "run": 46765808070,
+    "artifact": 15549667377,
+    "executor": "6a802793bc8a2a28e705161524609e36ff71d2ee",
+    "status": "pass",
+    "verified_again_in": {
+      "run": 46767684477,
+      "artifact": 15550447795
+    },
+    "lock_sha256": "f573a5482d83b3a49f36b150a240f30616830262eb82f610eadddfc3da1d6d49",
+    "locked_packages": 15,
+    "local_packages": 5,
+    "locked_edges_match": true,
+    "symlink_metadata_exit": 101,
+    "realpath_metadata_exit": 0,
+    "tiles": 6400,
+    "natural_byte_equal": 3200,
+    "selected_byte_equal": 8,
+    "approach_rows": 239,
+    "max_error_cm": 0,
+    "both_layer_seams": true,
+    "parity_sha256": "a611a01e766eec10de386806aa487f2678a95d3ba280bec17426b2d953b9c669",
+    "graph_sha256": "0791c6c449eeb8caf58435c5ff5e66eb82b99901c1e200b6847082d60202996b",
+    "terrain_sha256": {
+      "west-0.bin": "df5d205d07d399e9e7196b6d0342056ac49dc7388a5e6d7dff17bfcc236a4b5a",
+      "east-0.bin": "461bee11a69849169944c7612fdb5ac3e3f0b694ec87f00a7b2b1a754d56941e",
+      "west-1.bin": "e287b3c39f829f5619b0e2af219afe6340db7ff6457fa1d4a633fec71ca94d5a",
+      "east-1.bin": "6cee02f157f7c4c9b4b12c92d65bbe8babf504a0bdc17c66edadf863e7d52162",
+      "grade.csv": "b5ef4a8de06ad28d12766f37d4c3f9106b85c99a8ea4b4d878e15d6635bd36ca"
+    }
+  },
+  "building_evidence": {
+    "run": 46767684477,
+    "job": 143073949940,
+    "executor": "206d6ba76b5dacaf5fa7be7560558e53448639bb",
+    "artifact": 15550447795,
+    "zip_sha256": "e79beed79dbd7f0f5860160147e725444d0030b35315b3565ea49290e097bf83",
+    "receipt_sha256": "a9b7b48ea17513cc7f5477338b644af08a4e90ab169227f19d714415ded04f45",
+    "finalized_hashes": 220,
+    "mismatches": 0,
+    "upstream_bytes_equal": {
+      "genesis": 6,
+      "natural": 12,
+      "history": 66
+    },
+    "world_id": "347321482b9cdf11462e106f343e8999c2f50c80b43db196adb5db752b96733b",
+    "parcel_id": "4c05bcfe25fc2d96d9c7df8951ca3a93cdcf20c0ff5d036ebb276358325c54c7",
+    "building_id": "ef7fd43987803fcc1831c9b53c67ffe095e2a7f7a92422dd58070a307a40caa0",
+    "bytes": 140452,
+    "sha256": "1276994a06df00c6d13759be967fe0166a35b59cf91bb0a24bb75e7e999dcb3c",
+    "c1_hash": "5196d6ca2249ca3218e3f59906842aea7898468a5e82b8b429c072c299a0b5b1",
+    "visual_seed": "6288478682008971742",
+    "components": 1196,
+    "colliders": 1196,
+    "portals": 115,
+    "building_batches": 2,
+    "terrain_chunks": [
+      [
+        2,
+        17
+      ],
+      [
+        3,
+        17
+      ],
+      [
+        4,
+        17
+      ],
+      [
+        5,
+        17
+      ]
+    ],
+    "canonical_probe": "pass",
+    "route": "fail before tick 1: Bounds",
+    "native_source_catalog_not_gpu_audit": true,
+    "scene_sha256": "dc02a6022a4b9971466b76b1785fb26c1ad23ccf9dec4bebf5511b7e61dfa785",
+    "native_catalog_sha256": "bdad993cd580257b475e783dbaee042f057f9b539297a6624e2893dfd14a289d",
+    "route_sha256": "fb6274c7897181030e703d278af514c3649bee2a8be1b203f00a1e54ff6c1eff",
+    "colliders_sha256": "8241fba29dbe95131dc9c521c7fb40de158f201c9ae08e0dfcd7ef3ab87a0adf",
+    "portals_sha256": "70d9aec45ee9dc970b0f1820f6cc0bbb9a8f71323e39aeca43128c0e7605f188",
+    "pass": 49,
+    "fail": 2,
+    "blocked": 11
+  },
+  "physics_runtime_review": {
+    "status": "pending_full_scene_cause_and_strict_successor_CI",
+    "original_runtime": "f8aee56bf7686a0b277de67567821b6c39860531",
+    "native_full_scene": "Bounds reproduced",
+    "native_isolated_spawn": {
+      "anchor_m": [
+        -242,
+        1.7,
+        -7
+      ],
+      "landed_m": [
+        -242,
+        1.7001,
+        -7.5
+      ],
+      "displacement_m": 0.50000001,
+      "grounded": true
+    },
+    "native_diagnostic_sha256": "ec39a79d2afd7e7d152e7be11484ead976fb95238238977c6d934887688d97da",
+    "independent_node_control": {
+      "wasm_artifact": 15538382020,
+      "wasm_sha256": "634d084897a911de10891170acc11ea64682d01c613bae51dbf93c41d86215d5",
+      "bridge_sha256": "a121c95370c83022b6c6235b7f143c754d777ea270cd96a5db04f0e3529db765",
+      "packet_bytes": 335500,
+      "packet_sha256": "65ef09e7b288a8101e97e1ba454cccab0c2148111d4729393c530cc865fe6605",
+      "result": "load: A07 error 2"
+    },
+    "policy": "No radius, SKIN, guard, waypoint tolerance, recovery, teleport, collider or canonical geometry changes to bypass failure. Full-scene instrument first. Prefer same-anchor grounded initialization; check full 3D <=0.5m and actual route start <=0.10m horizontal/<=0.20m vertical. Runtime change separate from frozen semantic source approval; require exact strict native/WASM and actual scene proof before successor approval.",
+    "approved_runtime": null,
+    "approved_gate_revision": null
+  },
+  "network_experiment": {
+    "pr": 23,
+    "merged": true,
+    "head": "66583d02fd20e788269aaecfe2d69c1dd5503372",
+    "scope": "owner accepted isolated network experiment only",
+    "public_E1_enabled": false
   }
 }
