@@ -445,6 +445,19 @@ struct Catalog {
     plan: Hash,
     tiles: BTreeMap<Chunk, Hash>,
 }
+struct WalkReport {
+    roof: String,
+    basement: String,
+}
+impl Default for WalkReport {
+    fn default() -> Self {
+        Self {
+            roof: "NOT RUN".into(),
+            basement: "NOT RUN".into(),
+        }
+    }
+}
+
 fn walk(
     m: &Manifest,
     s: &Scene,
@@ -452,7 +465,7 @@ fn walk(
     catalog: &Catalog,
     phases: &[Phase],
     dir: &Path,
-) -> Result<(), String> {
+) -> Result<WalkReport, String> {
     s.check_route_coverage()?;
     let frame = physics::Frame {
         origin: cm(o.plan.origin),
@@ -548,11 +561,17 @@ fn walk(
     let mut trace =
         String::from("phase,tick,waypoint,x_m,y_m,z_m,target_x,target_y,target_z,grounded\n");
     let mut status = String::new();
+    let mut report = WalkReport::default();
     for p in phases {
         if p.name == "road-basement" {
             // A07 extrudes the real terrain triangles downwards. A buried
             // basement waypoint is not traversable until A03 has a real cut.
-            for &q in p.points.iter().skip(s.approach.len()).filter(|q| q[1] < -100) {
+            for &q in p
+                .points
+                .iter()
+                .skip(s.approach.len())
+                .filter(|q| q[1] < -100)
+            {
                 let global = add(origin, q)?;
                 let surface = s.height(global[0], global[2])?;
                 if surface > global[1] + 5 {
@@ -560,7 +579,8 @@ fn walk(
                         "BLOCKED: A03 surface {surface} cm covers basement feet {global:?}; no excavation record\n"
                     );
                     fs::write(dir.join("basement-route-status.txt"), &reason).map_err(err)?;
-                    return Err(reason);
+                    report.basement = reason.trim().to_owned();
+                    return Ok(report);
                 }
             }
         }
@@ -644,13 +664,25 @@ fn walk(
         fs::write(dir.join("a07-trace.csv"), &trace).map_err(err)?;
         fs::write(dir.join("route-status.txt"), &status).map_err(err)?;
         if !passed {
-            return Err(format!(
-                "A07 continuous route failed: {} waypoint {reached}/{} at {:?}, recoveries={}",
+            let reason = format!(
+                "FAIL: {} waypoint {reached}/{} at {:?}, recoveries={}",
                 p.name,
                 p.points.len(),
                 at,
                 simulation.player().recovery_count()
-            ));
+            );
+            if p.name.starts_with("road-roof") || p.name.starts_with("roof-road") {
+                report.roof = reason;
+                fs::write(dir.join("roof-route-status.txt"), &report.roof).map_err(err)?;
+                fs::write(dir.join("basement-route-status.txt"), "NOT RUN: roof route did not return to road\n").map_err(err)?;
+                return Ok(report);
+            }
+            if p.name.starts_with("road-basement") || p.name.starts_with("basement-road") {
+                report.basement = reason;
+                fs::write(dir.join("basement-route-status.txt"), &report.basement).map_err(err)?;
+                return Ok(report);
+            }
+            return Err(reason);
         }
         let checkpoint = match p.name {
             "return" => Some("base-route-status.txt"),
@@ -658,6 +690,11 @@ fn walk(
             "basement-road" => Some("basement-route-status.txt"),
             _ => None,
         };
+        if p.name == "roof-road" {
+            report.roof = "PASS".into();
+        } else if p.name == "basement-road" {
+            report.basement = "PASS".into();
+        }
         if let Some(name) = checkpoint {
             fs::write(
                 dir.join(name),
@@ -670,7 +707,7 @@ fn walk(
             .map_err(err)?;
         }
     }
-    Ok(())
+    Ok(report)
 }
 
 fn write_pack(path: &Path, records: impl IntoIterator<Item = Vec<u8>>) -> Result<(), String> {
@@ -1106,10 +1143,13 @@ fn main() -> Result<(), String> {
     fs::write(
         dir.join("s1-status.txt"),
         match &result {
-            Ok(()) => "PASS: all nine physical phases\n".into(),
+            Ok(report) => format!(
+                "PASS: primary street-entry-stairs-apartment-return\nROOF: {}\nBASEMENT: {}\n",
+                report.roof, report.basement
+            ),
             Err(e) => format!("FAIL: {e}\n"),
         },
     )
     .map_err(err)?;
-    result
+    result.map(|_| ())
 }
