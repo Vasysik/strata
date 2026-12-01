@@ -1,0 +1,69 @@
+{
+  "scope": "diagnostic fixtures only; not S1",
+  "catalog_run": 46747565221,
+  "catalog_artifact": 15542053431,
+  "catalog_zip_sha256": "65fd66361a4e41f62a9ad4626bbe48950b5c5b8eaba291f8118f8b8418cd6aea",
+  "toolchain": "1.85.1",
+  "agents": {
+    "a01": {
+      "pr": 14,
+      "sha": "b10d1cf283fc936ee3e3c2b36e004a495b2fd455",
+      "files": {
+        "index.html": "77269f965a5f58849372e58d613cc301785a535030d4762b7d99a7600e510ebb",
+        "c1.mjs": "db96bd5f7a56232f94babb5db27842057fa3ce375a816477b33199e9de77a194",
+        "strata_web.wasm": "9b66566ad2cfc470b105985c5940e1858ecec2a261fa194cdb2054f40eefa595",
+        "vectors.txt": "8d260789ccdb2a7bf53325ca827d2ab3062e2a7e2afed4d11c0dff37bbe97b1f",
+        "native-vectors.txt": "8d260789ccdb2a7bf53325ca827d2ab3062e2a7e2afed4d11c0dff37bbe97b1f",
+        "SHA256SUMS": "7b8901b08fbb2503bf28e8aa75b10c7a30356c7fe5e771f4d5af0ffd2092f5a2"
+      }
+    },
+    "a02": {
+      "pr": 16,
+      "sha": "8362157aefbdec0ae31cd7784d1a73781bd4ebd0",
+      "files": {
+        "index.html": "13e917f1a673f0eff27c4c4a508aa307a58d87504499060b88be681b96384f4e",
+        "renderer.js": "a386657ba8c20d0dffc35358377f1b34f039834d69e176030a3b14202ae364c7",
+        "records.mjs": "93cec33d33153ced7275b823fa93e36cb71f66f0dd21e0e736ee3f9e63f38aba",
+        "demo.mjs": "c478cb9e95bfb9e748dbc6c9b3561b5a26e48b27d156b6cf0fb1af08626c7788",
+        "strata_a02.wasm": "0ac89f0ed467072098c032d30491f66464a2a8dc7e32994638264d0b3c24207f",
+        "build.json": "e8fa797de60f411b19b6c9daf367d706346408ce844db351fe068a0b7d2302c9"
+      }
+    },
+    "a04": {
+      "pr": 13,
+      "sha": "b0427f80cbcbb08ecb424a4a71b29832d716def9",
+      "files": {
+        "index.html": "81bc4744431ea4776ee7823182755db81b8e26093e5d8d0b44203b3e8f223976",
+        "graph.json": "62413771e9501bfc1fce1b3469d72d499826819f3821063940eef2e21f3d9e79"
+      }
+    },
+    "a06": {
+      "pr": 18,
+      "sha": "e255a8d972c0489aa69e8edafb41bdda08b0c590",
+      "files": {
+        "index.html": "0c26abf1aab25bb899fef5f0fd0e92c6942df8183f33b87e6b55b2580504841b",
+        "albedo.rgba": "3c402c1c70942e9b3406a7ceeada68d1debce095fa63beffe82f20f9700b5dcd",
+        "roughness.r8": "c0d3c557b6a6af9eb681bf36c4fe1aec67c5d1192d480f4c53382597e34464bf"
+      }
+    },
+    "a07": {
+      "pr": 20,
+      "sha": "f8aee56bf7686a0b277de67567821b6c39860531",
+      "files": {
+        "index.html": "7301b38d381143e35a712989a3b23705d3831a1b74cf991de333b9a24f889626",
+        "physics.js": "315db20207271d943aaa4a20b8e450b3209ff88ad332440cff95cdc32c79e563",
+        "strata_a07_controller.wasm": "634d084897a911de10891170acc11ea64682d01c613bae51dbf93c41d86215d5"
+      }
+    },
+    "a10": {
+      "pr": 15,
+      "sha": "ef9fef8ab55be84737b8089f80332ce534151a97",
+      "files": {
+        "index.html": "313c27e2326c0814c763256db3f77074d32f471b07be6851610bbdd8a448e930",
+        "app.mjs": "b9d79ee7a4d616b565005851187754591d0a629bf0a05d2c76acdab67ca9f7f4",
+        "model.mjs": "09e7e5b6641a058f709ab8dbb70460ff3fb3176eb85fb9ce59ad9c1fec2385a9",
+        "audio.mjs": "f2b7ad84d712a80bc537711229521141925444c0dfbebc9cdd169b38958bb32e"
+      }
+    }
+  }
+}
