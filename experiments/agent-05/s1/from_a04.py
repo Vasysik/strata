@@ -57,7 +57,7 @@ def main():
     for fields in choose(document):
         folder=args.out/fields[1]
         env=dict(os.environ,A05_OUT=str(folder.resolve()))
-        cmd=["cargo","run","--locked","--manifest-path",str(cargo),"--",manifest,*fields]
+        cmd=["cargo","+stable","run","--locked","--manifest-path",str(cargo),"--",manifest,*fields]
         result=subprocess.run(cmd,env=env,check=False)
         if result.returncode:
             failures.append(fields[1])
