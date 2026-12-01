@@ -88,8 +88,15 @@ async function start(config=null){
     if(config&&(!adapter||adapter.worldId(manifest)!==world||typeof adapter.encodePose!=="function"||typeof adapter.validatePose!=="function"||typeof adapter.verifyEvent!=="function"))throw Error("Game mode requires canonical A01/A09 codec");
     startupStatus="Connecting: generating Ed25519 key";
     if(!isSecureContext||!crypto.subtle)throw Error("WebCrypto requires secure context");
-    const keys=await crypto.subtle.generateKey("Ed25519",false,["sign","verify"]);
-    const key=new Uint8Array(await crypto.subtle.exportKey("raw",keys.publicKey));
+    let keys,key;
+    try{
+      keys=await crypto.subtle.generateKey("Ed25519",false,["sign","verify"]);
+      key=new Uint8Array(await crypto.subtle.exportKey("raw",keys.publicKey));
+      if(key.length!==32||keys.privateKey.extractable)throw Error("invalid key properties");
+    }catch(error){
+      if(error.name==="NotSupportedError")throw Error("Ed25519 WebCrypto unsupported: Chromium >=137 or compatible browser required; authentication is mandatory");
+      throw error;
+    }
     if(g!==generation)return;
     const endpoints=[...new Set((config?config.endpoints:["a","b"].map(k=>$(k).value)).map(k=>{const u=new URL(k);if(!["http:","https:"].includes(u.protocol)||u.username||u.password)throw Error("Invalid bootstrap URL");return u.origin;}))];
     if(endpoints.length!==2)throw Error("Two distinct bootstrap origins required");
