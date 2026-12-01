@@ -1,0 +1,58 @@
+name: STRATA browser preview
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'prototype/**'
+      - '.github/workflows/pages-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: strata-preview-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate and build browser client
+        run: |
+          node --check prototype/game.js
+          python3 tools/check_baseline.py
+          sh prototype/build-wasm.sh
+          mkdir -p site/core
+          cp prototype/index.html prototype/game.js prototype/standalone.html site/
+          cp prototype/core/strata_core.wasm site/core/
+          touch site/.nojekyll
+          node --input-type=module -e 'import {readFileSync} from "node:fs"; const {instance} = await WebAssembly.instantiate(readFileSync("site/core/strata_core.wasm")); if(typeof instance.exports.ground_height !== "function" || !Number.isFinite(instance.exports.ground_height(0,0))) process.exit(1);'
+          python3 -c 'import json,os; print(json.dumps({"commit":os.environ["GITHUB_SHA"],"ref":os.environ["GITHUB_REF"],"stage":"legacy-prototype","network":"experimental"}, indent=2))' > site/build.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: strata-browser-preview
+          path: site/
+          if-no-files-found: error
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: site
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy reviewed main build
+        id: deployment
+        uses: actions/deploy-pages@v4
