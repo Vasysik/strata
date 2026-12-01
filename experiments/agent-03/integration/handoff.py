@@ -55,7 +55,46 @@ def main():
         assert index[(1, cx, cz)] == tile["surface"]
         checked += 1
     assert checked > 0
-    print(f"A04 handoff: {checked} tiles equal A03 exact records; world={world}")
+
+    # Actual route clearance is tested against exactly the triangles used by
+    # renderer/controller, not against the independent rectangular query.
+    def mesh_height(x, z):
+        cx, lx = divmod(x, 10_000)
+        cz, lz = divmod(z, 10_000)
+        ix, tx = divmod(lx, 1000)
+        iz, tz = divmod(lz, 1000)
+        h = index[(1, cx, cz)]
+        a = iz * 11 + ix
+        b, c, d = a + 1, a + 11, a + 12
+        if tx + tz <= 1000:
+            return (h[a] * (1000 - tx - tz) + h[b] * tx + h[c] * tz) // 1000
+        return (h[b] * (1000 - tz) + h[c] * (1000 - tx) + h[d] * (tx + tz - 1000)) // 1000
+
+    route = handoff["approach"]
+    if not route:
+        raise ValueError("missing A04 approach")
+    max_error = 0
+    previous = None
+    with (root / "approach-evidence.csv").open("w", newline="") as out:
+        writer = csv.writer(out)
+        writer.writerow(["x_cm", "z_cm", "declared_y_cm", "mesh_y_cm", "error_cm"])
+        for x, y, z in route:
+            actual = mesh_height(x, z)
+            error = abs(actual - y)
+            max_error = max(max_error, error)
+            writer.writerow([x, z, y, actual, error])
+            if previous is not None:
+                px, py, pz = previous
+                run = abs(x - px) + abs(z - pz)
+                if run and abs(actual - py) * 1000 > run * 120:
+                    raise ValueError("A04 approach exceeds 120 permille on exact terrain triangles")
+            previous = (x, actual, z)
+    if max_error > 5:
+        raise ValueError(f"A04 approach differs from actual mesh by {max_error} cm")
+    ex, ey, ez = handoff["entrance"]
+    if abs(mesh_height(ex, ez) - ey) > 5:
+        raise ValueError("A04 entrance differs from exact mesh by >5 cm")
+    print(f"A04 handoff: {checked} tiles equal A03 exact records; world={world}; approach max error={max_error} cm")
 
 
 if __name__ == "__main__":

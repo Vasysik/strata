@@ -2,7 +2,7 @@
 
 Issue #5. P2-01..06, P2-08..09, P2-12..14 partial evidence only; no task closed. P2-07 erosion, P2-10 biomes and P2-11 mesh remain open. No changes outside this directory. Original code, no third-party assets/dependencies; repository licensing remains owner decision.
 
-## Run (Rust 1.74+; isolated workspace)
+## Run (Rust 1.85.1; isolated workspace)
 ```sh
 cd experiments/agent-03
 cargo fmt --check
