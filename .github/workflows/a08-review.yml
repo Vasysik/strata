@@ -168,6 +168,10 @@ jobs:
           cleanup() {
             status=$?
             docker compose -f deploy/compose.yaml ps -a > "$A08_EVIDENCE_DIR/compose-ps.txt" || true
+            id="$(docker compose -f deploy/compose.yaml ps -a -q turn)"
+            if [ -n "$id" ]; then
+              docker inspect --format 'status={{.State.Status}} running={{.State.Running}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} error={{.State.Error}} caps_add={{json .HostConfig.CapAdd}} caps_drop={{json .HostConfig.CapDrop}} security={{json .HostConfig.SecurityOpt}}' "$id" > "$A08_EVIDENCE_DIR/turn-state.txt" || true
+            fi
             # Redact even if coturn emits credential values; artifact upload bypasses Actions masking.
             docker compose -f deploy/compose.yaml logs --no-color turn 2>&1 | sed "s/$TURN_PASSWORD/[redacted]/g" > "$A08_EVIDENCE_DIR/coturn.log" || true
             docker compose -f deploy/compose.yaml down || true
@@ -175,14 +179,25 @@ jobs:
           }
           trap cleanup EXIT
           docker compose -f deploy/compose.yaml config --quiet
+          docker compose -f deploy/compose.yaml config | sed -e "s/$TURN_PASSWORD/[redacted]/g" -e "s/$A08_FEDERATION_KEY/[redacted]/g" > "$A08_EVIDENCE_DIR/compose-config.yaml"
+          docker compose -f deploy/compose.yaml pull turn
+          # Actual upstream image metadata and file caps, without running turnserver.
+          docker image inspect --format 'image={{.Id}} user={{.Config.User}} digests={{json .RepoDigests}}' coturn/coturn:4.6.3 | tee "$A08_EVIDENCE_DIR/turn-image.txt"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges:true --entrypoint /bin/sh coturn/coturn:4.6.3 -c 'getcap /usr/bin/turnserver; grep "^CapBnd:" /proc/self/status' | tee "$A08_EVIDENCE_DIR/turn-filecap.txt"
           docker compose -f deploy/compose.yaml up --build -d
           for port in 8081 8082; do
             for i in {1..30}; do curl -fsS "http://127.0.0.1:$port/health" && break; sleep 1; done
             curl -fsS "http://127.0.0.1:$port/health"
           done
-          docker compose -f deploy/compose.yaml ps
+          docker compose -f deploy/compose.yaml ps -a
+          id="$(docker compose -f deploy/compose.yaml ps -a -q turn)"
+          test -n "$id"
+          test "$(docker inspect --format '{{.State.Running}}' "$id")" = true || { echo "coturn stopped before readiness"; exit 1; }
           ip route get 172.30.8.2 | tee "$A08_EVIDENCE_DIR/turn-route.txt"
-          docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose -f deploy/compose.yaml ps -q turn)" | tee "$A08_EVIDENCE_DIR/turn-address.txt"
+          docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$id" | tee "$A08_EVIDENCE_DIR/turn-address.txt"
+          test "$(cat "$A08_EVIDENCE_DIR/turn-address.txt")" = 172.30.8.2
+          docker exec "$id" /bin/sh -c 'grep -E "^Cap(Bnd|Eff|Prm):|^NoNewPrivs:" /proc/1/status' | tee "$A08_EVIDENCE_DIR/turn-process-caps.txt"
+          # The smoke begins with a bounded real UDP Binding readiness check.
           python smoke.py --turn 2>&1 | tee "$A08_EVIDENCE_DIR/turn.log"
       - uses: actions/upload-artifact@v4
         if: always()
