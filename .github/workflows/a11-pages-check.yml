@@ -6,6 +6,7 @@ on:
       - 'tools/qa/pages_acceptance.py'
       - 'tools/qa/pages_live.py'
       - 'tools/qa/pages_live_catalog.py'
+      - 'tools/qa/select_pages_deployment.py'
       - '.github/workflows/a11-pages-check.yml'
   workflow_dispatch:
 permissions:
@@ -58,9 +59,14 @@ jobs:
       - run: |
           python -m pip install playwright==1.51.0
           python -m playwright install --with-deps chromium firefox
+      - name: Pin latest completed owner-main Pages deployment from Actions
+        id: deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/qa/select_pages_deployment.py live-evidence/deployment.json
       - uses: actions/checkout@v4
         with:
-          ref: 98c5746bdd3f57419ef415120889834dccbad268
+          ref: ${{ steps.deployment.outputs.sha }}
           path: publication
           persist-credentials: false
       - uses: actions/download-artifact@v4
@@ -69,17 +75,21 @@ jobs:
           run-id: 46753837585
           github-token: ${{ github.token }}
           path: reference/strata
-      - run: python tools/qa/pages_live.py 98c5746bdd3f57419ef415120889834dccbad268 live-evidence
-      - name: Live catalog byte integrity and twelve actual browser cases
-        if: always()
+      - name: Verify live legacy root against independently pinned deployment
         env:
+          EXPECTED_DEPLOY_SHA: ${{ steps.deployment.outputs.sha }}
+        run: python tools/qa/pages_live.py "$EXPECTED_DEPLOY_SHA" live-evidence
+      - name: Live catalog byte integrity and twelve actual browser cases
+        if: ${{ always() && steps.deployment.outcome == 'success' }}
+        env:
+          EXPECTED_DEPLOY_SHA: ${{ steps.deployment.outputs.sha }}
           LIBGL_ALWAYS_SOFTWARE: "1"
           MOZ_WEBRENDER: "1"
           PYTHONPATH: publication/tools/qa
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb xauth libgl1-mesa-dri mesa-utils
-          xvfb-run -a -s "-screen 0 1600x1000x24" python tools/qa/pages_live_catalog.py reference/strata 98c5746bdd3f57419ef415120889834dccbad268 live-evidence/catalog
+          xvfb-run -a -s "-screen 0 1600x1000x24" python tools/qa/pages_live_catalog.py reference/strata "$EXPECTED_DEPLOY_SHA" live-evidence/catalog
       - uses: actions/upload-artifact@v4
         if: always()
         with:

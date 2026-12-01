@@ -47,6 +47,9 @@ with sync_playwright() as pw:
                         entry.update(status=response.status,headers=response.headers)
                         need(response.status==200,"HTTP "+str(response.status)+" "+url)
                         body=response.body(); entry["sha256"]=digest(body);entry["length"]=len(body)
+                        # Record actual root bytes even if identity validation fails.
+                        if not path.startswith("experiments/"):
+                            live_root[path]=entry["sha256"]
                         if path.endswith(".wasm"):
                             need("application/wasm" in response.headers.get("content-type","") and body[:4]==b"\x00asm","invalid WASM "+url)
                         if path=="build.json":
@@ -58,8 +61,6 @@ with sync_playwright() as pw:
                             report["catalog_root_sha256"]=catalog["legacy_root_sha256"]
                         else:
                             need(body==(site/path).read_bytes(),"byte mismatch "+url)
-                        if not path.startswith("experiments/"):
-                            live_root[path]=digest(body)
                     except Exception as e:
                         entry["error"]=str(e);failed.append(name+"/"+path);report["status"]="fail"
                 # .nojekyll is intentionally hidden on some hosts; verify its
