@@ -6,17 +6,17 @@ pub const GUTTER: usize = 2;
 pub const STRIDE: usize = TILE + GUTTER * 2;
 pub const WIDTH: usize = STRIDE * 6;
 pub const HEIGHT: usize = STRIDE * 3;
-pub const VISUAL_VERSION: u32 = 1;
+pub const VISUAL_VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[repr(u8)]
+#[repr(u16)]
 pub enum Material {
-    Concrete,
-    PanelJoint,
-    Asphalt,
-    Steel,
-    Glass,
-    Paint,
+    Concrete = 1,
+    PanelJoint = 2,
+    Asphalt = 3,
+    Steel = 4,
+    Glass = 5,
+    Paint = 6,
 }
 pub const MATERIALS: [Material; 6] = [
     Material::Concrete,
@@ -26,6 +26,36 @@ pub const MATERIALS: [Material; 6] = [
     Material::Glass,
     Material::Paint,
 ];
+
+/// C1 scalar registry; the common type remains owned by A01.
+impl TryFrom<u16> for Material {
+    type Error = UnknownMaterial;
+
+    fn try_from(id: u16) -> Result<Self, Self::Error> {
+        match id {
+            1 => Ok(Self::Concrete),
+            2 => Ok(Self::PanelJoint),
+            3 => Ok(Self::Asphalt),
+            4 => Ok(Self::Steel),
+            5 => Ok(Self::Glass),
+            6 => Ok(Self::Paint),
+            _ => Err(UnknownMaterial),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct UnknownMaterial;
+
+impl Material {
+    pub fn id(self) -> u16 {
+        self as u16
+    }
+
+    fn column(self) -> usize {
+        usize::from(self.id() - 1)
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Exposure {
@@ -195,14 +225,15 @@ fn blend(a: [u8; 3], b: [i32; 3], alpha: i32) -> [u8; 3] {
     std::array::from_fn(|i| byte((i32::from(a[i]) * (1000 - t) + b[i] * t) / 1000))
 }
 fn sample(seed: u64, m: Material, w: Weathering, x: usize, y: usize) -> ([u8; 3], u8) {
-    let seed = mix(seed ^ (m as u64 + 1) ^ (u64::from(VISUAL_VERSION) << 32));
+    let seed = mix(seed ^ u64::from(m.id()) ^ (u64::from(VISUAL_VERSION) << 32));
     let fine = hash(seed, x, y, 1) - 128;
     let coarse = noise(seed, x, y, 16, 2);
     let patch = noise(seed, x, y, 4, 3);
-    let streak = noise(seed, x, y / 4, 4, 4);
+    // Periodic, elongated runoff channels with a slow vertical variation.
+    let streak = (noise(seed, x, 0, 4, 4) * 3 + noise(seed, x, y, 16, 5)) / 4;
     let wear = i32::from(w.wear);
     let wet = i32::from(w.wetness);
-    let stain = ((coarse + streak - 240).max(0) * wear) / 4200;
+    let stain = ((coarse + streak - 220).max(0) * wear) / 3000;
     let rust = ((patch + coarse + wear / 3 - 350).max(0) * wear / 160).min(1000);
     let mut rough = match m {
         Material::Concrete => 205,
@@ -246,10 +277,10 @@ fn sample(seed: u64, m: Material, w: Weathering, x: usize, y: usize) -> ([u8; 3]
             )
         }
         Material::Paint => {
-            let peel = ((patch + coarse + wear / 3 - 365).max(0) * wear / 140).min(1000);
+            let peel = ((patch + coarse + wear / 2 - 340).max(0) * wear / 100).min(1000);
             rough += peel / 14;
             blend(
-                tone([175, 177, 164], fine / 16 - stain / 3),
+                tone([175, 177, 164], fine / 16 - stain / 3 - wear / 30),
                 [109, 112, 105],
                 peel,
             )
@@ -272,7 +303,7 @@ pub fn tile_origin(material: Material, row: usize) -> Option<(usize, usize)> {
     if row >= 3 {
         return None;
     }
-    Some((material as usize * STRIDE + GUTTER, row * STRIDE + GUTTER))
+    Some((material.column() * STRIDE + GUTTER, row * STRIDE + GUTTER))
 }
 pub fn atlas(seed: u64, inputs: [Exposure; 3]) -> Result<Atlas, InputError> {
     for input in inputs {
@@ -288,7 +319,7 @@ pub fn atlas(seed: u64, inputs: [Exposure; 3]) -> Result<Atlas, InputError> {
                     let x = (px + TILE - GUTTER) % TILE;
                     let y = (py + TILE - GUTTER) % TILE;
                     let (rgb, rough) = sample(seed, m, w, x, y);
-                    let i = (row * STRIDE + py) * WIDTH + m as usize * STRIDE + px;
+                    let i = (row * STRIDE + py) * WIDTH + m.column() * STRIDE + px;
                     rgba[i * 4..i * 4 + 3].copy_from_slice(&rgb);
                     rgba[i * 4 + 3] = 255;
                     roughness[i] = rough;
@@ -302,6 +333,20 @@ pub fn atlas(seed: u64, inputs: [Exposure; 3]) -> Result<Atlas, InputError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn c1_material_registry() {
+        for (i, material) in MATERIALS.into_iter().enumerate() {
+            assert_eq!(material.id(), i as u16 + 1);
+            assert_eq!(Material::try_from(material.id()), Ok(material));
+            assert_eq!(
+                tile_origin(material, 0),
+                Some((i * STRIDE + GUTTER, GUTTER))
+            );
+        }
+        for id in [0, 7, u16::MAX] {
+            assert_eq!(Material::try_from(id), Err(UnknownMaterial));
+        }
+    }
     #[test]
     fn bounded_and_monotonic() {
         for m in MATERIALS {
