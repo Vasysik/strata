@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'tools/qa/s1_staged.py'
+      - 'tools/qa/s1_resume_004.py'
+      - 'tools/qa/finalize_evidence.py'
       - 'tools/qa/candidates/004-approved.json'
       - 'tools/qa/s1_records.rs'
       - 'tools/qa/s1_nature.rs'
@@ -53,13 +55,23 @@ jobs:
           run-id: 46748978927
           name: a09-eb5dce2-native-wasm-browser
           path: ${{ runner.temp }}/s1-external/storage
-      - name: Stage immutable sources and run dependency gates
+      - name: Download frozen official 004 outputs
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46757458056
+          name: s1-staged-6e40b4a87c46e0791683461d10c4ce9c071b427c
+          path: ${{ runner.temp }}/s1-frozen
+      - name: Resume immutable 004 with two scoped link diagnostics
         env:
           RUSTUP_TOOLCHAIN: '1.85.1'
           S1_EXTERNAL_ARTIFACTS: ${{ runner.temp }}/s1-external
         run: |
           set -o pipefail
-          python -u tools/qa/s1_staged.py tools/qa/candidates/004-approved.json "$RUNNER_TEMP/s1" evidence 2>&1 | tee evidence/pipeline.log
+          python -u tools/qa/s1_resume_004.py tools/qa/candidates/004-approved.json "$RUNNER_TEMP/s1" evidence "$RUNNER_TEMP/s1-frozen" 2>&1 | tee evidence/pipeline.log
+      - name: Finalize checksums after pipeline and tee exit
+        if: always()
+        run: python3 tools/qa/finalize_evidence.py evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:
