@@ -182,3 +182,76 @@ inferring TURN usage from the setting. Default smoke additionally rejects a
 forged Ed25519 proof in a real browser context. Docker/Compose and new
 browser scenarios are not executed in current environment. No physical
 network partition, independent operators or public deploy claimed.
+
+## Iteration 4 — browser crypto compatibility and E1 review
+
+Actual job 142974926168 (cf5c0aa): strict Rustfmt, 8/8 Rust tests, native
+build, strict Clippy and JS parse PASS; all three browsers fail at
+SubtleCrypto.generateKey Ed25519 NotSupportedError.
+Actual follow-up 142981095437 (bd0c426): same native checks PASS; Chromium
+134.0.6998.35 and Playwright 1.51.0 fail explicit browser crypto preflight.
+Chromium supports Ed25519 WebCrypto starting with version 137. A08 pins
+Playwright 1.55.0 / Chromium 140 for supported-browser testing:
+```sh
+python3 -m pip install -r requirements-ci.txt
+python3 -m playwright install --with-deps chromium
+cargo build --locked
+node e1-test.cjs
+python3 smoke.py
+```
+No auth bypass or test skip. A11 must install this pin before running A08.
+A09 also supplies actual Rust/WASM Ed25519 session proof operations:
+publicKey(seed), signSessionProof(seed,188-byte proof), verifySessionProof.
+A10 may inject its initialized A09 EventCodec as config.proofCodec; browser
+uses it if native Ed25519 reports NotSupportedError. forceWasmProof is for
+the staged verification. Seed is generated with CSPRNG, held in a JS
+closure and zeroed on disconnect; not a nonextractable WebCrypto key.
+Native keys stay nonextractable. No auth downgrade, no fallback on bad
+signature. A09 WASM provider is currently C1 proof only; E1 receipt
+signing requires supported native Ed25519 until reviewed A09 receipt API.
+
+E1 exact 7b39438 approved for implementation by A00; public S1 capability
+still zero, no production trust activation. Load web/e1.js before client.js
+for explicit loopback-only review mode. Config reviewE1={storage,operatorGroups,
+identity?,onReceipt?,onState?}, where operatorGroups is Map of pinned Ed25519
+public-key hex to independent group identifier, identity is configured
+nonextractable keypair, and storage implements A09 typed inventory(region,
+cursor,snapshot), wants(region,entries), exactFrame(region,entry),
+durableBatch(region,found). Typed inventory and batch evidence mapping are
+documented in A09. A08 does not implement a second STSE codec or persistence.
+Call syncRegionForReview(peerId,[rxBigInt,rzBigInt]) only on negotiated
+peer. Receipts signed over exact E1 session context; request numbers,
+round nonces, cursors, scope, lengths, batch digest, operator pins,
+counters, backpressure, expiry and restart limits checked. Nonpersisted
+evidence does not authorize removal; scan-complete is not applied or
+replicated. No outbox deletion in A08. No production receipt issuer.
+The review adapter requires actual A09 persistence; no fake storage.
+
+Current staging pins A01 0445e34, A07 f8aee56, A09 dc2267a (see stage.py).
+Stage builds actual A09 locked WASM separately and exposes it for forced
+C1 proof test. It also builds native e1-storage local acceptance adapter
+(no listener), calling A09 Replica::inventory/wants/exact_frame/durable_batch.
+A09 currently pins an earlier A01 Git identity; bridge decodes the SAME
+160-byte canonical manifest through A09 exported API and checks WorldId,
+rather than casting distinct Rust types; root convergence remains required.
+```sh
+python3 integration/stage.py --a01 /path/a01 --a07 /path/a07 --a09 /path/a09 --out /tmp/a08-stage
+node integration/e1-storage-test.cjs /tmp/a08-stage
+python3 integration/browser.py /tmp/a08-stage
+python3 integration/browser.py /tmp/a08-stage --a09-proof
+```
+E1 storage test pumps exact encoded E1 messages in a bounded ordered
+in-process queue; calls real A09 native durable snapshot transactions,
+checks signature/receipt, reload, exact signed frame and tamper/replay.
+NOT actual WebRTC replication; staged browser tests separately exercise
+real RTC signed STSE kind5 and both C1 proof providers across local partition.
+E1 production activation/real RTC E1 durable replication/independent
+operators remain blocked until actual acceptance. TURN only via separate
+Compose gate, see deploy/README.md. No external service deployed.
+Local V8 exact E1 codec checks: 31 assertions (all five max sizes, invalid
+lengths/order/status, page continuation, replay/expiry). Independent Node22
+WebCrypto test verified bilateral C1 and E1 receipt transcript, wrong key,
+swapped nonce and tampered receipt status rejected. Committed Node test
+with actual signatures, staged native/WASM/browser/Compose still requires
+A11; local Cargo/Docker unavailable and Chromium loopback navigation
+blocked by administrator. Do not equate baseline CI with scoped acceptance.
