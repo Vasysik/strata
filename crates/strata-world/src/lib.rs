@@ -159,3 +159,6 @@ impl ObjectKey {
 
 /// Development fixtures only; not a production genesis.
 pub mod fixture;
+
+/// Shared canonical S1 record types and codecs.
+pub mod records;
