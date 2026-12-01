@@ -122,6 +122,7 @@ pub fn pose(
     })
 }
 
+#[derive(Clone, Debug)]
 pub struct Collider {
     pub id: Id,
     pub component: Id,
@@ -133,6 +134,7 @@ pub struct Collider {
     pub vertices: Vec<Cm>,
 }
 
+#[derive(Clone, Debug)]
 pub struct Portal {
     pub id: Id,
     pub from: Id,
@@ -144,6 +146,7 @@ pub struct Portal {
     pub waypoints: Vec<Cm>,
 }
 
+#[derive(Clone, Debug)]
 pub struct TerrainTile {
     pub chunk: [i64; 2],
     pub origin: Cm,
@@ -216,43 +219,56 @@ pub fn world(
         }
     }
     if let Some((tile, expected)) = terrain {
-        if tile.source_hash != expected || expected == [0; 32] {
-            return Err(Error::SourceMismatch);
+        append_terrain(frame, tile, expected, &mut solids)?;
+    }
+    Ok(World::new(solids, ladders))
+}
+
+pub(crate) fn append_terrain(
+    frame: Frame,
+    tile: &TerrainTile,
+    expected: Id,
+    solids: &mut Vec<Solid>,
+) -> Result<(), Error> {
+    if tile.source_hash != expected || expected == [0; 32] {
+        return Err(Error::SourceMismatch);
+    }
+    if tile.step_cm != 1000
+        || !matches!(tile.material, 1 | 3)
+        || tile.layer > 1
+        || tile.origin[1] != 0
+        || tile.chunk[0].checked_mul(10_000) != Some(tile.origin[0])
+        || tile.chunk[1].checked_mul(10_000) != Some(tile.origin[2])
+    {
+        return Err(Error::Bounds);
+    }
+    let mut points = Vec::with_capacity(121);
+    for z in 0..11 {
+        for x in 0..11 {
+            points.push(frame.local(
+                tile.origin,
+                [x as i64 * 1000, tile.heights[z * 11 + x], z as i64 * 1000],
+            )?);
         }
-        if tile.step_cm != 1000
-            || !matches!(tile.material, 1 | 3)
-            || tile.layer > 1
-            || tile.origin[1] != 0
-            || tile.chunk[0].checked_mul(10_000) != Some(tile.origin[0])
-            || tile.chunk[1].checked_mul(10_000) != Some(tile.origin[2])
-        {
-            return Err(Error::Bounds);
-        }
-        let mut points = Vec::with_capacity(121);
-        for z in 0..11 {
-            for x in 0..11 {
-                points.push(frame.local(
-                    tile.origin,
-                    [x as i64 * 1000, tile.heights[z * 11 + x], z as i64 * 1000],
-                )?);
-            }
-        }
-        // C1 exact top triangles. Each extends down to a common local bottom
-        // for the existing convex sweep. Expanded halfspaces are conservative
-        // near triangle edges; seam traversal still needs physical validation.
-        let bottom = points.iter().map(|p| p.1).fold(f64::INFINITY, f64::min) - 50.;
-        for z in 0..10 {
-            for x in 0..10 {
-                let a = z * 11 + x;
-                let b = a + 1;
-                let c = a + 11;
-                let d = c + 1;
-                solids.push(triangle(points[a], points[c], points[b], bottom));
-                solids.push(triangle(points[b], points[c], points[d], bottom));
+    }
+    // C1 exact top triangles. Each extends down to a common local bottom
+    // for the existing convex sweep. Expanded halfspaces are conservative
+    // near triangle edges; seam traversal still needs physical validation.
+    let bottom = points.iter().map(|p| p.1).fold(f64::INFINITY, f64::min) - 50.;
+    for z in 0..10 {
+        for x in 0..10 {
+            let a = z * 11 + x;
+            let b = a + 1;
+            let c = a + 11;
+            let d = c + 1;
+            for (a, b, c) in [(a, c, b), (b, c, d)] {
+                let mut solid = triangle(points[a], points[b], points[c], bottom);
+                solid.material = tile.material;
+                solids.push(solid);
             }
         }
     }
-    Ok(World::new(solids, ladders))
+    Ok(())
 }
 
 fn cross(a: V, b: V) -> V {
