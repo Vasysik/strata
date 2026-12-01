@@ -244,7 +244,7 @@ impl SceneInput {
             .collect::<Result<Vec<_>, Error>>()?;
         let world = World::new(world.solids, world.ladders);
         let spawn = self.frame.local(self.spawn, [0; 3])?;
-        let player = Controller::spawn(&world, spawn).ok_or(Error::Bounds)?;
+        let player = Controller::spawn_near(&world, spawn).ok_or(Error::Bounds)?;
         // Do not accept a fallback spawn on another floor or far from the road.
         if (player.position() - spawn).len() > 0.5 {
             return Err(Error::Bounds);

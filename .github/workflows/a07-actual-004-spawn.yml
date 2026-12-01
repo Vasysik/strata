@@ -1,0 +1,144 @@
+name: A07 actual 004 spawn regression
+on:
+  push:
+    branches: [work/a07-s1-spawn-bounds]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  actual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown
+      - uses: actions/download-artifact@v4
+        with:
+          name: s1-staged-a41f7f4315901734d5cfe12f14753b40792e7b2c
+          run-id: 46767684477
+          github-token: ${{ github.token }}
+          path: actual
+      - uses: actions/download-artifact@v4
+        with:
+          name: s1-staged-d359ccb6ba92bad9c4cd5d2c447c1c447cfc6e86
+          run-id: 46765808070
+          github-token: ${{ github.token }}
+          path: original
+      - uses: actions/download-artifact@v4
+        with:
+          name: a07-pr20-f8aee56bf7686a0b277de67567821b6c39860531-ubuntu-24.04
+          run-id: 46741907844
+          github-token: ${{ github.token }}
+          path: accepted
+      - name: Verify unchanged producer bytes and reproduce accepted WASM failure
+        run: |
+          set -euxo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/source.txt
+          python - <<'PY'
+          import hashlib,json,pathlib
+          for directory,count in [('actual',220),('original',240)]:
+              root=pathlib.Path(directory)
+              hashes=json.loads((root/'hashes.json').read_text())
+              assert len(hashes)==count
+              for name,digest in hashes.items():
+                  assert hashlib.sha256((root/name).read_bytes()).hexdigest()==digest,name
+          for name,digest in [('physics-scene.json','dc02a6022a4b9971466b76b1785fb26c1ad23ccf9dec4bebf5511b7e61dfa785')]:
+              assert hashlib.sha256((pathlib.Path('actual/building')/name).read_bytes()).hexdigest()==digest
+          for name in ['physics-scene.json','renderer-sources-native.json','route.json','building.c1','manifest.bin','route-plan.csv']:
+              assert (pathlib.Path('actual/building')/name).read_bytes()==(pathlib.Path('original/building')/name).read_bytes(),name
+          print('220/220 and 240/240 original hashes, exact actual scene/route/plan bytes')
+          PY
+          echo '634d084897a911de10891170acc11ea64682d01c613bae51dbf93c41d86215d5  accepted/physics-site/strata_a07_controller.wasm' | sha256sum -c
+          node experiments/agent-07/integration/actual-004.mjs actual/building evidence accepted/physics-site/strata_a07_controller.wasm | tee evidence/accepted-wasm.log
+      - name: Instrument accepted native in disposable copy, prove exact Bounds branch
+        run: |
+          set -euxo pipefail
+          git archive 353f7911ae0837d11cb3d443437523cf65e6d57c experiments/agent-07 | tar -x -C "$RUNNER_TEMP"
+          old="$RUNNER_TEMP/experiments/agent-07"
+          mkdir -p "$old/examples"
+          cp experiments/agent-07/examples/actual_004.rs "$old/examples/"
+          python - "$old" <<'PY'
+          import pathlib,sys
+          root=pathlib.Path(sys.argv[1])
+          p=root/'src/scene.rs'
+          s=p.read_text()
+          a='if (player.position() - spawn).len() > 0.5 {'
+          assert s.count(a)==1
+          p.write_text(s.replace(a,'eprintln!("FULL actual anchor={:?} landed={:?} displacement={:.12}", spawn, player.position(), (player.position()-spawn).len());\n        '+a))
+          p=root/'src/lib.rs'
+          s=p.read_text()
+          a='if let Some(q) = self.land(p, h, 5.) {\n                                return Some(q);'
+          assert s.count(a)==1
+          p.write_text(s.replace(a,'if let Some(q) = self.land(p, h, 5.) {\n                                eprintln!("first candidate {:?}, anchor free={}, landed {:?}",p,self.free(anchor,h),q);\n                                return Some(q);'))
+          PY
+          set +e
+          cargo +1.85.1 run --manifest-path "$old/Cargo.toml" --locked --release --example actual_004 -- "$PWD/evidence/scene.as07" spawn-only 2>&1 | tee evidence/accepted-native.log
+          status=${PIPESTATUS[0]}
+          set -e
+          test "$status" -ne 0
+          grep -F 'FULL actual anchor=' evidence/accepted-native.log
+          grep -F 'actual full SceneInput::build: Bounds' evidence/accepted-native.log
+      - name: Strict native and WASM gates
+        working-directory: experiments/agent-07
+        run: |
+          set -euxo pipefail
+          cargo +1.85.1 fmt --all -- --check
+          cargo +1.85.1 test --locked --workspace
+          cargo +1.85.1 build --locked --workspace
+          cargo +1.85.1 clippy --locked --workspace --all-targets -- -D warnings
+          cargo +1.85.1 build --locked --lib --target wasm32-unknown-unknown
+          cargo +1.85.1 build --locked --release --lib --target wasm32-unknown-unknown
+          node web/scene-smoke.mjs target/wasm32-unknown-unknown/release/strata_a07_controller.wasm
+      - name: Actual full-scene native spawn regression and route
+        run: |
+          set -euxo pipefail
+          cargo +1.85.1 run --manifest-path experiments/agent-07/Cargo.toml --locked --release --example actual_004 -- "$PWD/evidence/scene.as07" spawn-only | tee evidence/fixed-spawn.log
+          set +e
+          cargo +1.85.1 run --manifest-path experiments/agent-07/Cargo.toml --locked --release --example actual_004 -- "$PWD/evidence/scene.as07" "$PWD/evidence/route.csv" "$PWD/evidence/native" 2>&1 | tee evidence/native-route.log
+          echo "${PIPESTATUS[0]}" > evidence/native-exit.txt
+      - name: Actual WASM route with frozen CPU catalog (not GPU acceptance)
+        run: |
+          set -euxo pipefail
+          a=experiments/agent-07
+          mkdir -p evidence/physics-site
+          cp actual/building/renderer-sources-native.json evidence/native/
+          cp "$a"/web/* evidence/physics-site/
+          cp "$a/target/wasm32-unknown-unknown/release/strata_a07_controller.wasm" evidence/physics-site/
+          sha256sum evidence/physics-site/strata_a07_controller.wasm > evidence/wasm.sha256
+          set +e
+          node "$a/web/s1-route.mjs" evidence/physics-site/strata_a07_controller.wasm actual/building/physics-scene.json actual/building/renderer-sources-native.json actual/building/route.json evidence/wasm 2>&1 | tee evidence/wasm-route.log
+          echo "${PIPESTATUS[0]}" > evidence/wasm-exit.txt
+      - name: Browser prerequisites
+        run: |
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps chromium
+      - name: Chromium route and existing smoke
+        run: |
+          set -euxo pipefail
+          python -m http.server 8087 --directory evidence/physics-site > evidence/http.log 2>&1 &
+          for i in {1..20}; do curl -fsS http://127.0.0.1:8087/ >/dev/null && break; sleep 1; done
+          python experiments/agent-07/web/smoke.py http://127.0.0.1:8087/ evidence/physics.png
+          set +e
+          python experiments/agent-07/web/s1-browser-route.py http://127.0.0.1:8087/ actual/building/physics-scene.json actual/building/renderer-sources-native.json actual/building/route.json evidence/chromium 2>&1 | tee evidence/chromium-route.log
+          echo "${PIPESTATUS[0]}" > evidence/chromium-exit.txt
+      - name: Strict route result
+        run: |
+          set -euxo pipefail
+          test "$(cat evidence/native-exit.txt)" = 0
+          test "$(cat evidence/wasm-exit.txt)" = 0
+          test "$(cat evidence/chromium-exit.txt)" = 0
+          python experiments/agent-07/web/compare-route.py evidence/native evidence/chromium actual/building/renderer-sources-native.json > evidence/parity-cpu-diagnostic.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a07-actual-004-spawn-${{ github.sha }}
+          path: evidence

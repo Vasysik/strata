@@ -328,6 +328,34 @@ impl World {
         }
         None
     }
+    // Apply the existing 0.5 m admission policy to the *landed* feet, not
+    // to the search position. Try the anchor column at every existing height
+    // before considering lateral candidates. SKIN remains part of distance.
+    fn safe_spawn_near(&self, anchor: V, h: f64) -> Option<V> {
+        if !anchor.valid() {
+            return None;
+        }
+        for ring in 0_i32..=1 {
+            for dy in [0., 0.5, 1., 2., 4.] {
+                for x in -ring..=ring {
+                    for z in -ring..=ring {
+                        if x.abs().max(z.abs()) != ring {
+                            continue;
+                        }
+                        let p = anchor + V(x as f64 * 0.5, dy, z as f64 * 0.5);
+                        if self.free(p, h) {
+                            if let Some(q) = self.land(p, h, 5.) {
+                                if (q - anchor).len() <= 0.5 {
+                                    return Some(q);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -364,7 +392,18 @@ pub struct Controller {
 impl Controller {
     pub fn spawn(world: &World, anchor: V) -> Option<Self> {
         let pos = world.safe_spawn(anchor, STAND)?;
-        Some(Self {
+        Some(Self::at_spawn(anchor, pos))
+    }
+
+    // Only scene admission uses the strict road-anchor budget. Legacy spawn
+    // and recovery retain their original search and ordering.
+    fn spawn_near(world: &World, anchor: V) -> Option<Self> {
+        let pos = world.safe_spawn_near(anchor, STAND)?;
+        Some(Self::at_spawn(anchor, pos))
+    }
+
+    fn at_spawn(anchor: V, pos: V) -> Self {
+        Self {
             pos,
             vy: 0.,
             height: STAND,
@@ -376,7 +415,7 @@ impl Controller {
             jump_held: false,
             climbing: false,
             recovery_count: 0,
-        })
+        }
     }
     pub fn position(&self) -> V {
         self.pos
@@ -738,6 +777,23 @@ mod tests {
         assert!(Controller::spawn(&w, V(f64::NAN, 0., 0.)).is_none());
         assert!(Controller::spawn(&w, V(9000., 0., 9000.)).is_none());
     }
+    #[test]
+    fn bounded_scene_spawn_prefers_anchor_and_keeps_skin_in_budget() {
+        let w = World::from_local_boxes(&[
+            (V(-10., -1., -10.), V(10., 0., 10.)),
+            (V(-0.2, 0., -0.2), V(0.2, 0.1, 0.2)),
+        ])
+        .unwrap();
+        let c = Controller::spawn_near(&w, V(0., 0., 0.)).unwrap();
+        assert_eq!(c.position().0, 0.);
+        assert_eq!(c.position().2, 0.);
+        assert!((c.position().1 - 0.1001).abs() < EPS);
+        assert!(w.free(c.position(), STAND));
+        assert_eq!(c.recovery_count(), 0);
+        let high = World::from_local_boxes(&[(V(-10., -1., -10.), V(10., 0.5, 10.))]).unwrap();
+        assert!(Controller::spawn_near(&high, V(0., 0., 0.)).is_none());
+    }
+
     #[test]
     fn fixture_door_and_jamb() {
         let w = World::fixture();
