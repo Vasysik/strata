@@ -1,4 +1,5 @@
 //! S1 native integration harness. Authoritative history lives in strata-history.
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use strata_core::{hex, Hash, Manifest};
@@ -6,7 +7,7 @@ use strata_math::{Aabb, Vec3};
 use strata_world::RegionKey;
 #[cfg(test)]
 use strata_world::Stage;
-use strata_world::records::{HistoryEvent, HistoryGraph, ParcelPlan, GradeOverlay as GradeBody, TerrainTile, TerrainRequest};
+use strata_world::records::{HistoryEvent, HistoryGraph, ParcelPlan, GradeOverlay as GradeBody, TerrainTile, TerrainRequest, TerrainQuery};
 use strata_a03_terrain::c1::{BasinTerrain, GradeOverlay};
 use strata_a03_c1::{basin, grade_from_shared, produce_query, produce_tile};
 #[cfg(test)]
@@ -44,22 +45,6 @@ fn overlay(m: &Manifest, terrain: &BasinTerrain, h: &History) -> Result<GradeOve
     grade_from_shared(m, terrain, 6, &patches).map_err(|e| format!("{e:?}"))
 }
 
-// Read the actual shared 10m triangles, not a second height generator.
-fn triangle_y(terrain: &BasinTerrain, world: Hash, epoch: u32, grade: &GradeOverlay,
-    cache: &mut BTreeMap<(i64, i64), Vec<i64>>, x: i64, z: i64) -> Option<i64> {
-    let (cx, cz) = (x.div_euclid(10_000), z.div_euclid(10_000));
-    let heights = match cache.entry((cx, cz)) {
-        std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
-        std::collections::btree_map::Entry::Vacant(e) => e.insert(terrain.tile_with_grade(world, (cx, cz), epoch, grade).ok()?.heights),
-    };
-    if heights.len() != 121 { return None; }
-    let (lx, lz) = (x.rem_euclid(10_000), z.rem_euclid(10_000));
-    let (tx, tz) = (i128::from(lx.rem_euclid(1000)), i128::from(lz.rem_euclid(1000)));
-    let a = ((lz / 1000) * 11 + lx / 1000) as usize;
-    let (a, b, c, d) = (i128::from(heights[a]), i128::from(heights[a+1]), i128::from(heights[a+11]), i128::from(heights[a+12]));
-    let sum = if tx + tz <= 1000 { a*(1000-tx-tz)+b*tx+c*tz } else { b*(1000-tz)+c*(1000-tx)+d*(tx+tz-1000) };
-    i64::try_from(sum.div_euclid(1000)).ok()
-}
 fn tile_keys(p: &Parcel, path: &[Vec3]) -> BTreeSet<(i64, i64)> {
     let mut keys: BTreeSet<_> = path.iter().map(|v| (v.x.div_euclid(10_000), v.z.div_euclid(10_000))).collect();
     for cz in (p.at.z - 1200).div_euclid(10_000)..=(p.at.z + 1200).div_euclid(10_000) {
@@ -69,54 +54,75 @@ fn tile_keys(p: &Parcel, path: &[Vec3]) -> BTreeSet<(i64, i64)> {
     }
     keys
 }
-fn approach(terrain: &BasinTerrain, world: Hash, epoch: u32, grade: &GradeOverlay, p: &Parcel) -> Option<Vec<Vec3>> {
+fn approach(
+    terrain: &BasinTerrain, world: Hash, epoch: u32, grade: &GradeOverlay, p: &Parcel,
+) -> Result<Vec<Vec3>, String> {
     let mut points = Vec::new();
-    let mut tiles = BTreeMap::new();
     let dx = p.entry.x - p.road_at.x;
     let dz = p.entry.z - p.road_at.z;
     let steps = (dx.unsigned_abs() + dz.unsigned_abs()).div_ceil(100).max(1) as i64;
+    let mesh = |x, z| terrain.mesh_surface_y(world, x, z, epoch, Some(grade))
+        .map_err(|e| format!("mesh-query:{e:?}"));
     for i in 0..=steps {
         let x = p.road_at.x + dx * i / steps;
         let z = p.road_at.z + dz * i / steps;
-        let s = terrain.query_with_grade(world, x, z, epoch, 1, grade).ok()?;
-        if s.water_y.is_some() || s.flood_risk >= 800 || s.slope_permille > 120 {
-            return None;
+        let s = terrain.query_with_grade(world, x, z, epoch, 1, grade)
+            .map_err(|e| format!("point-query:{e:?}"))?;
+        if s.water_y.is_some() || s.biome != 1 {
+            return Err(format!("water@{x},{z}"));
         }
-        let mesh_y = triangle_y(terrain, world, epoch, grade, &mut tiles, x, z)?;
-        if mesh_y.abs_diff(s.surface_y) > 5 {
-            return None;
+        if s.flood_risk >= 800 {
+            return Err(format!("flood:{}@{x},{z}", s.flood_risk));
         }
-        let v = Vec3 { x, y: mesh_y, z };
+        if s.slope_permille > 120 {
+            return Err(format!("natural-slope:{}@{x},{z}", s.slope_permille));
+        }
+        // A03's canonical triangle interpolation is the rendered/collision
+        // surface. A point delta may differ at half-open patch edges.
+        let v = Vec3 { x, y: mesh(x, z)?, z };
         if let Some(old) = points.last() {
             let old: &Vec3 = old;
             let run = (x - old.x).abs() + (z - old.z).abs();
-            if (v.y - old.y).abs() * 1000 > run * 120 {
-                return None;
+            let rise = (v.y - old.y).abs();
+            if rise * 1000 > run * 120 {
+                return Err(format!("mesh-slope:rise={rise}:run={run}@{x},{z}"));
             }
         }
         points.push(v);
     }
-    let end = points.last()?;
-    // Exact query at entrance; renderer triangle differs by at most 5cm.
-    let entry = terrain.query_with_grade(world, p.entry.x, p.entry.z, epoch, 1, grade).ok()?;
-    if entry.surface_y != p.entry.y || end.y.abs_diff(p.entry.y) > 5 {
-        return None;
+    let end = points.last().ok_or("empty-approach")?;
+    if end.y.abs_diff(p.entry.y) > 5 {
+        return Err(format!("entrance-mismatch:mesh={}:planned={}", end.y, p.entry.y));
+    }
+    if points[0] != p.road_at {
+        return Err("road-anchor-height-mismatch".into());
     }
     for dx in [-1100, 0, 1100] {
         for dz in [-1100, 0, 1100] {
-            let s = terrain.query_with_grade(world, p.at.x + dx, p.at.z + dz, epoch, 1, grade).ok()?;
-            if s.water_y.is_some() || (s.surface_y - p.entry.y).abs() > 100 {
-                return None;
+            let x = p.at.x + dx;
+            let z = p.at.z + dz;
+            let s = terrain.query_with_grade(world, x, z, epoch, 1, grade)
+                .map_err(|e| format!("pad-query:{e:?}"))?;
+            if s.water_y.is_some() || s.biome != 1 || s.flood_risk >= 800 {
+                return Err(format!("pad-water-or-flood@{x},{z}"));
+            }
+            let y = mesh(x, z)?;
+            if y.abs_diff(p.entry.y) > 100 {
+                return Err(format!("pad-height:mesh={y}:planned={}@{x},{z}", p.entry.y));
             }
         }
     }
-    Some(points)
+    Ok(points)
 }
 
 fn selected<'a>(terrain: &BasinTerrain, h: &'a History, grade: &GradeOverlay) -> Result<(&'a Parcel, Vec<Vec3>), String> {
-    h.parcels[6].iter().filter(|p| p.typology == 1)
-        .find_map(|p| approach(terrain, h.world, 6, grade, p).map(|path| (p, path)))
-        .ok_or_else(|| "S1 fixed pair has no panel-nine with sampled dry approach; revise shared manifest parameters, no fallback".into())
+    for p in h.parcels[6].iter().filter(|p| p.typology == 1) {
+        match approach(terrain, h.world, 6, grade, p) {
+            Ok(path) => return Ok((p, path)),
+            Err(reason) => eprintln!("A04_FINAL_PARCEL id={} status=rejected reason={reason}", hex(&p.id)),
+        }
+    }
+    Err("S1 fixed pair has no panel-nine with sampled dry approach; no fallback".into())
 }
 
 fn handoff(m: &Manifest, terrain: &BasinTerrain, h: &History) -> Result<String, String> {
@@ -203,7 +209,17 @@ fn export_records(m: &Manifest, terrain: &BasinTerrain, h: &History, dir: &std::
         return Err("parcel codec roundtrip mismatch".into());
     }
     write("selected-parcel.bin", &bytes)?;
-    write!(index, r#"],"world":"{}","selected_parcel":"{}","selected_history":"{}","parcel_hash":"{}","grade_bodies":["#, hex(&h.world), hex(&parcel.id), hex(&parcel.history), hex(&parcel.hash(m).map_err(|e| format!("{e:?}"))?)).unwrap();
+    let query = produce_query(m, terrain, TerrainRequest { x: chosen.at.x, z: chosen.at.z, epoch: 6, layer: 0 }, None)
+        .map_err(|e| format!("{e:?}"))?;
+    let query_bytes = query.encode(m).map_err(|e| format!("{e:?}"))?;
+    if TerrainQuery::decode(&query_bytes, m).map_err(|e| format!("{e:?}"))? != query {
+        return Err("selected terrain query roundtrip mismatch".into());
+    }
+    if query.sample.natural_y != chosen.at.y {
+        return Err("selected terrain natural center mismatch".into());
+    }
+    write("selected-terrain-query.bin", &query_bytes)?;
+    write!(index, r#"],"world":"{}","selected_parcel":"{}","selected_history":"{}","parcel_hash":"{}","terrain_query_hash":"{}","grade_bodies":["#, hex(&h.world), hex(&parcel.id), hex(&parcel.history), hex(&parcel.hash(m).map_err(|e| format!("{e:?}"))?), hex(&query.hash(m).map_err(|e| format!("{e:?}"))?)).unwrap();
     // A01 GradeOverlay has a local body codec, NOT a standalone C1 tag.
     for (i, g) in grade.patches().iter().enumerate() {
         let body = GradeBody { parcel: g.parcel, min_x: g.min_x, min_z: g.min_z, max_x: g.max_x, max_z: g.max_z, epoch: g.epoch, delta_cm: g.delta_cm };
@@ -290,18 +306,84 @@ fn json(m: &Manifest, l: &Landscape, h: &History, terrain: &BasinTerrain) -> Str
     out.push_str("]}");
     out
 }
-fn panel_ok(m: &Manifest, terrain: &BasinTerrain, p: &Parcel) -> bool {
-    let patch = GradeBody {
-        parcel: p.id, min_x: p.at.x - 1200, min_z: p.at.z - 1200,
-        max_x: p.at.x + 1200, max_z: p.at.z + 1200, epoch: p.epoch, delta_cm: p.grade,
-    };
-    grade_from_shared(m, terrain, p.epoch, &[patch]).ok()
-        .and_then(|g| approach(terrain, m.world_id().bytes(), p.epoch, &g, p)).is_some()
+// Stable minimum earthwork: test all allowed integer deltas in order of
+// absolute magnitude, negative before positive. Keep the existing +/-100cm
+// cap and route/pad limits. No grading outside the parcel.
+fn solve_panel_grade(m: &Manifest, terrain: &BasinTerrain, p: &Parcel) -> Result<i32, String> {
+    let mut rejections = BTreeMap::<String, usize>::new();
+    let mut last_reason = String::new();
+    for delta in std::iter::once(0).chain((1..=100).flat_map(|d| [-d, d])) {
+        let mut candidate = p.clone();
+        candidate.grade = delta;
+        candidate.entry.y = candidate.at.y + i64::from(delta);
+        let patch = GradeBody {
+            parcel: candidate.id, min_x: candidate.at.x - 1200, min_z: candidate.at.z - 1200,
+            max_x: candidate.at.x + 1200, max_z: candidate.at.z + 1200,
+            epoch: candidate.epoch, delta_cm: delta,
+        };
+        let grade = grade_from_shared(m, terrain, candidate.epoch, &[patch])
+            .map_err(|e| format!("grade:{e:?}"))?;
+        let y = terrain.mesh_surface_y(m.world_id().bytes(), candidate.entry.x, candidate.entry.z, candidate.epoch, Some(&grade))
+            .map_err(|e| format!("entrance-query:{e:?}"))?;
+        if y.abs_diff(candidate.entry.y) > 5 {
+            *rejections.entry("entrance-mismatch".into()).or_default() += 1;
+            last_reason = format!("entrance-mismatch:mesh={y}:planned={}", candidate.entry.y);
+            continue;
+        }
+        match approach(terrain, m.world_id().bytes(), candidate.epoch, &grade, &candidate) {
+            Ok(_) => return Ok(delta),
+            Err(reason) => {
+                let key = reason.split([':', '@']).next().unwrap_or("unknown").to_string();
+                *rejections.entry(key).or_default() += 1;
+                last_reason = reason;
+            }
+        }
+    }
+    Err(format!("all-201-deltas-rejected counts={rejections:?} last={last_reason}"))
 }
+
+type GradeCache = RefCell<BTreeMap<(i64, i64, i64, i64, u32), Result<i32, String>>>;
+
+fn panel_ok(m: &Manifest, terrain: &BasinTerrain, cache: &GradeCache, p: &mut Parcel) -> Result<(), String> {
+    let key = (p.cell.0, p.cell.1, p.road_at.x, p.road_at.z, p.epoch);
+    // Geometry is independent of settlement ID. A successful candidate is
+    // still checked against the complete final overlay set.
+    let result = cache.borrow_mut().entry(key)
+        .or_insert_with(|| solve_panel_grade(m, terrain, p)).clone();
+    p.grade = result?;
+    p.entry.y = p.at.y + i64::from(p.grade);
+    Ok(())
+}
+
 fn natural(m: &Manifest, terrain: &BasinTerrain, x: i64, z: i64) -> Result<strata_world::records::TerrainSample, String> {
     produce_query(m, terrain, TerrainRequest { x, z, epoch: 0, layer: 0 }, None)
         .map(|q| q.sample).map_err(|e| format!("{e:?}"))
 }
+fn generate(m: &Manifest, terrain: &BasinTerrain) -> Result<(Landscape, History), String> {
+    let query = |x, z| natural(m, terrain, x, z);
+    let cache = GradeCache::default();
+    let valid_panel = |p: &mut Parcel| panel_ok(m, terrain, &cache, p);
+    let mut history = None;
+    let landscape = landscape(m, &query, &mut |l| {
+        let h = simulate(m, l, false, &query, &valid_panel)?;
+        if h.parcels[1].len() != 2 || !h.parcels[3].iter().any(|p| p.typology == 1) {
+            eprintln!("A04_HISTORY status=rejected reason=missing-settlement-or-epoch3-panel");
+            return Ok(false);
+        }
+        let grade = overlay(m, terrain, &h)?;
+        match selected(terrain, &h, &grade) {
+            Ok((p, _)) => eprintln!("A04_HISTORY status=selected parcel={} history={}", hex(&p.id), hex(&p.history)),
+            Err(reason) => {
+                eprintln!("A04_HISTORY status=rejected reason={reason}");
+                return Ok(false);
+            }
+        }
+        history = Some(h);
+        Ok(true)
+    })?;
+    Ok((landscape, history.ok_or("selected history missing")?))
+}
+
 fn main() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.len() != 4 {
@@ -309,10 +391,8 @@ fn main() -> Result<(), String> {
     }
     let m = read_manifest(&args[0], &args[1], &args[2])?;
     let terrain = basin(&m).map_err(|e| format!("{e:?}"))?;
-    let query = |x, z| natural(&m, &terrain, x, z);
-    let valid_panel = |p: &Parcel| panel_ok(&m, &terrain, p);
-    let l = landscape(&m, &query)?;
-    let h = simulate(&m, &l, false, &query, &valid_panel)?;
+    eprintln!("A04_WORLD world={}", hex(&m.world_id().bytes()));
+    let (l, h) = generate(&m, &terrain)?;
     let handoff = handoff(&m, &terrain, &h)?;
     let dir = std::path::Path::new(&args[3]);
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -328,10 +408,10 @@ mod tests {
     fn actual_a03_pair_and_causality() {
         let m = read_manifest(&std::env::var("S1_MANIFEST").unwrap(), &std::env::var("S1_GENERATOR").unwrap(), &std::env::var("S1_PARAMS").unwrap()).unwrap();
         let terrain = basin(&m).unwrap();
+        let (l, h) = generate(&m, &terrain).unwrap();
         let query = |x,z| natural(&m, &terrain, x, z);
-        let valid_panel = |p: &Parcel| panel_ok(&m, &terrain, p);
-        let l = landscape(&m, &query).unwrap();
-        let h = simulate(&m, &l, false, &query, &valid_panel).unwrap();
+        let cache = GradeCache::default();
+        let valid_panel = |p: &mut Parcel| panel_ok(&m, &terrain, &cache, p);
         let reverse = simulate(&m, &l, true, &query, &valid_panel).unwrap();
         assert_eq!(json(&m, &l, &h, &terrain), json(&m, &l, &reverse, &terrain));
         assert!(l.road.iter().any(|p| p.0 == 0));
