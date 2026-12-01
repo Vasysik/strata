@@ -68,7 +68,8 @@ fn main() -> Result<(), String> {
         if id > 1 { out.push(','); }
         write!(out, r#"{{"id":{id},"x":{x},"y":{y},"width":64,"height":64}}"#).unwrap();
     }
-    out.push_str(r#"],"rooms":["#);
+    let origin = b.origin;
+    write!(out, r#"],"origin_cm":[{},{},{}],"rooms":["#, origin.x, origin.y, origin.z).unwrap();
     for (i, room) in b.rooms.iter().enumerate() {
         if i > 0 { out.push(','); }
         let a = room.bounds.min;
