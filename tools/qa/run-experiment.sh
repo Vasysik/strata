@@ -43,6 +43,7 @@ case "$id" in
   01)
     fixture=experiments/agent-01/fixtures/vectors.txt
     scripts=experiments/agent-01/scripts
+    run legacy-fmt cargo fmt --manifest-path prototype/core/Cargo.toml -- --check
     run oracle-syntax python3 -m py_compile "$scripts/oracle.py"
     capture oracle "$out/oracle.txt" python3 "$scripts/oracle.py"
     run oracle-golden cmp "$fixture" "$out/oracle.txt"
@@ -113,7 +114,11 @@ case "$id" in
   08) run js node --check web/client.js
       run network-smoke python3 smoke.py ;;
   09) run partitions cargo test --locked permutations_and_partition
-      run recovery cargo test --locked restart_and_corruption ;;
+      run recovery cargo test --locked restart_and_corruption
+      if grep -q "lock file.*needs to be updated" "$out/native-tests.log"; then
+        run diagnostic-lock cargo generate-lockfile
+        if [[ -f Cargo.lock ]]; then cp Cargo.lock "$out/diagnostic-Cargo.lock"; fi
+      fi ;;
   10) run js-app node --check app.mjs
       run js-stage node --check stage-3d.mjs
       run js-preview node preview-test.mjs

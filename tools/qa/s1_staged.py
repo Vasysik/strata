@@ -58,6 +58,8 @@ for agent,entry in sorted(pins["agents"].items()):
         paths=["docs/coordination","experiments/agent-00"]
     else:
         paths=["experiments/agent-"+agent]
+    listing=subprocess.check_output(["git","-C",str(repo),"ls-tree","-r",sha,"--",*paths],text=True)
+    assert listing and all(line.split()[0] in ("100644","100755") for line in listing.splitlines())
     # git archive contains only tracked paths from the immutable commit.
     p=subprocess.Popen(["git","-C",str(repo),"archive",sha,*paths],stdout=subprocess.PIPE)
     subprocess.run(["tar","-xf","-","-C",str(src)],stdin=p.stdout,check=True)
@@ -84,13 +86,18 @@ gate("manifest", [str(work/"manifest"),str(generator),str(params),str(manifest)]
 history=src/"experiments/agent-04/s1/main.rs"
 libs=["strata_core","strata_math","strata_world","strata_a03_terrain"]
 gate("history-fmt",["rustfmt","+1.85.1","--edition","2021","--check",str(history)])
+gate("natural-probe-build",rust(qa/"s1_nature.rs",work/"natural-probe",libs,("-C","opt-level=2")),requires=("manifest","nature-lib"))
+gate("natural-seam",["/usr/bin/time","-v",str(work/"natural-probe"),str(manifest),str(evidence)],requires=("natural-probe-build",))
 gate("history-build",rust(history,work/"history",libs,("-D","warnings","-C","opt-level=2")),requires=("manifest","nature-lib"))
 gate("history-test-build",rust(history,work/"history-tests",libs,("--test","-C","opt-level=2")),requires=("manifest","nature-lib"))
 henv=dict(env,S1_MANIFEST=str(manifest),S1_GENERATOR=str(generator),S1_PARAMS=str(params))
 gate("history-tests",[str(work/"history-tests")],requires=("history-test-build",),env=henv)
 graph=evidence/"history.json"
-gate("history-run",["/usr/bin/time","-v",str(work/"history"),str(manifest),str(generator),str(params)],requires=("history-build",),stdout=graph)
+records=evidence/"records"
+gate("history-run",["/usr/bin/time","-v",str(work/"history"),str(manifest),str(generator),str(params),str(records)],requires=("history-build",),stdout=graph)
 gate("history-invariants",[sys.executable,str(history.parent/"verify.py"),str(graph)],requires=("history-run",))
+gate("records-probe-build",rust(qa/"s1_records.rs",work/"records-probe",["strata_core","strata_world"]),requires=("core-locked",))
+gate("canonical-records",[str(work/"records-probe"),"history",str(manifest),str(records)],requires=("history-run","records-probe-build"),stdout=evidence/"record-hashes.tsv")
 # The actual graph contains A03 queried natural samples, no authored replacement.
 def checked_graph():
     g=json.loads(graph.read_text())
@@ -100,8 +107,15 @@ def checked_graph():
     assert any(p[0]==0 for p in g["trunk"]["cells"])
     candidates=sorted((p for p in g["epochs"][-1]["parcels"] if p["c1_typology"]==1),key=lambda p:p["id"])
     assert candidates,"no actual panel parcel"
-    return g,candidates[0]
-if state["history-invariants"]["status"]=="pass":
+    h=json.loads((records/"handoff.json").read_text())
+    assert h["world"]==g["world"] and bytes.fromhex(h["manifest"])==manifest.read_bytes()
+    assert (records/"manifest.bin").read_bytes()==manifest.read_bytes()
+    p=next(p for p in candidates if p["id"]==h["parcel"])
+    assert p["history"]==h["history"] and p["road"]==h["road"] and p["entrance"]==h["entrance"]
+    assert h["approach"] and abs(h["approach"][-1][1]-p["entrance"][1])<=5
+    assert h["engineered_tiles"] and all(len(t["natural"])==len(t["surface"])==121 and t["step_cm"]==1000 for t in h["engineered_tiles"])
+    return g,p
+if state["history-run"]["status"]=="pass" and state["canonical-records"]["status"]=="pass":
     try:
         g,p=checked_graph()
         (evidence/"parcel.json").write_text(json.dumps(p,indent=2))
@@ -124,7 +138,7 @@ if state["parcel"]["status"]=="pass" and state["building-build"]["status"]=="pas
     try:
         spec=importlib.util.spec_from_file_location("from_a04",a05/"from_a04.py")
         module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
-        fields=next(module.choose(g));assert fields[1]==p["id"]
+        fields=next(f for f in module.choose(g) if f[1]==p["id"])
         building.mkdir()
         gate("building-route",cargo("run","--locked","--manifest-path",str(a05/"Cargo.toml"),"--",manifest.read_bytes().hex(),*fields),src,env=dict(env,A05_OUT=str(building)))
     except Exception as e:
@@ -141,12 +155,17 @@ try:
 except Exception as e:
     state["shared-building-source"]={"status":"blocked" if not building.exists() else "fail","error":str(e)}
 save()
+gate("building-canonical",[str(work/"records-probe"),"building",str(manifest),str(records),str(building)],requires=("shared-building-source","parcel","records-probe-build"),stdout=evidence/"building-hash.tsv")
 a06=src/"experiments/agent-06"
-gate("matched-material-review",[sys.executable,"gallery.py",str(graph),str(building),str(evidence/"materials"),"--c1","--moisture","750","--exposure","850","--seed","42"],a06,requires=("shared-building-source","parcel"),env=env)
+if state["building-canonical"]["status"]=="pass":
+    seed=(evidence/"building-hash.tsv").read_text().splitlines()[-1].split("\t")[-1]
+    gate("matched-material-review",[sys.executable,"gallery.py",str(graph),str(building),str(evidence/"materials"),"--c1","--moisture","750","--exposure","850","--seed",seed],a06,requires=("building-canonical",),env=env)
+else:
+    gate("matched-material-review",requires=("building-canonical",))
 gate("material-browser",[sys.executable,"capture_gallery.py",str(evidence/"materials/index.html"),str(evidence/"materials/screens")],a06,requires=("matched-material-review",))
 # No fixture promotion: explicit missing real engineered terrain export, same tiles in renderer/physics,
 # approved visual seed, continuous return/seam route and composed A10 package are hard blockers.
-for name in ("engineered-terrain-source","canonical-material-seed","renderer-physics-terrain-match","continuous-roundtrip-route","s1-browser-package"):
+for name in ("engineered-terrain-consumed-by-both","actual-climate-and-acoustic-mapping","renderer-physics-terrain-match","continuous-roundtrip-route","s1-browser-package"):
     gate(name)
 state["scope"]={"status":"blocked","reason":"QA dev manifest parameters not frozen; no full shared S1 route or publishable game"}
 save()
