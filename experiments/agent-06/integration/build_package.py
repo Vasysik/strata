@@ -55,14 +55,15 @@ def checked_history(history, handoff, decoded, manifest, exposure):
     return rows, labels, event
 
 
-def review_inputs(handoff, decoded):
+def review_inputs(handoff, decoded, route_dir=None):
     actual = {tuple(t["chunk"]): t for t in decoded["terrain_tiles"]}
     expected = {tuple(t["chunk"]): t for t in handoff["engineered_tiles"]}
     if (len(actual) != len(decoded["terrain_tiles"]) or len(expected) != len(handoff["engineered_tiles"])
-            or set(actual) != set(expected) or not actual):
+            or not set(expected) <= set(actual) or not expected
+            or (route_dir is None and set(actual) != set(expected))):
         raise ValueError("A03/A04 engineered tile set mismatch")
-    for chunk, tile in actual.items():
-        if tile["heights"] != expected[chunk]["surface"] or expected[chunk]["step_cm"] != 1000:
+    for chunk, tile in expected.items():
+        if actual[chunk]["heights"] != tile["surface"] or tile["step_cm"] != 1000:
             raise ValueError("A03/A04 engineered heights mismatch")
     entry = handoff["entrance"]
     approach = handoff["approach"]
@@ -105,7 +106,7 @@ def main():
         args.terrain.resolve(), args.parcel.resolve(), args.history_record.resolve(),
         *(tile.resolve() for tile in args.tiles)])], text=True))
     rows, labels, _ = checked_history(history, handoff, decoded, manifest, args.exposure)
-    camera = review_inputs(handoff, decoded)
+    camera = review_inputs(handoff, decoded, args.route_dir)
     views, trace_sha = route_views(args.route_dir, decoded) if args.route_dir else ([], None)
     world, building, parcel, lineage, source = (id_text(decoded[k]) for k in
         ("world", "building", "parcel", "history", "source_hash"))
@@ -113,7 +114,7 @@ def main():
     if not 0 <= int(seed) < 2**64:
         raise ValueError("invalid C1 seed")
     out = args.out.resolve()
-    out.mkdir(parents=True, exist_ok=True)
+    out.mkdir(parents=True, exist_ok=False)
     subprocess.run(["cargo", "+1.85.1", "run", "--locked", "--release", "--",
                     str(out), seed, *[",".join(map(str, row)) for row in rows]],
                    cwd=HERE.parent, check=True)
