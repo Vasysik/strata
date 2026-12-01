@@ -17,3 +17,61 @@ The exact model and test functions were executed in a V8 tool isolate: 52 assert
 
 ## Limitations and integration
 LocalStorage is a temporary single-tab store; no cross-tab merge, account, signing, transport or replicated state. Shared notes are unsigned drafts (pending forever); local notes are private and not queued. Invalid saves are preserved rather than silently overwritten; export session to recover manually. Never import fixture IDs as production IDs. A04 supplies HistoryGraph with stable IDs and causal events; A07 supplies validated pose, surface contacts and camera/FOV; A02 supplies rendering and visibility; A01 exports Rust/WASM gameplay state; A09 supplies IndexedDB signed outbox and verified replica acknowledgements; A08 connection state. Replace model, not the renderer. FOV, pointer lock, continuous movement, spatial occlusion/reverb, actual 3D atlas, and cooperative discovery remain open. Audio approximates distance attenuation/stereo pan and indoor/exterior gain, not real geometry. The reduced-motion setting has no animated content to suppress. Accessibility not audited. Rollback: discard experiment branch, no production or prototype migration. Next: contract review, A11 E2E, replace fixture with integrated pose/history and signed outbox.
+
+## Iteration 2: playable legacy 3D composition (not S1)
+
+C1 logical interfaces reviewed and ACK posted in #22. Existing 2D fixture and tests retained.
+Current A02 camera is an orbit and its facade is solid; A07 controller uses different collision geometry;
+A04 fixture coordinates cannot legitimately be joined to the legacy city. A08/A09 C1 browser bridge not available
+at reviewed heads. This experiment therefore stages the **existing prototype engine** with a pinned Git blob
+and replaces only the browser input, pause, quality/FOV hooks and old networking glue in the staged copy.
+No renderer, terrain, collider or network implementation is duplicated in git. No changes to prototype/main.
+The legacy terrain JS fallback remains explicit; Rust height WASM is copied if present, not claimed when absent.
+
+From repository root, with Node 22:
+
+```sh
+node experiments/agent-10/test.mjs
+node experiments/agent-10/preview-test.mjs
+node --check experiments/agent-10/preview.mjs
+node --check experiments/agent-10/audio.mjs
+node experiments/agent-10/stage-3d.mjs /tmp/strata-a10-3d
+python3 -m http.server 8080 --directory /tmp/strata-a10-3d
+```
+
+Open http://localhost:8080/. Build destination must be a **new directory**. All asset URLs relative, static HTTPS
+compatible; A11/HQ may include reviewed output in Pages under /experiments/a10/ (not deployed by A10).
+To include existing compiled prototype height core, run the established `sh prototype/build-wasm.sh` first.
+Optional third argument to staging: path to a compatible actual A04 JSON export.
+Default archive is a presentation-only projection of all 27 events / six eras from A04's CI artifact 15533248231,
+PR #13 @ ccb8ffa5f021a6d82226cf12fa5c37c69d3598a0, run 46730327371; source graph SHA256
+62413771e9501bfc1fce1b3469d72d499826819f3821063940eef2e21f3d9e79.
+It is an **unbound archive**, not the generated history of the displayed legacy city.
+Original CI reported graph export and native tests pass, fmt/clippy fail. Projection contains legacy fixture IDs
+and is not C1 canonical data.
+
+Playable route: enter, walk around the streets with WASD/mouse, M opens the visited-cell atlas (actual engine pose,
+48 m grid), N opens journal, add a note at current location, export or refresh to verify local persistence.
+Esc/pointer-lock loss/blur pauses; settings include pixel resolution, FOV, volume, contrast, remapped movement.
+Tap/drag controls on touch; audio explicitly opt-in. Exterior wind/rain and approximate concrete footsteps only.
+No material contact, interior acoustics, traversable interiors or place-bound discoveries yet. Rain is an atmospheric
+layer, not a simulated weather state. Notes use separate legacy namespace; never promote them to signed C1 events.
+Offline only: no old P2P, no BroadcastChannel, no STUN, no fake replica or online count. No remote writes.
+
+Browser verification recipe (Playwright installed):
+
+```sh
+python3 experiments/agent-10/preview-smoke.py /tmp/strata-a10-3d /tmp/strata-a10-evidence --browser chromium
+python3 experiments/agent-10/preview-smoke.py /tmp/strata-a10-3d /tmp/strata-a10-firefox --browser firefox
+```
+
+Real screenshot/trace outputs: menu.png, street.png, journal.png, trace.zip, result.json, notebook.json.
+Checks include real movement, actual atlas, HTML note safety, reload/export, settings persistence, synthetic blur pause,
+offline request inspection and corrupt storage preservation. Browser tests authored, execution still required.
+Current evidence: 18 new model assertions in V8; pinned engine staging transform executed on actual fetched source,
+parsed successfully and removed legacy RTC/BroadcastChannel references; 27 actual A04 archived events validated in V8.
+Node CLI and browser execution pending for new SHA. Prior A10 job on old SHA 947268bced5d4a3b52e02a2e42580093bc0dd78f
+passed in run 46730327371, artifact 15534265198; that is not proof of the new preview.
+Next S1 gate: replace staged legacy port with A02 shared MeshBatch + A07 matching collider/pose from A05/A03,
+bind actual A04 parcel history, route discovery at real portals, A09 signed local outbox and A08 authenticated state.
+Keep all backlog acceptance open. Rollback: discard this isolated experiment.
