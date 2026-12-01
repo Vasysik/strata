@@ -34,22 +34,7 @@ jobs:
           run() { local n="$1" rc; shift; if "$@" > "../evidence/$n.log" 2>&1; then rc=0; else rc=$?; fi; printf '%s\t%s\n' "$n" "$rc" >> ../evidence/status.tsv; if [[ $rc != 0 ]]; then fail=1; cat "../evidence/$n.log"; fi; }
           run original-metadata cargo +1.85.1 metadata --locked --format-version 1
           run generate-lock cargo +1.85.1 generate-lockfile
-          if grep -qx 
-          run generated-metadata cargo +1.85.1 metadata --locked --format-version 1
-          run build cargo +1.85.1 build --locked --workspace
-          run tests cargo +1.85.1 test --locked --workspace
-          run fmt cargo +1.85.1 fmt --all -- --check
-          run clippy cargo +1.85.1 clippy --locked --workspace --all-targets -- -D warnings
-          git diff --stat > ../evidence/diff-stat.txt
-          cd ../evidence
-          sha256sum * > SHA256SUMS
-          exit "$fail"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: a01-owner-lock-diagnostic-3bb0cfb6
-          path: evidence/
-generate-lock\t0' ../evidence/status.tsv; then cp Cargo.lock ../evidence/generated-Cargo.lock; fi
+          if awk -F '\t' '$1=="generate-lock" && $2==0 {ok=1} END{exit !ok}' ../evidence/status.tsv; then cp Cargo.lock ../evidence/generated-Cargo.lock; fi
           run generated-metadata cargo +1.85.1 metadata --locked --format-version 1
           run build cargo +1.85.1 build --locked --workspace
           run tests cargo +1.85.1 test --locked --workspace
