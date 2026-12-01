@@ -548,6 +548,8 @@ fn batches(m:&Manifest,s:&Scene,o:&Output,dir:&Path)->Result<Catalog,String>{
         }
         solids.push(render::WorldSolid{id:c.id,material:render::MaterialId::try_from(c.material as u16).map_err(err)?,min,max});
     }
+    let mut obj=String::from("# A05 actual C1 BuildingPlan via A02 clipped meshes; meters, Y up\n");
+    let mut obj_base=0u32;
     let mut catalog=String::from("kind,chunk_x,chunk_z,origin_x,origin_y,origin_z,source_hash,mesh_hash,record,gpu_material,vertices,indices,spans\n");
     let mut write=|kind:&str,batch:render::MeshBatch,expected:Hash|->Result<(),String>{
         if batch.source_hash!=expected{return Err("A02 source_hash mismatch".into());}
@@ -555,6 +557,24 @@ fn batches(m:&Manifest,s:&Scene,o:&Output,dir:&Path)->Result<Catalog,String>{
         let bytes=canonical.encode(m).map_err(err)?;
         if rec::MeshBatch::decode(&bytes,m).map_err(err)?!=canonical{return Err("A01 MeshBatch roundtrip mismatch".into());}
         let mesh_hash=canonical.hash(m).map_err(err)?;
+        if kind=="building"{
+            writeln!(obj,"# source_hash {}",hex(&expected)).unwrap();
+            for v in &batch.vertices{
+                let p=add(batch.origin,v.cm.map(i64::from))?;
+                let [x,y,z]=sub(p,origin)?;
+                writeln!(obj,"v {:.2} {:.2} {:.2}",x as f64/100.0,y as f64/100.0,z as f64/100.0).unwrap();
+            }
+            for span in &batch.spans{
+                writeln!(obj,"g {}",hex(&span.component)).unwrap();
+                for i in (span.first_index as usize..(span.first_index+span.count) as usize).step_by(3){
+                    let a=obj_base+batch.indices[i]+1;
+                    let b=obj_base+batch.indices[i+1]+1;
+                    let c=obj_base+batch.indices[i+2]+1;
+                    writeln!(obj,"f {a} {b} {c}").unwrap();
+                }
+            }
+            obj_base=obj_base.checked_add(u32::try_from(batch.vertices.len()).map_err(err)?).ok_or("OBJ index overflow")?;
+        }
         let [x,z]=batch.chunk;
         let [ox,oy,oz]=batch.origin;
         let stem=format!("{kind}-{x}-{z}");
@@ -592,9 +612,46 @@ fn batches(m:&Manifest,s:&Scene,o:&Output,dir:&Path)->Result<Catalog,String>{
     }
     fs::write(dir.join("terrain-tiles.csv"),terrain_index).map_err(err)?;
     fs::write(dir.join("mesh-batches.csv"),catalog).map_err(err)?;
+    fs::write(dir.join("building.obj"),obj).map_err(err)?;
     Ok(Catalog{plan:plan_source.ok_or("no A02 building mesh")?,tiles:tile_sources})
 }
 
+
+
+fn floor_svgs(o:&Output,dir:&Path)->Result<(),String>{
+    let lo=cm(o.plan.bounds.min);
+    let hi=cm(o.plan.bounds.max);
+    let width=hi[0]-lo[0]+300;
+    let depth=hi[2]-lo[2]+300;
+    for floor in -1..=9{
+        let cut=floor*270+100;
+        let mut svg=format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="750" viewBox="{} {} {width} {depth}"><rect x="{}" y="{}" width="{width}" height="{depth}" fill="#24282a"/><text x="{}" y="{}" fill="#ddd" font-size="35">C1 actual plan / floor {floor}</text>"##,lo[0]-150,lo[2]-150,lo[0]-150,lo[2]-150,lo[0],lo[2]-70);
+        for room in &o.plan.rooms{
+            let [x,y,z]=cm(room.bounds.min);let [a,b,d]=cm(room.bounds.max);
+            if y<=cut&&cut<b{
+                write!(svg,r##"<rect x="{x}" y="{z}" width="{}" height="{}" fill="#a2aaa8" stroke="#52595b" stroke-width="2"/>"##,a-x,d-z).unwrap();
+            }
+        }
+        for component in &o.plan.components{
+            let [x,y,z]=cm(component.bounds.min);let [a,b,d]=cm(component.bounds.max);
+            if y<=cut&&cut<b{
+                write!(svg,r##"<rect x="{x}" y="{z}" width="{}" height="{}" fill="#3c4447"/>"##,a-x,d-z).unwrap();
+            }
+        }
+        for p in &o.plan.portals{
+            if p.kind!=1{continue;}
+            let [x,y,z]=cm(p.opening.min);let [a,b,d]=cm(p.opening.max);
+            if y<=cut&&cut<b{
+                let fill=if p.blocked{"#ad4545"}else{"#e6b66e"};
+                write!(svg,r##"<rect x="{x}" y="{z}" width="{}" height="{}" fill="{fill}"/>"##,a-x,d-z).unwrap();
+            }
+        }
+        svg.push_str("</svg>");
+        fs::write(dir.join(format!("floor-{floor}.svg")),svg).map_err(err)?;
+    }
+    fs::write(dir.join("index.html"),include_str!("../viewer.html")).map_err(err)?;
+    Ok(())
+}
 
 fn write_browser_inputs(m:&Manifest,s:&Scene,o:&Output,catalog:&Catalog,phases:&[Phase],dir:&Path)->Result<(),String>{
     let world=hex(&m.world_id().bytes());
@@ -664,6 +721,7 @@ fn main()->Result<(),String>{
         let s=Scene::load(&m,&args[3],&args[4])?;
         let o=project(&m,&s)?;
         export(&m,&s,&o,dir)?;
+        floor_svgs(&o,dir)?;
         let phases=route(&s,&o)?;
         write_route(dir,&phases)?;
         let catalog=batches(&m,&s,&o,dir)?;
