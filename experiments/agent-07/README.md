@@ -24,3 +24,26 @@ All colliders and ladder volumes are hand-authored semantic fixtures in World::f
 ## Limitations and validation status
 No spatial index (linear scan), dynamic rigid bodies, moving doors, capsule, arbitrary meshes, browser or touch harness, input remap or camera smoothing. Ladder requires explicit climb input; no automatic mantle; cliff snap and complex contact manifolds need further testing. Fixture trace is a native interactive diagnostic, not final visual acceptance. No assets/dependencies. All files original; repository license is owner decision.
 Local environment lacks Rust/Cargo and direct Git DNS. Tests and trace are written but not executed at authoring time; CI A11 requested. Do not mark backlog complete. Next: run native tests/trace, fix failures, add shared-geometry adapter and WASM/browser input harness after A00 agreement. Rollback: discard this isolated branch; no changes to prototype or main.
+
+## Iteration 2: C1 and integration
+The original A11 run 46730327371 verified 9/9 native tests, build, WASM library and trace; fmt/clippy failed. The exact CI rustfmt diff and three diagnostics were applied. New code requires fresh strict CI on the latest head.
+
+- Static 4m 3D broad-phase grid, sorted deduplicated IDs, oversized and over-budget fallback to linear candidates. Narrow phase unchanged. Unit oracle checks 1,000 boxes and 100 casts against full scan. Grid uses signed floor cells and swept character bounds, no canonical state.
+- Jump: rising edge only, 4.5 m/s, no jump while crouched; sprint, stance, fixed tick retained. Recovery below loaded-world minimum rather than hardcoded Y=-20. No automatic stepping during upward jump.
+- `c1` is a logical consumer only: checked signed cm and rebasing, AABB records shape 0, IDs/order/source hash matching, portal validation/ladder volumes, exact C1 11x11 tile top triangles via conservative solid prisms. It does not recompute or authenticate hashes, consume actual canonical bytes, or guarantee exact AABB triangle edge contacts. A01 common types and A03 type-10 exporter are still required. Pose sample excludes author/session/seq/flags; A08 supplies them and A01 encodes 141 bytes. Recovery is a discontinuity; reject over-limit velocities rather than silently clip.
+- A05 legacy adapter and physical route harness: use a separate actual A05 checkout, no copied geometry or fake C1 IDs. Maps X,Y horizontal/Z up to C1 X,Z horizontal/Y up once; builds collision from generated plan, follows real portal waypoints, fails on blocked waypoint or wrong floor. Current API inspected at A05 936064c690a6c14da077ef46da25ec6779f15f18; not yet executed. Capture even failing CSV for diagnosis; no claim that route passes.
+```sh
+bash experiments/agent-07/run-a05-route.sh /path/to/actual/experiments/agent-05 > a05-route.csv
+```
+- Browser diagnostic: actual WASM ABI with no competing renderer; fixture only. A02 can consume `loadPhysics().cameraSnapshot()` for local eye/feet. A10 can own eventual remapping/focus and input. Browser tests and real building visualization still pending. Build and serve:
+```sh
+cd experiments/agent-07
+cargo build --locked --release --lib --target wasm32-unknown-unknown
+mkdir -p /tmp/a07-pages
+cp web/* /tmp/a07-pages/
+cp target/wasm32-unknown-unknown/release/strata_a07_controller.wasm /tmp/a07-pages/
+python3 -m http.server 8080 --directory /tmp/a07-pages
+# In another terminal, with Playwright/Chromium installed:
+python3 web/smoke.py http://localhost:8080/ /tmp/a07-wasm.png
+```
+No publication workflow changed. A11/HQ should package only verified assets. No browser screenshot or new CI result claimed at authoring time. P1-13/14/15 and P8-05/09 remain open.

@@ -1,6 +1,6 @@
 //! Logical C1 consumer adapter, not canonical codec or hash implementation.
 //! Producer verification of record hashes/world identity remains with A01.
-use super::{Ladder, Plane, Solid, World, V};
+use super::{Controller, Ladder, Plane, Solid, World, V};
 
 pub type Id = [u8; 32];
 pub type Cm = [i64; 3];
@@ -56,15 +56,70 @@ impl Frame {
         }
         let mut out = self.origin;
         for (i, value) in [p.0, p.1, p.2].into_iter().enumerate() {
-            out[i] = out[i]
-                .checked_add((value * 100.).round_ties_even() as i64)
-                .ok_or(Error::Bounds)?;
+            let cm = value * 100.;
+            let floor = cm.floor();
+            let base = out[i].checked_add(floor as i64).ok_or(Error::Bounds)?;
+            let frac = cm - floor;
+            let round_up = frac > 0.5 || (frac == 0.5 && base.rem_euclid(2) != 0);
+            out[i] = base.checked_add(i64::from(round_up)).ok_or(Error::Bounds)?;
         }
         if !self.valid_global(out) || !self.valid_global(self.origin) {
             return Err(Error::Bounds);
         }
         Ok(out)
     }
+}
+
+/// Local producer-side pose fields; A01 owns canonical record encoding,
+/// A08 supplies authenticated author/session/sequence and enforces 20 Hz.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PoseSample {
+    pub tick: u64,
+    pub feet: Cm,
+    pub yaw: i16,
+    pub pitch: i16,
+    pub velocity: [i32; 3],
+    pub stance: u8,
+}
+
+pub fn pose(
+    frame: Frame,
+    player: &Controller,
+    previous: V,
+    elapsed_ticks: u32,
+    yaw: i16,
+    pitch: i16,
+) -> Result<PoseSample, Error> {
+    if elapsed_ticks == 0
+        || !previous.valid()
+        || !(-18000..18000).contains(&yaw)
+        || !(-9000..=9000).contains(&pitch)
+    {
+        return Err(Error::Bounds);
+    }
+    let delta = (player.position() - previous) * (6000. / f64::from(elapsed_ticks));
+    let mut velocity = [0; 3];
+    for (i, v) in [delta.0, delta.1, delta.2].into_iter().enumerate() {
+        let v = v.round_ties_even();
+        if !(-3000.0..=3000.0).contains(&v) {
+            return Err(Error::Bounds);
+        }
+        velocity[i] = v as i32;
+    }
+    Ok(PoseSample {
+        tick: player.ticks(),
+        feet: frame.global(player.position())?,
+        yaw,
+        pitch,
+        velocity,
+        stance: if player.climbing() {
+            2
+        } else if player.crouched() {
+            1
+        } else {
+            0
+        },
+    })
 }
 
 pub struct Collider {
@@ -231,7 +286,7 @@ fn triangle(a: V, b: V, c: V, bottom: f64) -> Solid {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Controller, Input};
+    use crate::Input;
 
     #[test]
     fn large_origin_and_flat_terrain() {
@@ -248,6 +303,11 @@ mod tests {
             frame.global(V(0.125, -0.125, 1.)),
             Ok([-899_999_999_988, -12, 100])
         );
+        let odd = Frame {
+            origin: [-1, 1, 1],
+            ..frame
+        };
+        assert_eq!(odd.global(V(0.125, -0.125, 0.125)), Ok([12, -12, 14]));
         let tile = TerrainTile {
             origin: frame.origin,
             source_hash: [2; 32],

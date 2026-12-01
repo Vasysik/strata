@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STRATA A07 / WASM physics diagnostic</title>
+<style>
+body{background:#16191b;color:#d9dedd;font:16px system-ui;margin:2rem auto;max-width:760px;padding:0 1rem}
+h1{font-size:1.6rem} pre{padding:1rem;background:#272c2e;line-height:1.5}
+button{color:inherit;background:#363c3f;padding:12px;border:1px solid #778387;cursor:pointer}
+#status{color:#b4d2c1} .controls{display:flex;flex-wrap:wrap;gap:8px;touch-action:none}
+</style>
+<h1>STRATA / A07 physics diagnostic</h1>
+<p>Actual Rust/WASM fixture simulation; no 3D renderer, no generated building, no online mode.</p>
+<p id="status">Loading Rust WASM…</p>
+<pre id="pose">No sample yet</pre>
+<p>W/S: ±X; A/D: ±Z; Shift: sprint; C: crouch; Space: jump; E/Q: climb/descend.</p>
+<div class="controls">
+<button data-key="KeyW">+X</button><button data-key="KeyS">−X</button>
+<button data-key="KeyA">−Z</button><button data-key="KeyD">+Z</button>
+<button data-key="ShiftLeft">Sprint</button><button data-key="KeyC">Crouch</button>
+<button data-key="Space">Jump</button><button data-key="KeyE">Climb</button>
+<button data-key="KeyQ">Descend</button>
+<button id="recover">Recover</button><button id="reset">Reset</button>
+</div>
+<script type="module" src="./physics.js"></script>
+</html>
