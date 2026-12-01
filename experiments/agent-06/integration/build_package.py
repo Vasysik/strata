@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from c1_gallery import id_text, match_history
 from acoustics import MATERIALS, room_metadata
+from route_cameras import route_views
 
 MAX_BYTES = 64 * 1024 * 1024
 
@@ -86,6 +87,7 @@ def main():
     for name in ("history_json", "handoff_json", "building", "terrain", "parcel", "history_record",
                  "manifest", "generator", "parameters", "seed_tool", "out"):
         p.add_argument(name, type=Path)
+    p.add_argument("--route-dir", type=Path, help="actual passed A05/A07 route evidence; enables interior captures")
     p.add_argument("--tiles", nargs="+", required=True, type=Path, help="exact selected engineered C1 TerrainTiles")
     p.add_argument("--exposure", type=int, required=True,
                    help="explicit visual exposure proxy, not canonical climate")
@@ -104,6 +106,7 @@ def main():
         *(tile.resolve() for tile in args.tiles)])], text=True))
     rows, labels, _ = checked_history(history, handoff, decoded, manifest, args.exposure)
     camera = review_inputs(handoff, decoded)
+    views, trace_sha = route_views(args.route_dir, decoded) if args.route_dir else ([], None)
     world, building, parcel, lineage, source = (id_text(decoded[k]) for k in
         ("world", "building", "parcel", "history", "source_hash"))
     seed = decoded["seed"]
@@ -153,7 +156,8 @@ def main():
         shutil.copyfile(path, records/name)
         entries.append(dict(kind=10,path="records/"+name,sourceHash=tile["source_hash"]))
     review = dict(schema="strata-a06-a02-review-v1", expected={k:meta[k] for k in
-        ("world","building","parcel","source_hash")}, records=entries, camera=camera)
+        ("world","building","parcel","source_hash")}, records=entries, camera=camera,
+        interior_views=views, route_trace_sha256=trace_sha)
     (out/"review.json").write_text(json.dumps(review,indent=2)+"\n")
     shutil.copyfile(HERE/"a02_materials.mjs", out/"a02_materials.mjs")
     print("A06 package:", world, source, out)
