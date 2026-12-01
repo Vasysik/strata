@@ -118,7 +118,7 @@ fn landscape(seed: u64) -> Result<Landscape, String> {
                     }
                     let reserved: BTreeSet<_> = road.iter().chain(rail.iter().flatten()).copied().collect();
                     let viable = [a, b].iter().all(|&site| cells.iter().filter(|(p, s)| {
-                        region(**p) == region(site) && land(s) && !reserved.contains(p)
+                        region(**p) == region(site) && land(s) && !reserved.contains(*p)
                             && p.0.rem_euclid(16) != 0 && p.1.rem_euclid(16) != 0
                             && neighbors(**p).iter().any(|q| road.contains(q))
                     }).count() >= 4);
@@ -164,6 +164,7 @@ struct Parcel {
 #[derive(Clone, Copy, Debug, Default)]
 struct Economy {
     stock: u32,
+    deposit: u32,
     population: u32,
     housing: u32,
     jobs: u32,
@@ -199,6 +200,9 @@ fn simulate(m: &Manifest, l: &Landscape, reverse: bool) -> History {
     let mut economy = [Economy::default(); 2];
     let initial: [u32; 2] = std::array::from_fn(|i| l.cells.iter().filter(|(p, s)| region(**p) == regions[i] && land(s)).map(|(_, s)| u32::from(s.minerals) / 50).sum());
     let mut ore = initial;
+    for i in 0..2 {
+        economy[i].deposit = initial[i];
+    }
     let mut last = [[0; 32]; 2];
     let mut economics = vec![economy];
     for epoch in 1..=6u32 {
@@ -215,11 +219,12 @@ fn simulate(m: &Manifest, l: &Landscape, reverse: bool) -> History {
             }
         }
         // One edge-owned shipment. Debit and credit applied to the same epoch.
-        let shipment = if epoch >= 2 && epoch <= 5 { mined[0].saturating_sub(mined[1] / 2).min(20) } else { 0 };
+        let shipment = if (2..=5).contains(&epoch) { mined[0].saturating_sub(mined[1] / 2).min(20) } else { 0 };
         let order = if reverse { [1, 0] } else { [0, 1] };
         for i in order {
             let current = &mut economy[i];
             current.mined = mined[i];
+            current.deposit = ore[i];
             current.imported = if i == 1 { shipment } else { 0 };
             current.exported = if i == 0 { shipment } else { 0 };
             current.stock = old[i].stock + mined[i] + current.imported - current.exported;
@@ -228,17 +233,27 @@ fn simulate(m: &Manifest, l: &Landscape, reverse: bool) -> History {
             let demand = if epoch == 6 { old[i].population / 5 } else { 30 + current.consumed * 5 + epoch * 35 };
             let typology = match epoch { 1 => 2, 2 => 3, 3 | 4 => 1, 5 => 4, _ => 0 };
             let prev = if epoch > 1 { Some(last[i]) } else { None };
-            let town_event = event(m, town[i], None, site_at[i], epoch, if epoch == 1 { 1 } else if epoch == 2 { 2 } else if epoch == 6 { 8 } else { 6 }, if epoch == 1 { 1 } else if epoch == 2 { 3 } else if epoch == 6 { 6 } else { 2 }, prev, if epoch == 6 { 150 } else { 1000 }, epoch == 6);
+            let town_event = event(m, town[i], None, site_at[i], epoch, if epoch == 1 { 1 } else if epoch == 2 { 2 } else if epoch == 6 { 8 } else { 6 }, if epoch == 1 { 1 } else if epoch == 2 { 3 } else if epoch == 6 { 5 } else { 2 }, prev, if epoch == 6 { 150 } else { 1000 }, epoch == 6);
             last[i] = town_event.id;
             events.push(town_event);
-            if typology != 0 && (epoch == 1 || (epoch == 2 && mined[i] > 0) || (epoch >= 3 && demand > old[i].housing)) {
+            if epoch == 5 && demand > old[i].housing {
+                if let Some(p) = parcels.iter_mut().filter(|p| region(p.cell) == regions[i] && p.typology == 1).min_by_key(|p| p.id) {
+                    let e = event(m, p.id, Some(p.id), p.at, epoch, 7, 7, Some(p.history), 1000, false);
+                    p.history = e.id;
+                    p.typology = 4;
+                    p.built = epoch;
+                    p.capacity = 240;
+                    events.push(e);
+                }
+            }
+            if typology != 0 && epoch != 5 && (epoch == 1 || (epoch == 2 && mined[i] > 0) || (epoch >= 3 && demand > old[i].housing)) {
                 let occupied: BTreeSet<_> = parcels.iter().map(|p| p.cell).collect();
                 let mut options = Vec::new();
                 for (&p, s) in &l.cells {
                     if region(p) != regions[i] || !land(s) || occupied.contains(&p) || reserved.contains(&p) || p.0.rem_euclid(16) == 0 || p.1.rem_euclid(16) == 0 {
                         continue;
                     }
-                    let access = if epoch == 1 { &[l.sites[i]][..] } else { &l.road[..] };
+                    let access = if epoch == 1 { std::slice::from_ref(&l.sites[i]) } else { &l.road[..] };
                     for q in neighbors(p) {
                         if access.contains(&q) {
                             options.push((Reverse(s.suitability), p, q));
@@ -322,7 +337,7 @@ fn json(l: &Landscape, h: &History) -> String {
         out.push_str(r#"],"economy":["#);
         for (i,e) in h.economics[epoch].iter().enumerate() {
             if i > 0 { out.push(','); }
-            write!(out,r#"{{"population":{},"jobs":{},"housing":{},"ore_stock":{},"mined":{},"imported":{},"exported":{},"consumed":{},"migration":{}}}"#,e.population,e.jobs,e.housing,e.stock,e.mined,e.imported,e.exported,e.consumed,e.migration).unwrap();
+            write!(out,r#"{{"population":{},"jobs":{},"housing":{},"ore_stock":{},"deposit":{},"mined":{},"imported":{},"exported":{},"consumed":{},"migration":{}}}"#,e.population,e.jobs,e.housing,e.stock,e.deposit,e.mined,e.imported,e.exported,e.consumed,e.migration).unwrap();
         }
         out.push_str("]}");
     }
@@ -346,7 +361,7 @@ mod tests {
         assert_eq!(json(&l,&h),json(&l,&simulate(&m,&l,true)));
         assert!(l.road.iter().any(|p| p.0 == 0));
         assert!(l.road.iter().all(|p| land(&l.cells[p])));
-        assert!(h.parcels[6].iter().any(|p| p.typology == 1));
+        assert!(h.parcels[3].iter().any(|p| p.typology == 1));
         assert!(h.parcels[6].iter().all(|p| p.abandoned));
         let by_id: BTreeMap<_,_> = h.events.iter().map(|e|(e.id,e)).collect();
         assert_eq!(by_id.len(),h.events.len());
@@ -362,6 +377,7 @@ mod tests {
             let a=window[0];let b=window[1];
             assert_eq!(b[0].exported,b[1].imported);
             for i in 0..2 {
+                assert_eq!(a[i].deposit,b[i].deposit+b[i].mined);
                 assert_eq!(a[i].stock+b[i].mined+b[i].imported,b[i].stock+b[i].exported+b[i].consumed);
                 assert!(b[i].population<=b[i].housing && b[i].jobs<=b[i].population);
             }
