@@ -115,7 +115,7 @@
       check(this.rounds.size<2&&this.used.size<128&&!this.used.has(m.round),"round cap/reuse");
       const region=m.region.join(",");check(this.regions.has(region)||this.regions.size<8,"region cap");
       this.regions.add(region);this.used.add(m.round);
-      const state={region:m.region,dir:direction,number:0,expires:this.now()+30000,phase:"query",cursor:null,snapshot:null,offered:[],requested:[],found:[],more:false};
+      const state={region:m.region,dir:direction,number:0,expires:this.now()+30000,phase:"query",cursor:null,snapshot:null,offered:[],requested:[],found:[],more:false,seen:0};
       this.rounds.set(m.round,state);return state;
     }
     get(m,dir){
@@ -129,9 +129,9 @@
     }
     page(m,dir){
       const s=this.get(m,dir);check(s.phase==="query"&&m.request===s.number,"page context");
-      if(m.flags&2){this.rounds.delete(m.round);return null;}
+      if(m.flags&2){check(s.snapshot!==null&&s.snapshot!==m.snapshot,"invalid snapshot restart");this.rounds.delete(m.round);return null;}
       check((s.snapshot===null||s.snapshot===m.snapshot)&&m.entries.every(e=>s.cursor===null||e.id>s.cursor),"page snapshot/cursor");
-      s.snapshot=m.snapshot;s.offered=m.entries;s.nextCursor=m.entries.at(-1)?.id??null;s.more=Boolean(m.flags&1);s.phase="page";s.degraded=Boolean(m.flags&4);return s;
+      s.seen+=m.entries.length;check(s.seen<=4096,"inventory event cap");s.snapshot=m.snapshot;s.offered=m.entries;s.nextCursor=m.entries.at(-1)?.id??null;s.more=Boolean(m.flags&1);s.phase="page";s.degraded=Boolean(m.flags&4);return s;
     }
     query(m,dir){
       if(!this.rounds.has(m.round))return this.start(m,dir);
@@ -194,7 +194,7 @@
         const q={...this.fields(m,8),request:s.number+1,cursor:s.nextCursor,expected:s.snapshot};
         this.ledger.query(q,"pull");this.emit(q);
       }else{
-        this.ledger.finish(m.round);this.restarts.delete(m.region.join(","));this.onState?.("complete",m.region);
+        this.ledger.finish(m.round);this.restarts.delete(m.region.join(","));this.onState?.("scan-complete",m.region);
       }
     }
     receive(kind,bytes){
@@ -207,6 +207,7 @@
     async handle(m){
       check(!this.closed&&this.ledger.scopeValid(m.region),"scope");this.ledger.expire();
       if(m.kind===8){
+        check(this.groups.has(this.remoteKey),"requester not configured as review storage operator");
         const s=this.ledger.query(m,"serve");
         const p=await this.storage.inventory(m.region,m.cursor,m.expected);
         const page={...this.fields(m,9),snapshot:p.snapshot,flags:(p.more?1:0)|(p.restart?2:0)|(p.degraded?4:0),entries:p.entries};
