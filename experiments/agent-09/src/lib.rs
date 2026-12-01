@@ -1,6 +1,6 @@
 //! C1 candidate durable events. A01 supplies validated manifest identity/bounds.
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
-use strata_core::domain_hash as hash;
+use strata_core::{commitment, domain_hash as hash};
 pub use strata_core::{Hash, Manifest, WorldId};
 use strata_math::{Grid, Vec3};
 use strata_world::grid_id;
@@ -386,6 +386,40 @@ pub struct View {
     pub status: BTreeMap<Hash, Status>,
 }
 
+
+/// Storage-side E1 interface. A08 owns the negotiated STRF codec and sessions.
+/// None of these Rust types is a wire format.
+pub const MAX_E1_REQUEST: usize = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InventoryEntry {
+    pub id: Hash,
+    pub digest: Hash,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InventoryPage {
+    pub snapshot: Hash,
+    pub restart: bool,
+    pub more: bool,
+    pub entries: Vec<InventoryEntry>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Evidence {
+    /// Exact variant present after the successful storage transaction.
+    Persisted(Status),
+    ChangedVariant,
+    Rejected,
+    Quota,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BatchOutcome {
+    pub entry: InventoryEntry,
+    pub evidence: Evidence,
+}
+
 impl Replica {
     pub fn from_manifest(manifest: &Manifest, region: RegionKey) -> Result<Self> {
         Self::new(manifest.world_id().bytes(), [region.rx, region.rz], manifest)
@@ -603,6 +637,121 @@ impl Replica {
             }
             cursor = page.last().copied();
         }
+    }
+
+    /// Page from the current snapshot; changes force a full restart.
+    pub fn inventory(
+        &self,
+        after: Option<Hash>,
+        expected: Option<Hash>,
+    ) -> Result<InventoryPage> {
+        if after.is_some() && expected.is_none() {
+            return Err(Error::Format);
+        }
+        let snapshot = self.content_hash();
+        if expected.is_some_and(|h| h != snapshot) {
+            return Ok(InventoryPage {
+                snapshot,
+                restart: true,
+                more: false,
+                entries: Vec::new(),
+            });
+        }
+        let ids = self.summary(after);
+        let entries = ids
+            .iter()
+            .map(|id| InventoryEntry {
+                id: *id,
+                digest: commitment(self.events[id].bytes()),
+            })
+            .collect();
+        let more = ids.last().is_some_and(|id| {
+            use std::ops::Bound::{Excluded, Unbounded};
+            self.events
+                .range((Excluded(*id), Unbounded))
+                .next()
+                .is_some()
+        });
+        Ok(InventoryPage {
+            snapshot,
+            restart: false,
+            more,
+            entries,
+        })
+    }
+
+    /// Request absent bodies OR a different signed representative. A hash
+    /// comparison is not an ordering comparison of the actual signature.
+    pub fn wants(&self, entries: &[InventoryEntry]) -> Result<Vec<InventoryEntry>> {
+        if entries.len() > MAX_BATCH
+            || entries.windows(2).any(|p| p[0].id >= p[1].id)
+        {
+            return Err(Error::Format);
+        }
+        Ok(entries
+            .iter()
+            .filter(|entry| {
+                self.events
+                    .get(&entry.id)
+                    .is_none_or(|e| commitment(e.bytes()) != entry.digest)
+            })
+            .copied()
+            .collect())
+    }
+
+    /// Exact requested variant only; a changed representative needs a fresh
+    /// inventory and never masquerades as the requested frame.
+    pub fn exact_frame(&self, entry: InventoryEntry) -> Option<Vec<u8>> {
+        self.events
+            .get(&entry.id)
+            .filter(|e| commitment(e.bytes()) == entry.digest)
+            .map(|e| e.frame.clone())
+    }
+
+    /// Stage a bounded batch, persist once, then return exact-byte evidence.
+    /// No receipt may be generated on an I/O failure: reload before retry.
+    /// A08 authenticates the peer and signs the session-bound receipt.
+    pub fn durable_batch(
+        &mut self,
+        path: &Path,
+        entries: &[(InventoryEntry, Vec<u8>)],
+    ) -> Result<Vec<BatchOutcome>> {
+        if entries.is_empty()
+            || entries.len() > MAX_E1_REQUEST
+            || entries.windows(2).any(|p| p[0].0.id >= p[1].0.id)
+        {
+            return Err(Error::Format);
+        }
+        let mut candidate = self.clone();
+        let mut results = Vec::with_capacity(entries.len());
+        for (entry, frame) in entries {
+            let evidence = if frame.len() > MAX_FRAME || commitment(frame) != entry.digest {
+                Evidence::Rejected
+            } else {
+                match candidate.ingest_requested(entry.id, frame) {
+                    Ok(_) => Evidence::ChangedVariant,
+                    Err(Error::Limit) => Evidence::Quota,
+                    Err(_) => Evidence::Rejected,
+                }
+            };
+            results.push(BatchOutcome {
+                entry: *entry,
+                evidence,
+            });
+        }
+        candidate.persist(path)?;
+        let view = candidate.view();
+        for outcome in &mut results {
+            if outcome.evidence == Evidence::ChangedVariant
+                && candidate.exact_frame(outcome.entry).is_some()
+            {
+                if let Some(status) = view.status.get(&outcome.entry.id) {
+                    outcome.evidence = Evidence::Persisted(*status);
+                }
+            }
+        }
+        *self = candidate;
+        Ok(results)
     }
 
     pub fn snapshot(&self) -> Vec<u8> {

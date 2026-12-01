@@ -334,3 +334,59 @@ fn shared_manifest_commitments_and_scope() {
     assert!(Replica::new([1; 32], R, &m).is_err());
     assert!(Replica::from_manifest(&m, RegionKey { rx: i64::MAX, rz: 0 }).is_err());
 }
+
+#[test]
+fn inventory_and_exact_durable_batch() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("replica");
+    let mut source = replica();
+    let mut target = replica();
+    let k = key(1);
+    let a = create(&k, 1, ZERO, Kind::Note, "a");
+    let b = mutate(&k, 2, a.id(), a.id(), a.id(), Some("b"));
+    let c = mutate(&k, 2, a.id(), a.id(), a.id(), Some("fork"));
+    source.ingest(b.bytes()).unwrap();
+    let first = source.inventory(None, None).unwrap();
+    assert_eq!(first.entries.len(), 1);
+    let request = target.wants(&first.entries).unwrap()[0];
+    let frame = source.exact_frame(request).unwrap();
+    let result = target
+        .durable_batch(&path, &[(request, frame)])
+        .unwrap();
+    assert_eq!(result[0].evidence, Evidence::Persisted(Status::Pending));
+    source.ingest(a.bytes()).unwrap();
+    let restart = source
+        .inventory(Some(request.id), Some(first.snapshot))
+        .unwrap();
+    assert!(restart.restart && restart.entries.is_empty() && !restart.more);
+    let page = source.inventory(None, None).unwrap();
+    let requested = target.wants(&page.entries).unwrap();
+    let batch: Vec<_> = requested
+        .iter()
+        .map(|entry| (*entry, source.exact_frame(*entry).unwrap()))
+        .collect();
+    target.durable_batch(&path, &batch).unwrap();
+    assert_eq!(source.content_hash(), target.content_hash());
+    assert_eq!(target.view().status[&b.id()], Status::Applied);
+    source.ingest(c.bytes()).unwrap();
+    let entry = target.wants(&source.inventory(None, None).unwrap().entries).unwrap()[0];
+    let frame = source.exact_frame(entry).unwrap();
+    let old = target.content_hash();
+    let bad_path = dir.path().join("missing").join("store");
+    assert!(target
+        .durable_batch(&bad_path, &[(entry, frame.clone())])
+        .is_err());
+    assert_eq!(target.content_hash(), old);
+    let result = target.durable_batch(&path, &[(entry, frame)]).unwrap();
+    assert_eq!(result[0].evidence, Evidence::Persisted(Status::Quarantined));
+    assert_eq!(target.view().status[&b.id()], Status::Quarantined);
+    let restored = Replica::load(&path, world(), R, &manifest()).unwrap();
+    assert_eq!(source.content_hash(), restored.content_hash());
+    assert_eq!(source.view(), restored.view());
+    let mut wrong = entry;
+    wrong.digest[0] ^= 1;
+    let result = target
+        .durable_batch(&path, &[(wrong, c.bytes().to_vec())])
+        .unwrap();
+    assert_eq!(result[0].evidence, Evidence::Rejected);
+}
