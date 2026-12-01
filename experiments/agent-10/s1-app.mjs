@@ -5,7 +5,7 @@ const $=id=>document.getElementById(id),menu=$('menu'),canvas=$('view'),input=in
 const kind=['','Поселение','Промышленность','Магистраль','Улица','Участок','Строительство','Реконструкция','Закрытие','Упадок'];
 const causes=['','Пригодность территории','Спрос','Ресурсы','Доступность','Обслуживание','Истощение','Замещение'];
 const objectives=['Ожидание появления','Исследуйте улицу и найдите вход','Войдите на лестницу','Поднимитесь к комнате','Изучите историческую находку','Запишите наблюдение в блокнот','Вернитесь через проход','Спуститесь по лестнице','Выйдите наружу','Вернитесь на улицу','Маршрут завершён'];
-let runtime,bound,run=M.newRun(),playing=false,entered=false,last=0,locked=false,drag=null,sound=false,lastFoot=null,walk=0,storageBlocked=false,stored=[],cellSet=new Set(),lastSample=null;
+let runtime,bound,run=M.newRun(),playing=false,entered=false,last=0,locked=false,drag=null,sound=false,lastFoot=null,walk=0,storageBlocked=false,stored=[],cellSet=new Set(),lastSample=null,qaTrace=[],qaOverflow=false;
 let settings={fov:60,quality:320,volume:.35,contrast:false,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,subtitles:true,keys:['KeyW','KeyA','KeyS','KeyD']};
 function add(list,text){const li=document.createElement('li');li.textContent=text;list.append(li);}
 function status(text){$('status').textContent=text;}
@@ -36,7 +36,7 @@ function safePause(name='home'){
  audio.updateS1(settings,true,null);if(!menu.open)menu.showModal();$('play').textContent=entered?'ПРОДОЛЖИТЬ':'ВОЙТИ В МИР';tab(name);
 }
 function play(){
- if(!bound||!runtime)return;
+ if(!bound||!runtime||$('play').disabled)return;
  try{runtime.setQuality(settings.quality);input.enable();runtime.resume();entered=true;playing=true;last=0;lastFoot=null;walk=0;if(menu.open)menu.close();$('hud').hidden=false;$('touch').hidden=false;canvas.focus();if(!matchMedia('(pointer:coarse)').matches){try{canvas.requestPointerLock?.()?.catch?.(()=>{});}catch{}}}
  catch(e){safePause();error(e.message);}
 }
@@ -49,7 +49,7 @@ $('play').onclick=play;$('pause').onclick=()=>safePause();$('journal').onclick=(
 menu.addEventListener('cancel',e=>{e.preventDefault();if(entered)play();});
 $('settings-form').onsubmit=e=>{e.preventDefault();try{configure();error('');}catch(e){error(e.message);}};
 $('sound').onclick=async()=>{if(sound){sound=false;$('sound').textContent='Включить звук';audio.updateS1(settings,true,null);return;}try{await audio.start();sound=true;$('sound').textContent='Выключить звук';}catch(e){error(e.message);}};
-document.addEventListener('keydown',e=>{if(!playing)return;if(e.code==='Escape'||e.code==='KeyM'||e.code==='KeyN'){e.preventDefault();safePause(e.code==='KeyM'?'atlas':e.code==='KeyN'?'notebook':'home');return;}if(e.ctrlKey||e.altKey||e.metaKey)return;if(settings.keys.includes(e.code)||['ShiftLeft','ShiftRight','KeyC','KeyE','KeyQ','Space'].includes(e.code)){e.preventDefault();input.down(e.code);}});
+document.addEventListener('keydown',e=>{if(!playing)return;if(e.code==='KeyF'&&!e.repeat&&!$('discover').hidden){e.preventDefault();$('discover').click();return;}if(e.code==='Escape'||e.code==='KeyM'||e.code==='KeyN'){e.preventDefault();safePause(e.code==='KeyM'?'atlas':e.code==='KeyN'?'notebook':'home');return;}if(e.ctrlKey||e.altKey||e.metaKey)return;if(settings.keys.includes(e.code)||['ShiftLeft','ShiftRight','KeyC','KeyE','KeyQ','Space'].includes(e.code)){e.preventDefault();input.down(e.code);}});
 document.addEventListener('keyup',e=>input.up(e.code));
 window.addEventListener('blur',()=>{if(playing)safePause();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)safePause();});
@@ -65,7 +65,7 @@ $('export').onclick=()=>{if(!bound)return;const url=URL.createObjectURL(new Blob
 function frame(now){
  if(playing){
   try{const sample=input.sample(last?Math.round((now-last)*1e6):0);last=now;
-   const snapshot=runtime.advance(sample);run=M.observe(bound,run,snapshot);lastSample={yaw:sample.yaw,pitch:sample.pitch};
+   const snapshot=runtime.advance(sample);lastSample={yaw:sample.yaw,pitch:sample.pitch};if(!snapshot){requestAnimationFrame(frame);return;}const previous=run.lastTick;run=M.observe(bound,run,snapshot);if(qaEnabled&&run.lastTick!==previous){if(qaTrace.length<120000)qaTrace.push({tick:run.lastTick,feet:[...run.feet],phase:run.phase,room:run.room,grounded:snapshot.grounded,crossings:snapshot.crossings.map(e=>({...e}))});else qaOverflow=true;}
    runtime.draw({snapshot,yaw:sample.yaw,pitch:sample.pitch,fov:settings.fov,reducedMotion:settings.reduced});
    const k=cell(run.feet);if(cellSet.size<4096)cellSet.add(k);
    $('objective').textContent=objectives[run.phase];$('discover').hidden=!(run.phase===4&&run.room===bound.route.room);
@@ -94,5 +94,6 @@ async function boot(){
  requestAnimationFrame(frame);
 }
 // Read-only evidence probe, enabled only for QA. It cannot change inputs, pose or route.
-if(new URLSearchParams(location.search).get('qa')==='1')window.STRATA_S1_QA=()=>({ready:!!bound,playing,world:bound?.world??null,planHash:bound?.planHash??null,phase:run.phase,feet:run.feet?[...run.feet]:null,tick:run.lastTick,view:lastSample?{...lastSample}:null,trace:run.trace.map(t=>({...t,feet:[...t.feet]})),notes:stored.length});
+const qaEnabled=new URLSearchParams(location.search).get('qa')==='1';
+if(qaEnabled){window.STRATA_S1_TRACE=()=>({overflow:qaOverflow,samples:qaTrace.map(s=>({...s,feet:[...s.feet],crossings:s.crossings.map(e=>({...e}))}))});window.STRATA_S1_QA=()=>({ready:!!bound,playing,world:bound?.world??null,planHash:bound?.planHash??null,phase:run.phase,feet:run.feet?[...run.feet]:null,tick:run.lastTick,view:lastSample?{...lastSample}:null,room:run.room,engine:runtime?.evidence?.()??null,notes:stored.length});}
 boot();
