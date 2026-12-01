@@ -16,6 +16,7 @@ from smoke import launch, WORLD, LinkProxy  # noqa: E402
 
 p = argparse.ArgumentParser()
 p.add_argument("stage", type=pathlib.Path)
+p.add_argument("--a09-proof", action="store_true", help="force real A09 WASM Ed25519 session proof")
 args = p.parse_args()
 stage = args.stage.resolve()
 wasm = stage / "target/wasm32-unknown-unknown/release/strata_a08_canonical_bridge.wasm"
@@ -53,9 +54,13 @@ try:
             page.on("pageerror", lambda e: print("PAGE ERROR", e, flush=True))
             page.route("**/a08-bridge.wasm", lambda route: route.fulfill(
                 path=str(wasm), content_type="application/wasm"))
+            page.route("**/a09-proof.wasm", lambda route: route.fulfill(
+                path=str(stage / "a09-proof.wasm"), content_type="application/wasm"))
+            page.route("**/a09-outbox.mjs", lambda route: route.fulfill(
+                path=str(stage / "a09-outbox.mjs"), content_type="text/javascript"))
             page.goto(f"http://127.0.0.1:{home}")
             page.add_script_tag(path=str(ROOT / "web/codec.js"))
-            result = page.evaluate("""async ({manifest,world,sample,event,expected,home})=>{
+            result = page.evaluate("""async ({manifest,world,sample,event,expected,home,forceProof})=>{
               const m=new Uint8Array(manifest);
               const codec=await loadStrataNetworkCodec("./a08-bridge.wasm");
               const signed=new Uint8Array(event);
@@ -64,7 +69,8 @@ try:
               const invalid=signed.slice();invalid[invalid.length-1]^=1;
               if(codec.verifyEvent(m,invalid)!==null)throw Error("bad signature accepted");
               window.receivedEvents=[];
-              const ok=await StrataNetwork.connect({manifest:m,world,codec,
+              const proofCodec=forceProof?await (await import("./a09-outbox.mjs")).EventCodec.load("./a09-proof.wasm",m,[0n,0n]):null;
+              const ok=await StrataNetwork.connect({manifest:m,world,codec,proofCodec,forceWasmProof:forceProof,
                 endpoints:[`http://127.0.0.1:${home}`,"http://127.0.0.1:8089"],
                 onEvent:(bytes,id)=>receivedEvents.push({id,len:bytes.length})});
               if(!ok)throw Error(JSON.stringify(StrataNetwork.snapshot()));
@@ -73,8 +79,9 @@ try:
               window.a08Ticker=setInterval(()=>StrataNetwork.submitPose(sample),200);
               return true;
             }""", {"manifest": manifest, "world": WORLD, "sample": sample,
-                   "event": event, "expected": expected_id, "home": home})
+                   "event": event, "expected": expected_id, "home": home, "forceProof": args.a09_proof})
             assert result
+            assert page.evaluate("()=>StrataNetwork.snapshot().proofProvider") == ("a09-wasm" if args.a09_proof else "webcrypto")
         initial = [wait(page, lambda s: s["authenticated"] == 2 and
                         len(s["peers"]) == 2) for page in pages]
         print("canonical pose and C1 authentication", json.dumps(initial), flush=True)
