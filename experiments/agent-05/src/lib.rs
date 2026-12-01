@@ -165,13 +165,13 @@ impl BuildingPlan {
     fn wall(
         &mut self,
         id: &str,
-        axis: u8,
-        k: i32,
+        plane: (u8, i32),
         a: i32,
         b: i32,
         z: i32,
         holes: &[Hole],
     ) -> Vec<String> {
+        let (axis, k) = plane;
         let prism = |l, r, lo, hi| {
             if axis == 0 {
                 bounds(l, k - WALL / 2, z + lo, r, k + WALL / 2, z + hi)
@@ -389,15 +389,51 @@ pub fn generate(site: SiteFixture) -> Result<BuildingPlan, &'static str> {
                     },
                     bounds(a + 5, 5, z, b - 5, 595, z + 255),
                 );
-                p.room(
-                    rear.clone(),
-                    if f == -1 {
-                        "storage"
-                    } else {
-                        "apartment_bedroom"
-                    },
-                    bounds(a + 5, 605, z, b - 5, 1195, z + 255),
-                );
+                let m = (a + b) / 2;
+                if f == -1 {
+                    p.room(
+                        rear.clone(),
+                        "storage",
+                        bounds(a + 5, 605, z, b - 5, 1195, z + 255),
+                    );
+                } else {
+                    let bath = id(f, &format!("{side}-bath"));
+                    let bedroom = id(f, &format!("{side}-bedroom"));
+                    let split = a + 180;
+                    p.room(
+                        rear.clone(),
+                        "apartment_kitchen",
+                        bounds(split + 5, 605, z, b - 5, 895, z + 255),
+                    );
+                    p.room(
+                        bath.clone(),
+                        "apartment_bath",
+                        bounds(a + 5, 605, z, split - 5, 895, z + 255),
+                    );
+                    p.room(
+                        bedroom.clone(),
+                        "apartment_bedroom",
+                        bounds(a + 5, 905, z, b - 5, 1195, z + 255),
+                    );
+                    let h = p.wall(
+                        &id(f, &format!("{side}-bath-wall")),
+                        (1, split),
+                        605,
+                        895,
+                        z,
+                        &[door(700, 790)],
+                    );
+                    p.doorway(rear.clone(), bath, h[0].clone());
+                    let h = p.wall(
+                        &id(f, &format!("{side}-bedroom-wall")),
+                        (0, 900),
+                        a + 5,
+                        b - 5,
+                        z,
+                        &[door(m - 35, m + 55)],
+                    );
+                    p.doorway(rear.clone(), bedroom, h[0].clone());
+                }
                 p.solid(
                     id(f, &format!("{side}-slab")),
                     "concrete",
@@ -406,23 +442,20 @@ pub fn generate(site: SiteFixture) -> Result<BuildingPlan, &'static str> {
                 let wallx = if side == "left" { l } else { r };
                 let h = p.wall(
                     &id(f, &format!("{side}-core-wall")),
-                    1,
-                    wallx,
+                    (1, wallx),
                     5,
                     1195,
                     z,
                     &[door(200, 300)],
                 );
                 p.doorway(hall.clone(), front.clone(), h[0].clone());
-                let m = (a + b) / 2;
                 let h = p.wall(
                     &id(f, &format!("{side}-partition")),
-                    0,
-                    600,
+                    (0, 600),
                     a + 5,
                     b - 5,
                     z,
-                    &[door(m - 45, m + 45)],
+                    &[door(m - 35, m + 55)],
                 );
                 p.doorway(front.clone(), rear.clone(), h[0].clone());
                 let mut facade = Vec::new();
@@ -434,8 +467,7 @@ pub fn generate(site: SiteFixture) -> Result<BuildingPlan, &'static str> {
                 }
                 let h = p.wall(
                     &id(f, &format!("{side}-front-facade")),
-                    0,
-                    0,
+                    (0, 0),
                     a,
                     b,
                     z,
@@ -448,8 +480,7 @@ pub fn generate(site: SiteFixture) -> Result<BuildingPlan, &'static str> {
                 };
                 p.wall(
                     &id(f, &format!("{side}-rear-facade")),
-                    0,
-                    DEPTH,
+                    (0, DEPTH),
                     a,
                     b,
                     z,
@@ -481,9 +512,9 @@ pub fn generate(site: SiteFixture) -> Result<BuildingPlan, &'static str> {
                 }
             }
             if s == 0 {
-                p.wall(&id(f, "left-end"), 1, x, 5, 1195, z, &[]);
+                p.wall(&id(f, "left-end"), (1, x), 5, 1195, z, &[]);
             }
-            p.wall(&id(f, "right-end"), 1, end, 5, 1195, z, &[]);
+            p.wall(&id(f, "right-end"), (1, end), 5, 1195, z, &[]);
             let entry = if f == 0 {
                 vec![door(c - 60, c + 60)]
             } else if f > 0 {
@@ -491,8 +522,8 @@ pub fn generate(site: SiteFixture) -> Result<BuildingPlan, &'static str> {
             } else {
                 vec![]
             };
-            let h = p.wall(&id(f, "core-front"), 0, 0, l, r, z, &entry);
-            p.wall(&id(f, "core-rear"), 0, DEPTH, l, r, z, &[]);
+            let h = p.wall(&id(f, "core-front"), (0, 0), l, r, z, &entry);
+            p.wall(&id(f, "core-rear"), (0, DEPTH), l, r, z, &[]);
             if f == 0 {
                 let approach = id(f, "approach");
                 p.nodes.insert(approach.clone(), [c, -200, 0]);
@@ -705,6 +736,22 @@ mod tests {
         }
     }
     #[test]
+    fn functional_apartments() {
+        for fixture in fixtures() {
+            let count = usize::from(fixture.sections) * 18;
+            let p = generate(fixture).unwrap();
+            validate(&p).unwrap();
+            for kind in [
+                "apartment_living",
+                "apartment_kitchen",
+                "apartment_bath",
+                "apartment_bedroom",
+            ] {
+                assert_eq!(p.rooms.iter().filter(|r| r.kind == kind).count(), count);
+            }
+        }
+    }
+    #[test]
     fn parameter_grid() {
         for width in (1200..=1800).step_by(100) {
             for sections in 1..=4 {
@@ -770,7 +817,7 @@ mod tests {
         assert_eq!(strips.len(), 6);
         for s in &strips {
             assert_eq!(s.bounds.max[2], -285);
-            assert!(s.bounds.min[2]< -285);
+            assert!(s.bounds.min[2] < -285);
         }
         for w in strips.windows(2) {
             assert_eq!(w[0].bounds.max[0], w[1].bounds.min[0]);
