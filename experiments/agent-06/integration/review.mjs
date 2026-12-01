@@ -1,5 +1,5 @@
 import {createRenderer} from "./renderer.js";
-import {projectScene} from "./records.mjs";
+import {projectScene,worldUvPhase} from "./records.mjs";
 import {boundedFetch,loadMaterialAtlas,neutralAtlas,texturedAtlas} from "./a02_materials.mjs";
 const $=id=>document.getElementById(id);
 const readJson=async path=>JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(
@@ -41,7 +41,27 @@ async function start(){
   state.negativeIdentityChecks=true;
   const api=await createRenderer($("view"),{backend:"webgl",wasmUrl:"./strata_a02.wasm",
     scene:scene(neutral),camera:cfg.camera,onStatus:s=>{$("status").textContent=s;}});
+  if(typeof api.auditGpu!=="function")throw Error("A02 #28 actual WebGL2 audit required");
   state.stats=()=>api.getStats();
+  state.audit=async()=>{
+    const result=await api.auditGpu();
+    const phase=origin=>Array.from(worldUvPhase(origin.map(BigInt)));
+    const near=(a,b)=>a.every((v,i)=>Math.abs(v-b[i])<1e-10);
+    const cases=[["-999999999999","-1","123456789045"],["1","99","-101"]];
+    if(!near(phase(cases[0]),[.01,.99,.45])||!near(phase(cases[1]),[.01,.99,.99]))
+      throw Error("A02 negative world UV phase regression");
+    const actualOrigins=result.batches.map(batch=>{
+      const origin=batch.origin.map(BigInt);
+      const measured=phase(batch.origin);
+      const shifted=origin.map(v=>v-10000n).map(String);
+      const expected=origin.map(v=>Number((v%100n+100n)%100n)/100);
+      if(!near(measured,expected)||!near(measured,phase(shifted)))
+        throw Error("A02 world UV phase discontinuity");
+      return {origin:batch.origin,phase:measured};
+    });
+    return {gpu:result,uv:{negativeCases:cases.length,actualOrigins,
+      scope:"A02 JS phase input; not shader pixel continuity proof"}};
+  };
   state.camera=cfg.camera;
   state.views=[{name:"exterior",camera:cfg.camera},...(cfg.interior_views??[])];
   state.setView=name=>{
