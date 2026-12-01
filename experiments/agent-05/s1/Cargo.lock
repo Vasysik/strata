@@ -78,10 +78,6 @@ name = "strata-a02"
 version = "0.1.0"
 
 [[package]]
-name = "strata-a05-panel"
-version = "0.1.0"
-
-[[package]]
 name = "strata-a05-s1"
 version = "0.1.0"
 dependencies = [
@@ -101,7 +97,6 @@ version = "0.1.0"
 name = "strata-architecture"
 version = "0.1.0"
 dependencies = [
- "strata-a05-panel",
  "strata-core",
  "strata-math",
  "strata-world",
