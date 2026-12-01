@@ -30,7 +30,7 @@ function start(){
  const a=document.getElementById("atlas");a.width=408;a.height=204;
  a.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(rgba),408,204),0,0);
  D.labels.forEach((v,i)=>document.getElementById("l"+i).textContent=v);
- document.getElementById("provenance").textContent="A04 event "+D.event+" · seed "+D.seed+" · history SHA-256 "+D.historySha+" · geometry SHA-256 "+D.objSha;
+ document.getElementById("provenance").textContent=D.mode+" · A04 event "+D.event+" · seed "+D.seed+" · history SHA-256 "+D.historySha+" · geometry/source SHA-256 "+D.objSha;
  const canvas=document.getElementById("scene"),gl=canvas.getContext("webgl2",{antialias:false,preserveDrawingBuffer:true});
  if(!gl)throw Error("WebGL2 required for the art viewer");
  const vs=`#version 300 es
