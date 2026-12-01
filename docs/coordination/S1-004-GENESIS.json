@@ -159,5 +159,52 @@
     "blocked": 18,
     "offline_accepted": false,
     "connected_accepted": false
+  },
+  "diagnostic_capture_revision": {
+    "approval_status": "approved_diagnostic_execution_only",
+    "commit": "99fc7e8d1e3668ba8baca58b7013bcaf246896cd",
+    "files": [
+      {
+        "path": "tools/qa/history_capture_004.py",
+        "git_blob": "58c9e09f138a4a917734dc93e26d5abf1f41c16d",
+        "sha256": "f7cc41713a5117ffec3c68bd3cebdbb7595ca1cff53847881f5e437f9ef28217"
+      },
+      {
+        "path": "tools/qa/s1_resume_004.py",
+        "git_blob": "aa020f453af518a8243d5d667c5a2b4a95f1296e",
+        "sha256": "53cf551dbd0c248c95042e56f95adb0134f726c813737a24b8aa2772282128f4"
+      },
+      {
+        "path": ".github/workflows/a11-s1.yml",
+        "git_blob": "b3cbe6bc8bd5e21e2bfffb0eefeb3601f67ff8b1",
+        "sha256": "368285119a1b6582bb825c745a0bc1d463e38c215cb98f7dfedc3ab15028d081"
+      },
+      {
+        "path": "tools/qa/finalize_evidence.py",
+        "git_blob": "a7d4a9da8be24278afe30e146a63e2186a1ccd19",
+        "sha256": "9f0ff3cc1e1ed5361315a1b29512f50597bb2df405bc541ad9dc0164e174bfb5"
+      },
+      {
+        "path": "tools/qa/s1_staged.py",
+        "git_blob": "99cfb32d1cfd3be222701505120d4b8143852c31",
+        "sha256": "8654a56b98872e9ebc98807ea0d5922dcc8283d57ecf796b2eb3aa0e35e320c4"
+      },
+      {
+        "path": "tools/qa/candidates/004-approved.json",
+        "git_blob": "65135c61c69fc742d8b028400d98495faf633a00",
+        "sha256": "0b44bf3e84d4755c01783d36ce73d3487e53a304a676eb1f19a8b2bd40f521b7"
+      }
+    ],
+    "run": 46761327919,
+    "conditions": [
+      "original semantic source and build.sh bytes unchanged",
+      "exact original generation, repeat, validation and tests preserved",
+      "capture actual data before lint; all five strict checks still executed with original nonzero outcomes",
+      "all 12 natural bytes match, only previously hashed diagnostics.json extra allowed",
+      "exact previously observed parcel/history and repeat reports match",
+      "no full S1 acceptance while any strict gate fails"
+    ],
+    "owner_fmt_disposition": "pending",
+    "scope": "downstream diagnostic only"
   }
 }
