@@ -40,6 +40,16 @@ if(digest(loaded.get('generator.txt'))!==manifest.subarray(64,96).toString('hex'
 const scene=JSON.parse(loaded.get('scene.json').toString('utf8')),graph=JSON.parse(loaded.get('history.json').toString('utf8'));
 const bound=s1.bind(scene,graph);
 if(receipt.world!==bound.world)throw Error('Receipt WorldId mismatch');
+const physics=JSON.parse(loaded.get('physics.json').toString('utf8'));
+const render=JSON.parse(loaded.get('render/scene.json').toString('utf8'));
+const catalog=receipt.sourceCatalog;
+const hashSet=(a,b)=>a.length===b.length&&new Set(a).size===a.length&&new Set(b).size===b.length&&a.every(h=>b.includes(h));
+if(!catalog||physics.worldId!==bound.world||physics.plan.sourceHash!==bound.planHash||render.worldId!==bound.world||!Array.isArray(physics.tiles)||!Array.isArray(render.records))throw Error('Missing producer catalog');
+const tileMap=Object.fromEntries(physics.tiles.map(t=>[t.chunk.join(','),t.sourceHash]));
+const keys=Object.keys(tileMap);
+if(keys.length!==physics.tiles.length||keys.length!==Object.keys(catalog).length||keys.some(k=>catalog[k]!==tileMap[k])||!hashSet(Object.values(tileMap),scene.physics.terrainHashes))throw Error('Physics source catalog mismatch');
+const planRecords=render.records.filter(t=>t.kind===4),tileRecords=render.records.filter(t=>t.kind===10);
+if(planRecords.length!==1||planRecords[0].sourceHash!==bound.planHash||render.records.length!==tileRecords.length+1||!hashSet(tileRecords.map(t=>t.sourceHash),Object.values(tileMap)))throw Error('Renderer source catalog mismatch');
 const sha=execFileSync('git',['-C',repo,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
 const legacy=await realpath(legacyArg);
 const legacyHashes={
@@ -63,5 +73,5 @@ for(const [p,b] of loaded){await mkdir(dirname(join(out,p)),{recursive:true});aw
 for(const [src,dest] of [['s1.html','index.html'],['s1-app.mjs','s1-app.mjs'],['s1-state.mjs','s1-state.mjs'],['s1-input.mjs','s1-input.mjs'],['audio.mjs','audio.mjs']])await copyFile(join(here,src),join(out,dest));
 for(const [p,b] of legacyBytes){const f=join(out,'legacy',p);await mkdir(dirname(f),{recursive:true});await writeFile(f,b);}
 await writeFile(join(out,'bundle.json'),JSON.stringify(receipt,null,2));
-await writeFile(join(out,'build.json'),JSON.stringify({stage:'s1-offline-candidate',commit:sha,world_id:bound.world,plan_hash:bound.planHash,producers:receipt.producers,network:'offline',legacy:{sha:'7a5521580a9bd46827551979e8a97fdab707c2a1',artifact:15535019624,files:legacyHashes},acceptance:'pending-browser-CI',assets:{...receipt.files,...Object.fromEntries(await Promise.all(['index.html','s1-app.mjs','s1-state.mjs','s1-input.mjs','audio.mjs'].map(async p=>[p,digest(await readFile(join(out,p)))])))}},null,2));
+await writeFile(join(out,'build.json'),JSON.stringify({stage:'s1-offline-candidate',commit:sha,world_id:bound.world,plan_hash:bound.planHash,producers:receipt.producers,network:'offline',sourceCatalog:catalog,legacy:{sha:'7a5521580a9bd46827551979e8a97fdab707c2a1',artifact:15535019624,files:legacyHashes},acceptance:'pending-browser-CI',assets:{...receipt.files,...Object.fromEntries(await Promise.all(['index.html','s1-app.mjs','s1-state.mjs','s1-input.mjs','audio.mjs'].map(async p=>[p,digest(await readFile(join(out,p)))])))}},null,2));
 console.log('S1 candidate staged; requires real browser acceptance:',out);
