@@ -168,6 +168,7 @@ pub fn generate(site: SiteFixture) -> Result<BuildingPlan, &'static str> {
     let mut p = BuildingPlan { site:site.clone(),rooms:vec![],openings:vec![],solids:vec![],portals:vec![],nodes:BTreeMap::new() };
     let exterior = format!("{}/outside",site.parcel);
     p.nodes.insert(exterior.clone(),[0,-300,0]);
+    p.solid(format!("{}/approach-slab",site.parcel),"concrete",bounds(-100,-400,-15,i32::from(site.sections)*site.width+100,0,0));
     for s in 0..i32::from(site.sections) {
         let x = s*site.width; let end=x+site.width; let c=x+site.width/2; let l=c-150; let r=c+150;
         let prefix=format!("{}/section/{s}",site.parcel);
@@ -221,18 +222,19 @@ pub fn generate(site: SiteFixture) -> Result<BuildingPlan, &'static str> {
                 p.doorway(approach,hall,h[0].clone());
             }
             // Two nine-riser flights (15 cm rise, 28 cm run), 125 cm clear width.
+            // Individual treads touch the core walls; no solid column filling lower headroom.
             // Floor slabs never span the open shaft. Half landing belongs to this flight.
             let mut steps=Vec::new();
             for i in 0..9 {
                 let y=LAND+i*28; let top=z+(i+1)*15;
-                p.solid(id(f,&format!("up-step-{i}")),"concrete",bounds(l+10,y,z,l+135,y+28,top));
+                p.solid(id(f,&format!("up-step-{i}")),"concrete",bounds(l+5,y,top-15,l+130,y+28,top));
                 steps.push([l+72,y+14,top]);
             }
             p.solid(id(f,"half-landing"),"concrete",bounds(l+5,MID,z+120,r-5,1195,z+135));
             steps.push([l+72,1120,z+135]); steps.push([r-72,1120,z+135]);
             for i in 0..9 {
                 let y=MID-(i+1)*28; let top=z+135+(i+1)*15;
-                p.solid(id(f,&format!("return-step-{i}")),"concrete",bounds(r-135,y,z+135,r-10,y+28,top));
+                p.solid(id(f,&format!("return-step-{i}")),"concrete",bounds(r-130,y,top-15,r-5,y+28,top));
                 steps.push([r-72,y+14,top]);
             }
             steps.insert(0,[l+72,750,z]);
@@ -240,7 +242,7 @@ pub fn generate(site: SiteFixture) -> Result<BuildingPlan, &'static str> {
             p.connect(landing,id(f+1,"landing"),None,steps);
         }
         let z=9*FLOOR;
-        // Roof service deck with open stairwell; edge guards are a subsequent slice.
+        // Roof service deck with open stairwell and solid fixture parapets.
         p.room(id(9,"landing"),"roof_access",bounds(l+5,650,z,r-5,LAND,z+255));
         p.solid(id(9,"roof-core"),"concrete",bounds(l,0,z-15,r,LAND,z));
         for (a,b,side) in [(x,l,"left"),(r,end,"right")] {
@@ -249,6 +251,17 @@ pub fn generate(site: SiteFixture) -> Result<BuildingPlan, &'static str> {
             p.solid(id(9,&format!("roof-{side}")),"concrete",bounds(a,0,z-15,b,DEPTH,z));
             p.connect(id(9,"landing"),rid,None,vec![[if side=="left" {l} else {r},725,z]]);
         }
+        for (n,b) in [
+            bounds(x,-5,z,end,0,z+110),
+            bounds(x,DEPTH,z,end,DEPTH+5,z+110),
+            bounds(l,LAND,z,l+5,DEPTH,z+110),
+            bounds(r-5,LAND,z,r,DEPTH,z+110),
+            bounds(l+5,LAND,z,c,LAND+5,z+110),
+        ].into_iter().enumerate() {
+            p.solid(id(9,&format!("parapet-{n}")),"concrete",b);
+        }
+        if s==0 { p.solid(id(9,"parapet-left"),"concrete",bounds(x-5,0,z,x,DEPTH,z+110)); }
+        if s==i32::from(site.sections)-1 { p.solid(id(9,"parapet-right"),"concrete",bounds(end,0,z,end+5,DEPTH,z+110)); }
         // Foundation base of the flat fixture; below basement slab, not inside rooms.
         p.solid(format!("{prefix}/footing"),"concrete",bounds(x,0,-330,end,DEPTH,-285));
     }
@@ -338,8 +351,12 @@ mod tests {
                 let step=p.solids.iter().find(|s|s.id==id).unwrap();
                 assert_eq!(step.bounds.max[1]-step.bounds.min[1],28);
                 assert_eq!(step.bounds.max[2]-f*FLOOR,(i+1)*15);
-                let q=[(step.bounds.min[0]+step.bounds.max[0])/2,(step.bounds.min[1]+step.bounds.max[1])/2,step.bounds.max[2]+180];
-                assert!(!p.solids.iter().any(|s|s.bounds.contains(q)));
+                let return_id=format!("101/section/0/floor/{f}/return-step-{i}");
+                let ret=p.solids.iter().find(|s|s.id==return_id).unwrap();
+                for tread in [step,ret] {
+                    let q=[(tread.bounds.min[0]+tread.bounds.max[0])/2,(tread.bounds.min[1]+tread.bounds.max[1])/2,tread.bounds.max[2]+180];
+                    assert!(!p.solids.iter().any(|s|s.bounds.contains(q)));
+                }
             }
         }
     }
