@@ -17,6 +17,7 @@ const WINDOW: u64 = 1;
 const RATE: u32 = 12;
 const CELL: i32 = 64;
 const LIMIT: i32 = 1_000_000;
+mod federation;
 const PAGE: &str = include_str!("../web/index.html");
 const JS: &str = include_str!("../web/client.js");
 type Reply = (u16, String);
@@ -43,34 +44,69 @@ struct Peer {
 struct Node {
     world: String,
     peers: BTreeMap<String, Peer>,
+    federation: federation::Link,
 }
 impl Node {
     fn new(world: String) -> Self {
         Self {
             world,
             peers: BTreeMap::new(),
+            federation: federation::Link::default(),
         }
     }
     fn prune(&mut self, now: u64) {
         self.peers.retain(|_, p| p.expires > now);
+        self.federation.prune(now);
         for p in self.peers.values_mut() {
             p.queue.retain(|(t, _)| *t > now);
         }
     }
+    fn position(&self, id: &str) -> Option<(i32, i32)> {
+        self.peers
+            .get(id)
+            .map(|p| p.pos)
+            .or_else(|| self.federation.remote.get(id).map(|p| p.pos))
+    }
     fn neighbors(&self, id: &str) -> Vec<String> {
-        let p = &self.peers[id];
-        let mut v: Vec<_> = self
-            .peers
+        let Some(pos) = self.position(id) else {
+            return Vec::new();
+        };
+        let local = self.peers.iter().map(|(k, p)| (k, p.pos));
+        let remote = self
+            .federation
+            .remote
             .iter()
-            .filter(|(k, q)| k.as_str() != id && near(p.pos, q.pos))
+            .filter(|(k, _)| !self.peers.contains_key(*k))
+            .map(|(k, p)| (k, p.pos));
+        let mut v: Vec<_> = local
+            .chain(remote)
+            .filter(|(k, q)| k.as_str() != id && near(pos, *q))
             .map(|(k, q)| {
-                let dx = i64::from(p.pos.0 - q.pos.0);
-                let dz = i64::from(p.pos.1 - q.pos.1);
+                let dx = i64::from(pos.0 - q.0);
+                let dz = i64::from(pos.1 - q.1);
                 (dx * dx + dz * dz, k.clone())
             })
             .collect();
         v.sort_unstable();
         v.into_iter().take(MAX_NEIGHBORS).map(|(_, k)| k).collect()
+    }
+    fn mutual(&self, from: &str, to: &str) -> bool {
+        self.neighbors(from).iter().any(|k| k == to)
+            && self.neighbors(to).iter().any(|k| k == from)
+    }
+    fn enqueue(&mut self, to: &str, msg: String, now: u64) -> Reply {
+        let Some(peer) = self.peers.get_mut(to) else {
+            return err(404);
+        };
+        let q = &mut peer.queue;
+        if q.iter().any(|(_, s)| s == &msg) {
+            return (200, String::new());
+        }
+        if q.len() >= MAX_QUEUE {
+            return err(429);
+        }
+        q.push_back((now + LEASE, msg));
+        (200, String::new())
     }
     fn handle(&mut self, route: &str, body: &str, now: u64) -> Reply {
         self.prune(now);
@@ -157,22 +193,15 @@ impl Node {
                 {
                     return err(400);
                 }
-                // Only mutual nearest neighbors may exchange signaling; no arbitrary relay.
-                if !self.neighbors(id).iter().any(|k| k == to)
-                    || !self.neighbors(to).iter().any(|k| k == id)
-                {
+                if !self.mutual(id, to) {
                     return err(403);
                 }
-                let q = &mut self.peers.get_mut(to).unwrap().queue;
                 let msg = format!("{id}\t{kind}\t{tx}\t{sdp}");
-                if q.iter().any(|(_, s)| s == &msg) {
-                    return (200, String::new());
+                if self.peers.contains_key(to) {
+                    self.enqueue(to, msg, now)
+                } else {
+                    self.federation.enqueue(format!("{to}\t{msg}"), now)
                 }
-                if q.len() >= MAX_QUEUE {
-                    return err(429);
-                }
-                q.push_back((now + LEASE, msg));
-                (200, String::new())
             }
             _ => err(400),
         }
@@ -255,6 +284,15 @@ fn serve(mut s: TcpStream, node: &Mutex<Node>, start: Instant) {
                 "OPTIONS /lease" | "OPTIONS /poll" | "OPTIONS /signal" => {
                     (204, String::new(), "text/plain")
                 }
+                "POST /federation/leases" | "POST /federation/signal" if o.is_empty() => {
+                    let (c, b) = federation::handle(
+                        &mut node.lock().unwrap(),
+                        &route[5..],
+                        &body,
+                        start.elapsed().as_secs(),
+                    );
+                    (c, b, "text/plain")
+                }
                 "POST /lease" | "POST /poll" | "POST /signal" => {
                     let (c, b) =
                         node.lock()
@@ -297,6 +335,7 @@ fn main() -> std::io::Result<()> {
     let node = Arc::new(Mutex::new(Node::new(args[2].clone())));
     let active = Arc::new(AtomicUsize::new(0));
     let start = Instant::now();
+    federation::start(&node, start, port)?;
     eprintln!("A08 listening on {}", listener.local_addr()?);
     for stream in listener.incoming().flatten() {
         if active.fetch_add(1, Ordering::AcqRel) >= 16 {
