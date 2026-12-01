@@ -59,6 +59,18 @@ def main():
         return result
     if record_set(staged,scene["records"])!=record_set(a.package,review["records"]):
         raise ValueError("A02/A06 record sets or exact bytes differ")
+    if (staged/scene["manifest"]).read_bytes()!=(a.package/"manifest.bin").read_bytes():
+        raise ValueError("A02/A06 manifest bytes differ")
+    for key in ("albedo","roughness"):
+        raw=(staged/scene["atlas"][key]).read_bytes()
+        if raw!=(a.package/meta[key]["path"]).read_bytes() or hashlib.sha256(raw).hexdigest()!=meta[key]["sha256"]:
+            raise ValueError("A02/A06 actual atlas bytes differ: "+key)
+    acoustic=(a.package/"acoustics.json").read_bytes()
+    if hashlib.sha256(acoustic).hexdigest()!=meta["acoustics"]["sha256"]:
+        raise ValueError("A06 acoustic digest mismatch")
+    acoustic_meta=json.loads(acoustic)
+    if any(acoustic_meta[k]!=meta[k] for k in ("world","building","source_hash")):
+        raise ValueError("A06 acoustic source mismatch")
     if not scene.get("expectedBatches"):
         raise ValueError("missing independent A05 GPU batch catalog")
     review["expectedBatches"]=scene["expectedBatches"]
@@ -78,8 +90,8 @@ def main():
     (a.out/"review.json").write_text(json.dumps(review,indent=2)+"\n")
     shutil.copyfile(HERE/"review.html",a.out/"index.html")
     shutil.copyfile(HERE/"review.mjs",a.out/"review.mjs")
-    artifacts={name:hashlib.sha256((a.out/name).read_bytes()).hexdigest() for name in
-               ("renderer.js","records.mjs","strata_a02.wasm","material-atlas.json","review.json")}
+    artifacts={path.relative_to(a.out).as_posix():hashlib.sha256(path.read_bytes()).hexdigest()
+               for path in sorted(a.out.rglob("*")) if path.is_file()}
     (a.out/"review-build.json").write_text(json.dumps({"a02_sha":sha,"sha256":artifacts},indent=2))
     print("A02 + A06 review package, not publicly deployed:",a.out)
 
