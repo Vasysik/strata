@@ -37,16 +37,19 @@ if [[ -f Cargo.toml ]]; then
   run clippy cargo clippy --locked --workspace --all-targets -- -D warnings
 fi
 case "$id" in
-  00) run oracle python3 conformance.py -v ;;
+  00) echo 'Archived C0 only; NOT C1 acceptance' > "$out/scope.txt"
+      run oracle python3 conformance.py -v ;;
   01)
     capture oracle "$out/oracle.txt" python3 scripts/oracle.py
     run oracle-golden cmp fixtures/vectors.txt "$out/oracle.txt"
     capture native-vectors "$out/native.txt" cargo run --locked --quiet --bin vectors
     run native-golden cmp fixtures/vectors.txt "$out/native.txt"
+    run c1-fixture sha256sum fixtures/vectors.txt "$out/native.txt"
     run wasm-target rustup target add wasm32-unknown-unknown
     run wasm-build cargo build --locked --release --target wasm32-unknown-unknown --manifest-path wasm/Cargo.toml
     run wasm-parity node scripts/wasm-parity.mjs target/wasm32-unknown-unknown/release/strata_a01_wasm.wasm "$out/native.txt" fixtures/vectors.txt
-    if [[ -f target/wasm32-unknown-unknown/release/strata_a01_wasm.wasm ]]; then cp target/wasm32-unknown-unknown/release/strata_a01_wasm.wasm "$out/"; fi ;;
+    if [[ -f target/wasm32-unknown-unknown/release/strata_a01_wasm.wasm ]]; then cp target/wasm32-unknown-unknown/release/strata_a01_wasm.wasm "$out/"; fi
+    run c1-length python3 -c 'import pathlib,sys; assert pathlib.Path(sys.argv[1]).stat().st_size==3190' "$out/native.txt" ;;
   02)
     run js node --check renderer.js
     run wasm-target rustup target add wasm32-unknown-unknown

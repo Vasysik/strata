@@ -2,6 +2,7 @@
 import argparse
 import json
 import threading
+import xml.etree.ElementTree as ET
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -74,17 +75,20 @@ def main():
                 for obj in objs:
                     t=obj.read_text()
                     assert "\nv " in "\n"+t and "\nf " in "\n"+t
-                for svg in svgs:
-                    page.goto(svg.resolve().as_uri())
+                for svg in sorted(svgs):
+                    root = ET.parse(svg).getroot()
+                    assert root.tag.endswith("}svg") or root.tag == "svg"
+                    page.set_content("<html><body>"+svg.read_text()+"</body></html>")
                     assert page.locator("svg").count()==1
-                page.goto(svgs[0].resolve().as_uri())
+                page.set_content("<html><body>"+sorted(svgs)[0].read_text()+"</body></html>")
+                assert page.locator("svg").count()==1
             else:
                 server=ThreadingHTTPServer(("127.0.0.1",0),partial(SimpleHTTPRequestHandler,directory=str(source)))
                 threading.Thread(target=server.serve_forever,daemon=True).start()
                 a10(page,f"http://127.0.0.1:{server.server_port}/",out)
             assert not errors,errors
         finally:
-            try: page.screenshot(path=str(out/"screen.png"),full_page=True)
+            try: page.screenshot(path=str(out/"screen.png"),full_page=a.mode!="geometry", timeout=60000)
             finally:
                 ctx.tracing.stop(path=str(out/"trace.zip"))
                 (out/"errors.json").write_text(json.dumps(errors))

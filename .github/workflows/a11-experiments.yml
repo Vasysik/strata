@@ -2,15 +2,16 @@ name: A11 isolated experiment snapshots
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: ['work/a11-*']
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: a11-experiments-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   experiment:
     if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'work/a11-')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -18,37 +19,52 @@ jobs:
         include:
           - agent: '00'
             pr: 22
-            sha: '2ff1633ee956e29219c3a27936614602eaecee4f'
+            sha: 'bb8b4e6e98aaa41d623d36745ce3ac6b28357b17'
+            runner: ubuntu-24.04
           - agent: '01'
             pr: 14
-            sha: '916588b5e2e8a428d9c035b5efcc86a7cafa8365'
+            sha: '454139482bb88f7c4cc1cd3904351b191cbd9ea2'
+            runner: ubuntu-24.04
           - agent: '02'
             pr: 16
             sha: '2393beda00bb9bdce3accd0fb1063aa1040c69d3'
+            runner: ubuntu-24.04
           - agent: '03'
             pr: 17
             sha: 'b52469cf8f9b8319a07727371f3ce95c3a3ce28e'
+            runner: ubuntu-24.04
           - agent: '04'
             pr: 13
             sha: 'ccb8ffa5f021a6d82226cf12fa5c37c69d3598a0'
+            runner: ubuntu-24.04
           - agent: '05'
             pr: 24
             sha: '0210df76a9f3f9566eaf3551da5a116e5cdcbbbb'
+            runner: ubuntu-24.04
           - agent: '06'
             pr: 18
             sha: 'e46edb3468a8ac3168e3a3aeceeb8f7a4b04b425'
+            runner: ubuntu-24.04
           - agent: '07'
             pr: 20
             sha: '61ca03fee51f7546b2c268f2a4011a4357cfe303'
+            runner: ubuntu-24.04
           - agent: '08'
             pr: 23
             sha: '3dac0f2cdd949bf9b157ba8cb517c6175694ad5f'
+            runner: ubuntu-24.04
           - agent: '09'
             pr: 19
             sha: 'ddd74be7ebcc2df1d41288b967e5796ade082e1f'
+            runner: ubuntu-24.04
           - agent: '10'
             pr: 15
             sha: '947268bced5d4a3b52e02a2e42580093bc0dd78f'
+            runner: ubuntu-24.04
+          - agent: '01'
+            pr: 14
+            sha: '454139482bb88f7c4cc1cd3904351b191cbd9ea2'
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
         with:
@@ -76,14 +92,19 @@ jobs:
           AGENT: ${{ matrix.agent }}
           SNAPSHOT: ${{ matrix.sha }}
           PR: ${{ matrix.pr }}
+          EXPECT_ARCH: ${{ matrix.runner == 'ubuntu-24.04-arm' && 'aarch64' || 'x86_64' }}
         run: |
           mkdir -p evidence
           printf 'agent=%s\npr=%s\nsha=%s\n' "$AGENT" "$PR" "$SNAPSHOT" > evidence/source.txt
           test "$(git -C subject rev-parse HEAD)" = "$SNAPSHOT"
+          test "$(uname -m)" = "$EXPECT_ARCH"
           bash qa/tools/qa/run-experiment.sh "$AGENT" subject evidence
+      - name: Stage successful A10 candidate (not public)
+        if: success() && matrix.agent == '10'
+        run: python qa/tools/qa/stage_candidate.py 10 subject evidence evidence/candidate
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: a${{ matrix.agent }}-pr${{ matrix.pr }}-${{ matrix.sha }}
+          name: a${{ matrix.agent }}-pr${{ matrix.pr }}-${{ matrix.sha }}-${{ matrix.runner }}
           path: evidence/
           if-no-files-found: warn

@@ -1,0 +1,43 @@
+name: A11 Pages package acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tools/qa/**'
+      - '.github/workflows/a11-pages-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: a11-pages-check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  package:
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'work/a11-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: strata-browser-preview
+          run-id: 46732390388
+          github-token: ${{ github.token }}
+          path: staging/strata
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install playwright==1.51.0 pillow==11.1.0
+          python -m playwright install --with-deps chromium firefox
+      - run: |
+          python tools/qa/pages_acceptance.py staging c7844b49880dd5ac3dc47ccf9c644be552d4088b evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a11-pages-pr25-evidence
+          path: evidence/
+          if-no-files-found: warn
