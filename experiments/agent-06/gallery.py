@@ -6,6 +6,8 @@ import math
 import subprocess
 from pathlib import Path
 
+from c1_gallery import match_history, source_components, triangles
+
 HERE = Path(__file__).resolve().parent
 LIMIT = 16 * 1024 * 1024
 
@@ -93,6 +95,10 @@ def geometry(obj):
             raise ValueError(f"unsupported OBJ statement: {bits[0]}")
     if not packed:
         raise ValueError("empty mesh")
+    return finish_geometry(points, packed)
+
+
+def finish_geometry(points, packed):
     low = [min(v[i] for v in points) for i in range(3)]
     high = [max(v[i] for v in points) for i in range(3)]
     center = [(a+b)/2 for a, b in zip(low, high)]
@@ -110,20 +116,38 @@ def main():
     parser.add_argument("history", type=Path)
     parser.add_argument("obj", type=Path)
     parser.add_argument("out", type=Path)
-    parser.add_argument("--ages", nargs=3, type=int, required=True,
+    parser.add_argument("--c1", action="store_true", help="A04 S1 JSON and A05 S1 export directory")
+    parser.add_argument("--ages", nargs=3, type=int,
                         help="explicit review age labels, not a canonical epoch calendar")
     parser.add_argument("--moisture", type=int, required=True)
     parser.add_argument("--exposure", type=int, required=True)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
-    if not (0 <= args.ages[0] < args.ages[1] < args.ages[2] <= 300
-            and 0 <= args.moisture <= 1000 and 0 <= args.exposure <= 1000
+    if not (0 <= args.moisture <= 1000 and 0 <= args.exposure <= 1000
             and 0 <= args.seed < 2**64):
         parser.error("invalid exposure inputs")
     history = read(args.history)
-    obj = read(args.obj)
-    rows, labels, event = history_rows(json.loads(history), args.ages, args.moisture, args.exposure)
-    vertices, center, extent, ground = geometry(obj.decode("utf-8"))
+    if args.c1:
+        if args.ages is not None:
+            parser.error("C1 ages come from A04; --ages forbidden")
+        record = read(args.obj/"building.c1")
+        csv_bytes = read(args.obj/"mesh-source.csv")
+        metadata = read(args.obj/"metadata.txt").decode("utf-8")
+        world, parcel, lineage, source, components = source_components(record, csv_bytes, metadata)
+        rows, labels, event = match_history(json.loads(history), world, parcel, lineage,
+                                           args.moisture, args.exposure)
+        points, packed = triangles(components)
+        vertices, center, extent, ground = finish_geometry(points, packed)
+        geometry_sha = source
+        mode = "C1 source-hash matched review (producer CI pending)"
+    else:
+        if args.ages is None or not 0 <= args.ages[0] < args.ages[1] < args.ages[2] <= 300:
+            parser.error("legacy fixture needs three increasing explicit ages")
+        obj = read(args.obj)
+        rows, labels, event = history_rows(json.loads(history), args.ages, args.moisture, args.exposure)
+        vertices, center, extent, ground = geometry(obj.decode("utf-8"))
+        geometry_sha = hashlib.sha256(obj).hexdigest()
+        mode = "Legacy comparison (no canonical parcel join)"
     args.out.mkdir(parents=True, exist_ok=True)
     out = args.out.resolve()
     subprocess.run(["cargo", "run", "--locked", "--release", "--", str(out), str(args.seed),
@@ -138,7 +162,7 @@ def main():
     payload = dict(vertices=vertices, center=center, extent=extent, ground=ground,
                    albedo=albedo.hex(), roughness=roughness.hex(), environment=env, labels=labels,
                    event=event, seed=str(args.seed), historySha=hashlib.sha256(history).hexdigest(),
-                   objSha=hashlib.sha256(obj).hexdigest())
+                   objSha=geometry_sha, mode=mode)
     # No raw user-controlled HTML interpolation. JSON script data cannot close a script tag.
     data = json.dumps(payload, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
     html = (HERE/"gallery.html").read_text().replace("/*__A06_DATA__*/null", data)
