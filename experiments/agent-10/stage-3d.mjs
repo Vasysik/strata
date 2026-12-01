@@ -37,6 +37,7 @@ await writeFile(join(out,'game.js'),code);
 for(const candidate of ['prototype/core/strata_core.wasm','prototype/core/target/wasm32-unknown-unknown/release/strata_core.wasm']){
  try{if((await stat(join(root,candidate))).isFile()){await copyFile(join(root,candidate),join(out,'core/strata_core.wasm'));break;}}catch(e){if(e.code!=='ENOENT')throw e;}
 }
-if(process.argv[3]){const data=await readFile(resolve(process.argv[3]));if(data.length>2000000)throw Error('A04 export too large');JSON.parse(data.toString('utf8'));await writeFile(join(out,'history.json'),data);}
-await writeFile(join(out,'build.json'),JSON.stringify({stage:'legacy-offline-3d',sourceBlob:blob,canonical:false,history:!!process.argv[3]},null,2));
+const archivePath=process.argv[3]?resolve(process.argv[3]):join(here,'history-a04.json');
+const data=await readFile(archivePath);if(data.length>2000000)throw Error('A04 export too large');JSON.parse(data.toString('utf8'));await writeFile(join(out,'history.json'),data);
+await writeFile(join(out,'build.json'),JSON.stringify({stage:'legacy-offline-3d',sourceBlob:blob,canonical:false,history:process.argv[3]?'supplied-export':'pinned-A04-ci-projection'},null,2));
 console.log('Staged offline legacy preview:',out);
