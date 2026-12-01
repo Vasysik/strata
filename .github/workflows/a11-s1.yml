@@ -3,19 +3,7 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'tools/qa/s1_staged.py'
-      - 'tools/qa/s1_resume_004.py'
-      - 'tools/qa/s1_continue_004.py'
-      - 'tools/qa/s1_building_probe_004.py'
-      - 'tools/qa/scene_bounds_probe_004.py'
-      - 'tools/qa/engineered_capture_004.py'
-      - 'tools/qa/engineered_parity_004.py'
-      - 'tools/qa/history_capture_004.py'
-      - 'tools/qa/finalize_evidence.py'
-      - 'tools/qa/candidates/004-approved.json'
-      - 'tools/qa/s1_records.rs'
-      - 'tools/qa/s1_nature.rs'
-      - 'tools/qa/check_004_approval.py'
+      - 'tools/qa/s1_full_scene_004.py'
       - '.github/workflows/a11-s1.yml'
   workflow_dispatch:
 permissions:
@@ -28,54 +16,43 @@ jobs:
   s1:
     if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'work/a11-')
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Require explicit approved 004 (no historical fallback)
+      - uses: actions/checkout@v4
+        with:
+          ref: f8aee56bf7686a0b277de67567821b6c39860531
+          path: pinned-a07
+          persist-credentials: false
+      - name: Require explicit approved 004
         run: |
           mkdir -p evidence
           python3 tools/qa/check_004_approval.py tools/qa/candidates/004-approved.json evidence/approval.json
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: |
-          rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown
-          python -m pip install playwright==1.51.0 pillow==11.1.0
-          python -m playwright install --with-deps chromium firefox
-      - name: Download exact frozen A10 legacy artifact
-        uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 46737609755
-          name: a10-pr15-7a5521580a9bd46827551979e8a97fdab707c2a1-ubuntu-24.04
-          path: ${{ runner.temp }}/s1-external/legacy
-      - name: Download exact accepted A09 browser artifact
-        uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 46748978927
-          name: a09-eb5dce2-native-wasm-browser
-          path: ${{ runner.temp }}/s1-external/storage
-      - name: Download verified 004 engineered and building outputs
+      - run: rustup toolchain install 1.85.1 --profile minimal
+      - name: Download exact frozen geometry
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           run-id: 46765808070
           name: s1-staged-d359ccb6ba92bad9c4cd5d2c447c1c447cfc6e86
-          path: ${{ runner.temp }}/s1-upstream
-      - name: Verify actual preserved canonical building and diagnose physical scene Bounds
-        env:
-          RUSTUP_TOOLCHAIN: '1.85.1'
-          S1_EXTERNAL_ARTIFACTS: ${{ runner.temp }}/s1-external
+          path: ${{ runner.temp }}/s1-geometry
+      - name: Download exact canonical and isolated diagnostic receipt
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46767684477
+          name: s1-staged-a41f7f4315901734d5cfe12f14753b40792e7b2c
+          path: ${{ runner.temp }}/s1-probe
+      - name: Reproduce full SceneInput Bounds and trace exact branch
         run: |
           set -o pipefail
-          python -u tools/qa/s1_building_probe_004.py tools/qa/candidates/004-approved.json "$RUNNER_TEMP/s1" evidence "$RUNNER_TEMP/s1-upstream" 2>&1 | tee evidence/pipeline.log
-      - name: Finalize checksums after pipeline and tee exit
+          python -u tools/qa/s1_full_scene_004.py "$RUNNER_TEMP/s1-geometry" "$RUNNER_TEMP/s1-probe" pinned-a07 evidence "$RUNNER_TEMP/s1-full-scene" 2>&1 | tee evidence/pipeline.log
+      - name: Finalize checksums after all writers exit
         if: always()
         run: python3 tools/qa/finalize_evidence.py evidence
       - uses: actions/upload-artifact@v4
