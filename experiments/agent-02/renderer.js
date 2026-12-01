@@ -288,7 +288,7 @@ function fallback(reason){
   // Context types cannot be switched on one canvas.
   const next=canvas.cloneNode(false);canvas.replaceWith(next);canvas=next;if(fixture)attachCanvas();options.onCanvasChanged?.(canvas);
   backend=webgl();state.backend=backend.name;state.ready=true;state.error=null;
-  report(reason+"; WebGL2 fallback (Rust/WASM mesh).");previous=undefined;if(!stopped&&!disposed)raf=requestAnimationFrame(frame);
+  report(reason+"; WebGL2 fallback (Rust/WASM mesh).");previous=undefined;if(!stopped&&!disposed&&!updating)raf=requestAnimationFrame(frame);
  }catch(e){fail(reason+"; "+e);}
 }
 function frame(now){
@@ -439,7 +439,9 @@ const api={
    const next=await projectScene(wasm,spec);
    if(next.manifest.worldId!==manifest.worldId)throw Error("Scene world change requires a new renderer");
    if(disposed)throw Error("Renderer disposed");
-   await backend.replace(next.verts,next.chunks,next.atlas);
+   const target=backend;
+   await target.replace(next.verts,next.chunks,next.atlas);
+   if(disposed||target!==backend)throw Error("Backend changed during scene replacement");
    ({manifest,verts,chunks,atlas,sourceHashes:sceneHashes}=next);
    state.sceneRevision=(state.sceneRevision??0)+1;
   }finally{updating=false;previous=undefined;if(!stopped&&!disposed&&state.ready)raf=requestAnimationFrame(frame);}

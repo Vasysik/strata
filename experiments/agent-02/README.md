@@ -46,3 +46,54 @@ python3 -m http.server 8082
 Open http://localhost:8082/?packaged; Pages uses relative strata_a02.wasm automatically. build.json records source SHA and payload hashes. A00/HQ #25 owns publication. No public deployment in this branch.
 
 WebGPU runtime CI candidate: `python3 smoke.py --gpu --software-webgpu` on a supported Chromium software adapter; no hardware claim. The same test with `--gpu` alone requires WebGPU and does not allow silent fallback. Both backend tests include GPU depth readback and screenshot/culling comparison. A11 should attach PNG/JSON even when other checks fail.
+
+## Iteration 3 — shared browser API and real S1 producer path
+
+Toolchain follows A01: Rust **1.85.1** (local rust-toolchain.toml and Clippy MSRV), no newer slice APIs. Actual intermediate CI: SHA 3bab3181520076a395dc039a18d5e3913b19f5fd, run 46737609755 job 142965652509: 11/11 tests, native build, Clippy -D warnings, WASM build and WebGL2 fixture smoke PASS; two rustfmt differences fixed in subsequent revision. Artifact 15536941504 is the fixture, NOT integrated geometry. New head must be checked independently.
+
+### A10 integration
+```js
+import {createRenderer} from "./renderer.js";
+import {loadScene} from "./scene-loader.mjs";
+import {cameraFromA07} from "./camera.mjs";
+const {scene,camera} = await loadScene("./scene.json");
+const engine = await createRenderer(canvas,{
+  wasmUrl:"./strata_a02.wasm",scene,camera,backend:"auto",
+  onCanvasChanged: next => { /* A10 rebinds input to next */ },
+  onStatus: message => console.log(message)
+});
+// Each A10 frame, after A07 advances its actual controller:
+engine.setCamera(cameraFromA07(scene.worldId, physicsFrameOriginCm,
+  physics.cameraSnapshot(), yawCentidegrees, pitchCentidegrees));
+engine.setQuality(320); // or 640
+engine.pause(true); engine.pause(false);
+await engine.replaceScene(scene); // same WorldId only, verified before upload
+console.log(engine.getStats()); // actual renderer, depth probe, draws, bytes, rAF intervals
+engine.dispose();
+```
+No keyboard or physics listeners in external mode. A10 owns lifecycle/input/physics and must rebind the canvas after WebGPU fallback. A07 owns frame origin, eye height, and live collision. Camera API uses absolute integer cm (BigInt, safe integer, or decimal string), yaw zero toward -Z, positive toward +X; pitch up positive, centidegrees. Actual matrix clamps pitch near poles to avoid singularity. World change requires disposal and recreation. Only one async scene replacement at a time; rejection keeps the previous scene except genuine device/context loss. No arbitrary callbacks trusted as authority.
+
+Scene object: {worldId,manifest:Uint8Array(160),records:[{kind:4|10,bytes:Uint8Array,sourceHash:hex64}],atlas:{worldId,sourceHash,albedo:Uint8Array(332928),roughness:Uint8Array(83232),albedoSha256,roughnessSha256,row:0|1|2}}. External MeshBatch type6 may be supplied instead of its source projection with {kind:6,bytes,sourceHash,source:{kind:4|10,bytes}}; the referenced source bytes are independently hash-checked. No type6 mesh can establish the semantic source by self-asserting a digest. Matching digest alone is not proof every external triangle reproduces the source: producer review/mesh-collider parity remains required. Do not mix direct source and its duplicate batches. Source records use verified C1 prefix; WebCrypto recomputes exact WorldId and source hash, Rust checks bounds, indices, spans, materials and converts geometry. The projection is a temporary read-only adapter, not an alternative A01 canonical writer; replace with A01 common codecs after integration approval. Terrain span uses actual ChunkId domain. Renderer rejects mismatched world or atlas source. Browser requires HTTPS or localhost secure context.
+
+A05 must call `clip_solids(chunk, origin, source_hash, &[WorldSolid], limits)` with original global component bounds (not preclipped min/max). It omits artificial split caps; does not boolean-union distinct overlapping original components. Existing `solids_mesh` remains legacy compatibility only. A06 actual atlas layout 408x204, RGBA8 albedo and R8 roughness, 64px interior/2px gutter/68 stride; registry 1..6; nearest tile-local 1m repeat, approximate gamma conversion, flat-normal ambient/directional lighting and fog, roughness modulation (not physical PBR). This is an S1 review material implementation, not art acceptance.
+
+### Build actual S1 browser review from staged outputs
+
+A11/HQ stage exact producer SHAs and build real artifacts. No source fixture fallback:
+```sh
+cd experiments/agent-02
+cargo +1.85.1 fmt --all -- --check
+cargo +1.85.1 test --locked
+cargo +1.85.1 clippy --locked --all-targets -- -D warnings
+cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown
+python3 stage_s1.py /path/manifest.bin /path/generator.txt /path/params.txt \
+  /path/a04/handoff.json /path/a03-output /path/a05-building /path/a06-material-package \
+  /tmp/a02-s1 --wasm target/wasm32-unknown-unknown/release/strata_a02.wasm
+python3 -m http.server 8082 --directory /tmp/a02-s1
+# second shell
+python3 s1_smoke.py http://localhost:8082/ /tmp/a02-s1-evidence
+python3 s1_smoke.py http://localhost:8082/ /tmp/a02-s1-gpu --gpu --software-webgpu
+```
+A03 export must supply west/east-1.bin and CSV hashes, actual shared manifest; A04 handoff actual grade/selected parcel/approach; A05 building.c1 and collider CSV with matching source hash; A06 material-atlas.json and atlas binaries from actual building/history. Exact generator and parameter commitments verified before staging. A03/A04 engineered sample parity and selected tile seams checked. Output first-person review from actual A04 approach, optionally actual recorded A07 controller positions; NOT live physical traversal or a finished game. A10 uses the same engine and drives real A07 camera. S1 browser test requests actual screenshots, negative hash/world rejection, replacement, pause, quality, pixel-identical culling, chunk crossing, memory counters and short measured frame samples. No combined screenshots or metrics until successful actual execution.
+
+Bounded static scene <=64 ranges / 8 MB vertex data, 416160 bytes atlas; replacement can transiently retain both old/new allocations. No unbounded streaming or full-world cache, no GPU elapsed or physical hardware benchmark. Planar-only LOD; nonplanar tiles remain exact C1 triangles. Separate distinct overlapping solids may still have internal geometry, no geometry union. Latest A11 staged run 46737609937 is blocked before real A05 export; do not promote fixture. A11 should refresh immutable pins and use this entrypoint when upstream gates pass. Public Pages deployment remains HQ-owned.

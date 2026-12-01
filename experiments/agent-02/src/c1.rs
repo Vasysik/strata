@@ -595,9 +595,9 @@ mod tests {
                 .unwrap();
             assert_eq!(batch.indices.len(), 30);
             for triangle in batch.indices.chunks_exact(3) {
-                assert!(!triangle.iter().all(|&i| {
-                    origin[0] + i64::from(batch.vertices[i as usize].cm[0]) == 0
-                }));
+                assert!(!triangle
+                    .iter()
+                    .all(|&i| { origin[0] + i64::from(batch.vertices[i as usize].cm[0]) == 0 }));
             }
             let gpu = batch.to_gpu_material(HASH, LIMITS).unwrap();
             assert!(gpu.chunks_exact(7).all(|v| v[6] == 1.));

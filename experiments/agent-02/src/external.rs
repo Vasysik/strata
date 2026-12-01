@@ -138,6 +138,7 @@ fn building(r: &mut Reader<'_>, source: Id, limits: Limits) -> Result<Vec<MeshBa
     let n = r.count(c1::MAX_SPANS, 84)?;
     let mut solids = Vec::with_capacity(n);
     let mut chunks = std::collections::BTreeSet::new();
+    let mut overlaps = 0usize;
     for _ in 0..n {
         let id = r.take()?;
         if !(1..=6).contains(&r.u16()?) {
@@ -154,9 +155,12 @@ fn building(r: &mut Reader<'_>, source: Id, limits: Limits) -> Result<Vec<MeshBa
         }
         let lo = c1::chunk_of(min);
         let hi = c1::chunk_of([max[0] - 1, max[1], max[2] - 1]);
-        if i128::from(hi[0] - lo[0] + 1) * i128::from(hi[1] - lo[1] + 1)
-            > MAX_CHUNKS as i128
-        {
+        if i128::from(hi[0] - lo[0] + 1) * i128::from(hi[1] - lo[1] + 1) > MAX_CHUNKS as i128 {
+            return Err(Error::ResourceLimit);
+        }
+        let count = ((hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1)) as usize;
+        overlaps = overlaps.checked_add(count).ok_or(Error::Overflow)?;
+        if overlaps > MAX_PACKET / (36 * crate::STRIDE * 4 + 28) {
             return Err(Error::ResourceLimit);
         }
         for x in lo[0]..=hi[0] {

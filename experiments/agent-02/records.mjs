@@ -74,6 +74,7 @@ function readGPU(w, length) {
 export async function projectScene(w, spec) {
     if(!spec||!Array.isArray(spec.records)||spec.records.length<1||spec.records.length>64)throw Error("Invalid scene records");
     const manifest=await verifyManifest(spec.manifest,spec.worldId);
+    if(spec.atlas?.worldId!==manifest.worldId||!spec.records.some(r=>r.sourceHash===spec.atlas.sourceHash&&(r.kind===4||(r.kind===6&&r.source?.kind===4))))throw Error("Atlas WorldId/source_hash mismatch");
     const albedo=bytes(spec.atlas?.albedo,332928),roughness=bytes(spec.atlas?.roughness,83232),row=spec.atlas?.row;
     if(albedo.length!==332928||roughness.length!==83232||![0,1,2].includes(row))throw Error("Invalid A06 atlas");
     // Atlas is visual-only; pin generated producer bytes, not a world commitment.
