@@ -75,3 +75,71 @@ passed in run 46730327371, artifact 15534265198; that is not proof of the new pr
 Next S1 gate: replace staged legacy port with A02 shared MeshBatch + A07 matching collider/pose from A05/A03,
 bind actual A04 parcel history, route discovery at real portals, A09 signed local outbox and A08 authenticated state.
 Keep all backlog acceptance open. Rollback: discard this isolated experiment.
+
+## Iteration 3: actual offline S1 composition (candidate, not accepted)
+
+Legacy smoke is confirmed by A11 run 46737609755 job 142965652595, exact subject
+7a5521580a9bd46827551979e8a97fdab707c2a1, artifact 15535019624.
+Chromium WebGL2 walked 10.96 m; Firefox CPU fallback walked 10.88 m; both loaded legacy Rust/WASM
+height, had zero page errors/external requests and passed notebook/settings/reload checks.
+The focus-loss check uses a synthetic blur. These screenshots are legacy evidence only.
+Legacy development is frozen; keep the original prototype as a separate fallback.
+
+The S1 candidate uses A01 record decoding and manifest commitments, the actual A02 renderer/atlas
+and A07 controller WASM, A03 terrain, A05 building/colliders/portals and route plan,
+A04 canonical parcel/history and A06 acoustic metadata. No replacement scene, generator, renderer,
+physics or wire codec. The route tracker requires actual room membership in A05 bounds in addition
+to A07 proximity events; recovery or event loss invalidates the run. The UI requires street, entry,
+stairs, room, discovery, note, reverse portals and return within 150 cm of actual spawn.
+Notes remain explicitly unsigned local drafts until A09 is integrated; A08 is not connected.
+FOV is fixed at 60 degrees pending A02 API. WebGL2 is selected explicitly for this candidate.
+The audio is procedural with A06 material/room hints, not measured acoustics.
+
+Run model/input/tracker tests from the checkout:
+```sh
+node experiments/agent-10/s1-test.mjs
+node experiments/agent-10/s1-input-test.mjs
+node experiments/agent-10/s1-route-tracker-test.mjs
+node --check experiments/agent-10/runtime.mjs
+node --check experiments/agent-10/s1-app.mjs
+node --check experiments/agent-10/stage-s1.mjs
+```
+Observed locally: 27 + 14 + 11 assertions passed in V8 on fetched source (module syntax stripped
+for test execution). Actual Node CLI and S1 browser not executed here.
+
+Build the projector against the same staged A01 workspace that produced the artifacts; do not
+substitute other revisions. Example with absolute ASSEMBLED and T paths and an empty T:
+```sh
+cargo +1.85.1 build --locked --release --manifest-path "$ASSEMBLED/Cargo.toml" --target-dir "$T" -p strata-core -p strata-math -p strata-world
+rustup run 1.85.1 rustc --edition=2021 -L "dependency=$T/release/deps" \
+  --extern "strata_core=$T/release/libstrata_core.rlib" \
+  --extern "strata_math=$T/release/libstrata_math.rlib" \
+  --extern "strata_world=$T/release/libstrata_world.rlib" \
+  experiments/agent-10/s1-project.rs -o "$T/s1-project"
+python3 experiments/agent-10/prepare-s1.py MANIFEST GENERATOR PARAMS A02_RENDER_DIR A05_BUILDING_DIR \
+  A04_PARCEL_RECORD A04_HISTORY_RECORD A04_HISTORY_JSON A04_HANDOFF_JSON A06_MATERIALS_DIR \
+  "$T/s1-project" A07_SCENE_MJS A07_WASM PRODUCERS_JSON /tmp/a10-s1-producer
+node experiments/agent-10/stage-s1.mjs /tmp/a10-s1-producer /tmp/a10-s1-pages
+python3 -m http.server 8080 --directory /tmp/a10-s1-pages
+```
+PRODUCERS_JSON is the A11-approved object mapping A01..A07 to immutable full commit SHAs.
+A02_RENDER_DIR is output of A02's own stage script with actual records/material atlas.
+Use A04 selected-region graph record, not another region or fixture. A05 route CSV must contain
+road-apartment/apartment-road and the canonical portal graph must match both directions.
+No successful publication if any required input is missing or disagrees. Both destination
+directories must be new. Output includes original prototype under /legacy/ (relative to package),
+plus build.json marked s1-offline-candidate and pending-browser-CI. HQ/A11 own final Pages wiring.
+No automatic fallback from a broken S1 that could misrepresent success.
+
+Browser route test:
+```sh
+python3 experiments/agent-10/s1-smoke.py /tmp/a10-s1-pages ROUTE_INPUTS_JSON /tmp/a10-s1-evidence --browser chromium
+```
+The route inputs must be derived/tested on the actual assembled route, not a synthetic crossing
+script; see s1-smoke.py for schema. Evidence requires phase 10, ascent, actual movement, note
+reload/export and zero remote requests. QA observer is read-only. Projector compilation, actual
+producer staging and browser roundtrip still require A11; no S1 screenshot or acceptance yet.
+Prior staged run 46737609937 artifact 15537155454: manifest/build passed but history CLI omitted
+OUTPUT_DIR, history tests also failed, parcel and downstream browser gates blocked. New A11
+run 46739315832 was started; do not assume success from its existence. Next: compile projector
+on exact staged pins, generate validated producer artifacts, package and execute actual route.
