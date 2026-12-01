@@ -80,7 +80,11 @@ jobs:
       - name: Verify and execute the same diagnostic artifact in both browsers
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
-        run: python publication/tools/qa/diagnostic_pages_smoke.py staging evidence/diagnostics
+          MOZ_WEBRENDER: "1"
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri mesa-utils
+          xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'glxinfo -B > evidence/diagnostic-glx.txt && python publication/tools/qa/diagnostic_pages_smoke.py staging evidence/diagnostics'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
