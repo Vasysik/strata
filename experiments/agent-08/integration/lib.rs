@@ -44,7 +44,7 @@ fn event_id(manifest: &Manifest, bytes: &[u8]) -> Option<Hash> {
     )
     .ok()?;
     // A09 validates signed frame and region. Bind the validated frame to our world.
-    if bytes.get(8..40)? != manifest.world_id().bytes() {
+    if bytes.get(8..40)? != manifest.world_id().bytes().as_slice() {
         return None;
     }
     Some(event.id())
@@ -171,5 +171,21 @@ mod tests {
         assert_eq!(pose.feet.x, sample.feet[0]);
         assert_eq!(pose.feet.y, sample.feet[1]);
         assert_eq!(pose.feet.z, sample.feet[2]);
+        if let Ok(path) = std::env::var("A08_POSE_JSON") {
+            std::fs::write(
+                path,
+                format!(
+                    "{{\"tick\":{},\"feet\":{:?},\"yaw\":{},\"pitch\":{},\"velocity\":{:?},\"stance\":{}}}",
+                    sample.tick, sample.feet, sample.yaw, sample.pitch, sample.velocity, sample.stance
+                ),
+            )
+            .unwrap();
+        }
+        let event = std::fs::read(std::env::var("A08_EVENT_FILE").unwrap()).unwrap();
+        assert_eq!(event_id(&manifest, &event).unwrap().len(), 32);
+        let mut corrupt = event;
+        let last = corrupt.len() - 1;
+        corrupt[last] ^= 1;
+        assert!(event_id(&manifest, &corrupt).is_none());
     }
 }
