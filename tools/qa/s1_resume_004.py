@@ -13,7 +13,7 @@ import sys
 import time
 from pathlib import Path
 
-pins_file, work, evidence, frozen=map(lambda p:Path(p).resolve(),sys.argv[1:])
+pins_file, work, evidence, frozen, previous_resume=map(lambda p:Path(p).resolve(),sys.argv[1:])
 pins=json.loads(pins_file.read_text())
 assert pins["repository"]=="Vasysik/strata" and pins["toolchain"]=="1.85.1"
 assert pins["candidate"]=="s1-stabilization-004" and pins["review_only"] is False
@@ -54,6 +54,15 @@ assert len((frozen/"genesis/SHA256SUMS").read_text().splitlines())==5
 assert len(tree_bytes(frozen/"genesis"))==6 and len(tree_bytes(frozen/"natural"))==12
 for folder in ("genesis","natural"):shutil.copytree(frozen/folder,evidence/folder)
 (evidence/"frozen-inputs.json").write_text(json.dumps({"run":46757458056,"artifact":15547355137,"reported_zip_sha256":"34c7bba68be0ccfedfe3e68196e56cb248d4782aff2a9709a28eacfa496ce1c6","source_hashes_sha256":digest(frozen/"hashes.json"),"original_known_mismatch":mismatches,"world_id":FROZEN_WORLD,"assembled_head":FROZEN_HEAD,"frozen_files":{k:v for k,v in hashes.items() if k.startswith(("genesis/","natural/"))}},indent=2))
+assert digest(previous_resume/"hashes.json")=="21071ea3d0cb370074c2a480813c171593433887c388d241ae883e1f53bd0846"
+prev_hashes=json.loads((previous_resume/"hashes.json").read_text())
+prev_actual=tree_bytes(previous_resume)
+assert len(prev_hashes)==94 and set(prev_actual)==set(prev_hashes)|{"hashes.json"}
+assert all(prev_actual[k]==v for k,v in prev_hashes.items())
+assert tree_bytes(previous_resume/"genesis")==tree_bytes(frozen/"genesis")
+assert tree_bytes(previous_resume/"natural")==tree_bytes(frozen/"natural")
+assert (previous_resume/"history/diagnostics/first.log").read_bytes()==(previous_resume/"history/diagnostics/second.log").read_bytes()
+(evidence/"previous-resume.json").write_text(json.dumps({"run":46760292579,"artifact":15546472986,"hashes_sha256":digest(previous_resume/"hashes.json"),"verified_files":94,"history_first_log":prev_hashes["history/diagnostics/first.log"],"history_first_report":prev_hashes["history/diagnostics/first.json"],"strict_failure":"adapter-fmt"},indent=2))
 state["frozen-inputs"]={"status":"pass","world_id":FROZEN_WORLD,"files":18}
 def save():
     (evidence/"gates.json").write_text(json.dumps(state,indent=2))
@@ -276,20 +285,45 @@ save()
 gate("terrain-crate",cargo("test","--locked","-p","strata-terrain"),src,requires=("core-locked",),env=env)
 gate("history-crate",cargo("test","--locked","-p","strata-history"),src,requires=("core-locked",),env=env)
 records=evidence/"history"
-gate("history",["bash",str(a04/"s1/build.sh"),str(records),str(genesis),str(src),str(reviewed)],src,requires=("manifest","natural-seam","history-crate"),env=env)
+gate("history",[sys.executable,str(qa/"history_capture_004.py"),str(records),str(genesis),str(src),str(reviewed)],src,requires=("manifest","natural-seam","history-crate"),env=env)
 graph=records/"history.json"
 reproduced=records/"diagnostics/nature"
 if reproduced.is_dir():
     expected=tree_bytes(frozen/"natural")
     observed=tree_bytes(reproduced)
-    differing=sorted(k for k in set(expected)|set(observed) if expected.get(k)!=observed.get(k))
-    (evidence/"history-nature-parity.json").write_text(json.dumps({"expected":expected,"observed":observed,"differing":differing},indent=2))
+    # diagnose.py intentionally adds one noncanonical report to A03 outputs.
+    extras=sorted(set(observed)-set(expected))
+    differing=sorted(k for k in expected if expected[k]!=observed.get(k))
+    assert extras==["diagnostics.json"],extras
+    assert json.loads((reproduced/"diagnostics.json").read_text())["world"]==FROZEN_WORLD
+    assert observed["diagnostics.json"]==prev_hashes["history/diagnostics/nature/diagnostics.json"]
+    (evidence/"history-nature-parity.json").write_text(json.dumps({"expected":expected,"observed":observed,"differing":differing,"diagnostic_only_extras":extras},indent=2))
     state["history-nature-parity"]={"status":"fail" if differing else "pass","files":len(expected),"mismatches":len(differing)}
 else:state["history-nature-parity"]={"status":"blocked","requires":["history"]}
 save()
-gate("history-browser",[sys.executable,str(a04/"s1/browser_smoke.py"),str(records)],requires=("history",))
+# A04 strict gate remains red if rustfmt or any other check fails. A separate
+# diagnostic-only actual-data gate can consume the pre-lint captured producer
+# output, only after repeats, actual test, exact selection and original-world parity.
+if (records/"diagnostics/capture-complete.txt").is_file():
+    try:
+        for name in ("first.log","first.json","second.log","second.json"):
+            assert digest(records/"diagnostics"/name)==prev_hashes["history/diagnostics/"+name]
+        assert (records/"manifest.bin").read_bytes()==manifest.read_bytes()
+        index=json.loads((records/"records.json").read_text())
+        assert index["world"]==FROZEN_WORLD
+        assert index["selected_parcel"]=="4c05bcfe25fc2d96d9c7df8951ca3a93cdcf20c0ff5d036ebb276358325c54c7"
+        assert index["selected_history"]=="477845d885000e678fc84d18a1f5457571d64c30131e6b3bbfef203b59ec12c2"
+        strict=dict(line.split("\t") for line in (records/"diagnostics/strict-status.tsv").read_text().splitlines())
+        assert set(strict)=={"history-fmt","history-clippy","adapter-fmt","adapter-clippy","browser"}
+        # No lint waiver: diagnostic artifacts only, never full offline acceptance.
+        state["history-data"]={"status":"pass","scope":"diagnostic actual output; strict history gate remains separate","strict":strict,"parcel":index["selected_parcel"],"history":index["selected_history"]}
+    except Exception as e:
+        state["history-data"]={"status":"fail","error":str(e)}
+else:state["history-data"]={"status":"blocked","reason":"producer data capture not reached"}
+save()
+gate("history-browser",[sys.executable,str(a04/"s1/browser_smoke.py"),str(records)],requires=("history-data","history-nature-parity"))
 gate("records-probe-build",rust(qa/"s1_records.rs",work/"records-probe",["strata_core","strata_world"]),requires=("core-locked",))
-gate("parcel",[str(work/"records-probe"),"history",str(manifest),str(records)],requires=("history","history-nature-parity","records-probe-build"),stdout=evidence/"record-hashes.tsv")
+gate("parcel",[str(work/"records-probe"),"history",str(manifest),str(records)],requires=("history-data","history-nature-parity","records-probe-build"),stdout=evidence/"record-hashes.tsv")
 # A03's check.sh currently insists on an exact A01 checkout, not a local assembly.
 # Preserve that check. No rewrites of the producer script or its expected SHA.
 a01_checkout=work/"a01-checkout"
@@ -312,6 +346,7 @@ gate("building-canonical",[str(work/"records-probe"),"building",str(manifest),st
 gate("material-bridge",["bash",str(a06/"integration/build-seed.sh"),str(src),str(work/"a06-bridge")],requires=("core-locked",),env=env)
 gate("material-query-build",["bash",str(a06/"integration/build-query.sh"),str(src),str(work/"a06-query")],requires=("core-locked","nature-adapter"),env=env)
 if state["material-query-build"]["status"]=="pass":
+    (evidence/"material-query-executable.sha256").write_text(digest(work/"a06-query/selected-query")+"\n")
     archive=work/"a06-query/target/release/libstrata_world.rlib"
     members=subprocess.check_output(["ar","t",str(archive)],text=True).splitlines()
     objects=[x for x in members if x.endswith(".o")]
@@ -331,7 +366,8 @@ if all(state[k]["status"]=="pass" for k in ("parcel","building-canonical","mater
         index=json.loads((records/"records.json").read_text())
         doc=json.loads(graph.read_text())
         selected=next(p for p in doc["epochs"][-1]["parcels"] if p["id"]==index["selected_parcel"])
-        history_record=records/next(x["file"] for x in index["graphs"] if x["region"]==selected["region"])
+        selected_event=next(e for e in doc["events"] if e["id"]==index["selected_history"])
+        history_record=records/next(x["file"] for x in index["graphs"] if x["region"]==selected_event["region"])
         tile_rows=list(csv.DictReader((building/"terrain-tiles.csv").read_text().splitlines()))
         assert tile_rows and len(tile_rows)==len({(r["chunk_x"],r["chunk_z"]) for r in tile_rows})
         tiles=[]
