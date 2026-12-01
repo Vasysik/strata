@@ -1,10 +1,10 @@
 //! C1 candidate durable events. A01 supplies validated manifest identity/bounds.
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
-pub use strata_core::{Hash, Manifest, WorldId};
 use strata_core::domain_hash as hash;
+pub use strata_core::{Hash, Manifest, WorldId};
 use strata_math::{Grid, Vec3};
-pub use strata_world::RegionKey;
 use strata_world::grid_id;
+pub use strata_world::RegionKey;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
@@ -107,8 +107,12 @@ pub fn decode_manifest(bytes: &[u8]) -> Result<Manifest> {
 
 pub fn verified_manifest(bytes: &[u8], generator: &[u8], parameters: &[u8]) -> Result<Manifest> {
     let manifest = decode_manifest(bytes)?;
-    manifest.verify_generator(generator).map_err(|_| Error::Integrity)?;
-    manifest.verify_parameters(parameters).map_err(|_| Error::Integrity)?;
+    manifest
+        .verify_generator(generator)
+        .map_err(|_| Error::Integrity)?;
+    manifest
+        .verify_parameters(parameters)
+        .map_err(|_| Error::Integrity)?;
     Ok(manifest)
 }
 
@@ -583,7 +587,9 @@ impl Replica {
     /// Compare complete signed frames as well as unsigned IDs; same body can
     /// have different valid signatures, so ID-only exchange is insufficient.
     pub fn sync_from(&mut self, source: &Self) -> Result<()> {
-        if (self.world, self.region, &self.manifest) != (source.world, source.region, &source.manifest) {
+        if (self.world, self.region, &self.manifest)
+            != (source.world, source.region, &source.manifest)
+        {
             return Err(Error::Scope);
         }
         let mut cursor = None;
@@ -772,3 +778,6 @@ impl Outbox {
         Ok(true)
     }
 }
+
+#[cfg(target_arch = "wasm32")]
+mod browser;
