@@ -12,7 +12,7 @@ nav{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}button{background:#2c3338;
 @media(max-width:780px){main{padding:10px}.layout{grid-template-columns:1fr}}
 </style>
 <main>
-<header><div class="muted">STRATA · DEVELOPMENT ATLAS / A04</div><h1>HISTORY IN STRATA</h1><p class="warning">Actual A03 terrain, C1 development IDs. Macro hydrology and fine-scale construction access remain provisional.</p><div id="world" class="ids"></div></header>
+<header><div class="muted">STRATA · DEVELOPMENT ATLAS / A04</div><h1>HISTORY IN STRATA</h1><p class="warning">Actual A03 terrain, C1 development IDs. Macro hydrology and fine-scale construction access remain provisional.</p><div id="world" class="ids"></div><button id="s1-parcel" type="button">Inspect selected S1 building</button></header>
 <nav id="eras" aria-label="Historical epochs"></nav>
 <label for="epoch">Timeline <span id="era-label"></span></label><input id="epoch" type="range" min="0" max="6" value="0">
 <div class="layout"><section class="panel"><h2>Regional map / 8 km × 4 km</h2><canvas id="map" width="990" height="510" aria-label="Terrain and historical parcels"></canvas>
@@ -20,7 +20,7 @@ nav{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}button{background:#2c3338;
 <p class="muted">Click a parcel marker to inspect its actual event lineage. Markers are enlarged for readability; they do not represent building footprints to scale. Grid resolution 250 m.</p>
 <label for="parcel">Select parcel</label> <select id="parcel"><option value="">All parcels</option></select>
 <h2>Event log</h2><ol id="events"></ol></section>
-<aside class="panel"><h2>Population and economy</h2><nav><button id="west" aria-pressed="true">West</button><button id="east" aria-pressed="false">East</button></nav><div id="metrics"></div><h2>Parcel inspector</h2><div id="details" aria-live="polite"></div><div class="muted">Economic quantities are simulation units, not measured tonnes or census data.</div><p><a href="./history.json">Download source history graph</a></p></aside></div>
+<aside class="panel"><h2>Population and economy</h2><nav><button id="west" aria-pressed="true">West</button><button id="east" aria-pressed="false">East</button></nav><div id="metrics"></div><h2>Parcel inspector</h2><div id="details" aria-live="polite"></div><div class="muted">Economic quantities are simulation units, not measured tonnes or census data.</div><p><a href="./history.json">History</a> · <a href="./handoff.json">Handoff</a> · <a href="./records.json">Records</a> · <a href="./manifest.bin">Manifest</a></p></aside></div>
 </main>
 <script id="graph" type="application/json">__GRAPH__</script>
 <script>
@@ -36,7 +36,7 @@ const kinds={1:"Settlement",2:"Industry",3:"Trunk transport",4:"Street",5:"Parce
 const causes={1:"Suitability",2:"Housing demand",3:"Resources",4:"Access",5:"Maintenance shock",6:"Depletion",7:"Replacement"};
 const types={1:"Nine-storey panel",2:"Cottages (experimental)",3:"Factory (experimental)",4:"Megastructure (experimental)"};
 let epoch=0,town=0,selected="";
-el("world").textContent="World ID: "+g.world+" · edge: "+g.edge;
+el("world").textContent="World ID: "+g.world+" · edge: "+g.edge+" · S1 parcel: "+g.selected_parcel; const byId=new Map(g.events.map(e=>[e.id,e]));
 function line(cells,color,width,dashed=false){if(!cells.length)return;ctx.beginPath();cells.forEach(([x,z],i)=>{const a=pos(x,z);if(i)ctx.lineTo(...a);else ctx.moveTo(...a)});ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dashed?[5,4]:[]);ctx.stroke();ctx.setLineDash([])}
 function marker(p){return pos((p.footprint[0][0]+p.footprint[1][0])/50000,(p.footprint[0][2]+p.footprint[1][2])/50000)}
 function render(){
@@ -54,10 +54,11 @@ function render(){
  for(const [name,value] of [["Population",e.population],["Jobs",e.jobs],["Housing",e.housing],["Migration",e.migration],["Ore reserve",e.deposit],["Ore stock",e.ore_stock],["Extracted",e.mined],["Imported",e.imported],["Exported",e.exported],["Consumed",e.consumed]]){const box=document.createElement("div");box.className="metric";const title=document.createElement("span");title.textContent=name;const number=document.createElement("b");number.textContent=fmt(value);box.append(title,number);el("metrics").append(box)}
  const p=frame.parcels.find(p=>p.id===selected);el("details").replaceChildren();const desc=document.createElement("p");desc.textContent=p?types[p.typology]+" · age "+p.age_years+" yr · maintenance "+p.maintenance+"/1000 · grade "+p.grade_delta_cm+" cm · "+(p.abandoned?"abandoned":"occupied"):"Select a parcel to inspect its construction and successor events.";el("details").append(desc);
  if(p){const ids=document.createElement("p");ids.className="ids";ids.textContent="Parcel "+p.id+" / history "+p.history;el("details").append(ids)}
- const list=el("events");list.replaceChildren();let events=g.events.filter(e=>e.epoch<=epoch&&(p?e.parcel===p.id:e.region[0]===(town===0?-1:0)));
+ const list=el("events");list.replaceChildren();const ancestors=new Set();if(p){const stack=[p.history];while(stack.length){const id=stack.pop();if(ancestors.has(id))continue;const e=byId.get(id);if(!e)throw new Error("Missing causal event "+id);ancestors.add(id);stack.push(...e.predecessors)}}let events=g.events.filter(e=>e.epoch<=epoch&&(p?ancestors.has(e.id):e.region[0]===(town===0?-1:0)));
  for(const ev of events){const li=document.createElement("li");li.textContent=g.epochs[ev.epoch].name+" · "+kinds[ev.kind]+" / "+causes[ev.cause]+" · "+ev.id.slice(0,8)+(ev.predecessors.length?" ← "+ev.predecessors.map(p=>p.slice(0,8)).join(", "):"");list.append(li)}
 }
 for(const f of g.epochs){const b=document.createElement("button");b.type="button";b.dataset.epoch=f.epoch;b.textContent=f.name;b.onclick=()=>{epoch=f.epoch;render()};el("eras").append(b)}
+el("s1-parcel").onclick=()=>{epoch=6;selected=g.selected_parcel;render()};
 el("epoch").oninput=e=>{epoch=Number(e.target.value);render()};
 el("parcel").onchange=e=>{selected=e.target.value;render()};
 for(const [id,index] of [["west",0],["east",1]])el(id).onclick=()=>{town=index;el("west").setAttribute("aria-pressed",String(town===0));el("east").setAttribute("aria-pressed",String(town===1));render()};
