@@ -1,3 +1,53 @@
+> **Iteration 4 authoritative integration delta:** [S1_INTEGRATION.md](S1_INTEGRATION.md) fixes Rust 1.85.1, the common record API, slots, GradeOverlay, WASM ABI target, source hash invariants, one manifest and the jointly agreed E1 extension. Sections below that describe the pre-workspace state or pending A08/A09 ACKs are historical. Base C1 format is unchanged.
+
+## 0. Production path allocation and actual integration state (iteration 4)
+A01 has already created the root workspace in #14, not main: actual Cargo.toml members crates/strata-core, strata-math, strata-world, strata-web; root toolchain 1.85.1, edition2021, rust-version1.85. Root lock committed. Common records 1..10 and GradeOverlay body implemented at b5281829; actual s1_manifest CLI exists. Current main still 02e31188172d7fb1af539fd6bc54946d884bf319. A01 owns every root workspace membership/lock edit. Approved target path allocation (create only actual implemented crates, no empty skeletons; first port PR for each owner separate from experiment or explicitly reviewed move in existing PR):
+| Owner | Production crate path | Direct code deps and exported boundary |
+|---|---|---|
+| A01 | crates/strata-core, strata-math, strata-world, strata-web (already present in #14) | common C1; strata-world::records and s1_manifest CLI; web ABI bridge |
+| A03 | crates/strata-terrain | core/math/world; natural query, hydrology in same crate for S1, overlay/tile evaluation |
+| A04 | crates/strata-history | core/math/world, strata-terrain natural interface; history/urban in same crate, parcel+grade outputs |
+| A05 | crates/strata-architecture | core/math/world; receives actual parcel/engineered query data, interiors same crate; shared plan/solids/portals |
+| A06 | crates/strata-decay | core/math/world; material/atlas/semantic damage mapping, no reverse dependency from architecture on decay implementation; apply explicit damage input via common types |
+| A02 | crates/strata-render | core/math/world, verified terrain/building/material data; no own generator or physics |
+| A07 | crates/strata-physics | core/math/world, verified tile/plan/collider data; independent of render |
+| A09 | crates/strata-storage | core/math/world, reviewed Ed25519 dep; STSE and outbox/replica/snapshot |
+| A08 | crates/strata-protocol, crates/strata-network; crates/strata-node native binary when actual node port ready | core/math/world, protocol; storage through adapter, not duplicate codec; no cycle with storage |
+| A10 | crates/strata-gameplay, crates/strata-web/www/game/ (A10 UI subpath, bridge owned by A01) | render/physics/history/storage/network composition; only browser glue outside Rust |
+| A11 | tests/qa/, tools/qa/, .github/workflows/ A11-owned | exact pinned CI, staged integration, artifact manifests |
+| HQ | .github/workflows/pages-preview.yml, docs/PREVIEW.md | same-artifact Pages gate, owner publication |
+| A00 | docs/coordination/ | architecture/spec/queue only |
+
+S1 crate names confirmed for A01 generator CLI required roles terrain/history/architecture/decay. Split hydrology, urban, interiors, audio only when justified; no second core or unnecessary empty crates. A01 approves root dependency graph and lock update per port; actual S1 browser app composition may use feature-gated native/network modules, no native daemon linked into WASM. A03 natural -> A04 history + GradeOverlay -> A03 engineered query (data parameter, no reverse Cargo dependency). A05 takes explicit damage instructions as data; A06 consumes actual history/plan metadata, cannot make circular dependency. A01 owns WASM bridge, A10 owns UI, A02/A07 adapters expose data to bridge only.
+
+## 0.1 Exact-SHA candidate ledger and compatibility evidence
+This is a fixed review snapshot, NOT a known compatible integrated set. Current heads moved concurrently; refresh by explicit SHA (not floating branch) and A11 rerun; A00 will not label untested combinations compatible.
+| PR / agent | Candidate head observed in iteration 4 | Status/blocker |
+|---|---|---|
+| #14 A01 | 60bef70584bef7147aabe72d458f54e285c4c250 | root+records+manifest CLI; exact-head strict CI pending |
+| #17 A03 | 39c679d06544aed84693d25987f635c3ecb79dc1 | shared world/natural/engineered overlay port and fresh tests |
+| #13 A04 | 1e4a378c31587f0e2a91c56b3a0a6cfd38a4b322 | common manifest, history/parcel/slot/cause/grade validation; earlier staged run history failed |
+| #24 A05 | 65f2e60f5b86d79e437e89a2b524803a2b4ffc4e | numeric slots reviewed; actual generated parcel/grade/continuous route pending |
+| #18 A06 | c032fe68e3f00d578770ce2f5bfb639df8429868 | 1.85.1 API fix/real atlas + matched source/seed pending exact CI |
+| #16 A02 | 1638f1c998f221b7d49d0b4d3553eb580b91370d | 1.85.1 API fixes, source validation/exterior clipping and actual scene pending |
+| #20 A07 | f5d5496bab150c31ebd10687fad158691beedee2 | matched collision tiles/route, input/pose, exact CI |
+| #19 A09 | aaed57b7a638a2f23eb560081caa7c83e7143034 | E1 joint ACK, actual durable codec/receipt/store adapter and exact CI |
+| #23 A08 | 352915e4a8b98f21c2d0fe31b4581038cd5a6483 | E1 joint proposal, actual common manifest/auth/transport tests |
+| #15 A10 | a42bf3ea1bf9a61304997a34eb7adf77cd9bdf30 | legacy preview only until all matched adapters |
+| #21 A11 | 3de046dc4a97ba5e1af4ee7d69099b29b47b172e | staged S1 red; refresh exact pins and baseline strict |
+| #25 HQ | 2c112612d98623837d413abd305eca3913753d61 | build+same-artifact smoke green, owner merge decision; deploy skipped |
+
+A11 [staged run 46737609937](https://github.com/Vasysik/strata/actions/runs/46737609937/job/142965652346) at immutable pins in [tools/qa/s1-pins.json](https://github.com/Vasysik/strata/blob/3de046dc4a97ba5e1af4ee7d69099b29b47b172e/tools/qa/s1-pins.json): A01 0445e34, A03 90f92fe, A04 ce676b7, A05 65f2e60, A02 3bab318, A07 f5d5496, A06 2dac604, A08 f6d1928, A09 e99ec5f, A10 7a55215, A00 b3cd392. Logs show root locked/clippy pass, root fmt fail, nature tests/lib pass, QA manifest build/manifest pass (not frozen source-complete S1 genesis), history build/test-build pass, history tests exit101/run exit1, history fmt fail. A05 building-build pass but route blocked on missing actual parcel; shared building metadata absent; material and full scene/browser gates blocked. Artifact [15537155454](https://github.com/Vasysik/strata/actions/runs/46737609937/artifacts/15537155454). No compatible full S1 SHA set yet. Do not copy QA manifest into production or label partial passes as S1. A01 earlier bb611af native/ARM/WASM parity 3190 bytes and browser diagnostic passed, fmt failed; extended 4228 vectors and current records/CLI require fresh exact-head checks.
+
+## 0.2 Actual merge queue and owner decisions
+1. #25 at 2c112612: READY for owner review/explicit merge authorization as legacy-only. Run [46735881108](https://github.com/Vasysik/strata/actions/runs/46735881108) build and smoke pass, deploy skipped. Same-run artifact downloaded, metadata SHA checked, Chromium/Firefox real package smoke, only tested directory uploaded for main-only deploy. HQ reports Pages configured. After #21 approved merge, HQ replaces pinned QA checkout with reviewed main script and includes QA/workspace paths in filters; post-deploy live URL/SHA smoke required. No S1 promotion. Main branch protection and environment review recommended.
+2. #22 docs: ready for explicit owner architecture review of base C1, S1 addendum, proposed dev identity and trust/E1 activation policy; keep draft until affected owners confirm clarifications and owner approves. A00 does not merge. No code production acceptance.
+3. #14 A01: conditional next foundation, requires exact current SHA strict root fmt/clippy/tests --locked x86_64/ARM64/actual WASM 4228-byte parity, common codec negative/golden tests, root lock, CLI negative source checks and legacy baseline formatting-only regression (HQ authorized separate d8cbd77 patch). #21 A11 strict infrastructure can be accepted independently when its own baseline/QA gates green; failed subject rows are real findings, not bypassed. For merge sequence owner may take #14 baseline-format fix and core with verified #21 evidence prior to #21 strict workflow enabling, then retest #21 on main; no circular approval.
+4. Production ports after #14+approved C1: A03 terrain, A04 history, A03 grade adapter, A05 architecture, A06 decay, A02 render and A07 physics in parallel; A10 offline S1. Root shared membership/lock changes only A01 reviewed commits, actual full dependency lock CI before merge. In parallel A09 storage then A08 protocol/network/node E1 after owner trust approval; A10 connected mode only after real receipts.
+5. Existing experiment PRs #13/#15–20/#23/#24 can be separately merged as isolated experiments only if exact-head strict checks and scope reviewed, never as acceptance of S1. Owner explicitly approves each PR/head and merge order; no draft/failed required checks. A11 pins after each approved merge, tests integrated base and source hashes; HQ publishes last verified playable artifact only.
+
+Owner explicit approval requested: (a) base C1 identity/version and dev namespace/seed/epoch/region choices (not release world); (b) Rust 1.85.1 and production path/ownership allocation; (c) semantic slot and shared type/overlay/ABI decisions as affected owners review; (d) E1 capability bit0 and configured independent operator membership/receipt trust/quarantine recovery, no permissionless claim; (e) actual full S1 generator source list, parameter bytes and generated WorldId when A01/A11 present proof; (f) exact merge approvals, first #25 legacy, next verified foundation; (g) publication permissions, Pages environment/branch protection and no external servers without separate approval; (h) licensing/art direction and release world remain owner decisions (not implied by S1). Offline S1 is independent of E1 activation. Do not require owner to approve unknown future SHAs.
+
 # S1 assembly contract and merge queue — A00 / PR #22
 Status: freeze-review plan. No merge authorization. All current branches are experiments; future production ports need exact path allocation by A01/A00 and owner approval. Do not copy entire experiments into parallel production cores. C1.md is authoritative candidate; earlier VERTICAL_SLICE.md matrix C1-01..11 remains required. This document refines its order and Pages integration.
 
