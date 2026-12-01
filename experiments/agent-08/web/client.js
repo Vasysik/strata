@@ -17,13 +17,13 @@ const le16=n=>{const b=new Uint8Array(2);new DataView(b.buffer).setUint16(0,n,tr
 const domain=s=>ascii(s+"\0");
 async function worldOf(manifest){return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256",cat(domain("STRATA/world/C1"),manifest))));}
 const sizes={1:164,2:32,3:64,4:141,6:8,7:8};
-function frame(s,p,kind,payload){
+function frame(s,kind,payload){
   if(sizes[kind]!==payload.length)throw Error("unsupported C1 kind/length");
   const b=new Uint8Array(104+payload.length),d=new DataView(b.buffer);
   b.set(ascii("STRF"));d.setUint16(4,1,true);d.setUint16(8,kind,true);d.setUint32(12,payload.length,true);
   b.set(bytes(s.world),16);b.set(s.key,48);b.set(bytes(s.id),80);
   const channel=kind===4?"txPose":"txControl";
-  d.setBigUint64(96,++p[channel],true);b.set(payload,104);return b;
+  d.setBigUint64(96,++s[channel],true);b.set(payload,104);return b;
 }
 function decode(s,p,raw,pose){
   if(!(raw instanceof ArrayBuffer)||raw.byteLength<104||raw.byteLength>104+65536)throw Error("bad frame size");
@@ -40,10 +40,10 @@ function proofBody(s,p,challenge,local){
   const first=local?s.key:p.key,second=local?p.key:s.key;
   return cat(domain("STRATA/session-proof/C1"),bytes(s.world),le16(1),le16(0),first,second,bytes(local?s.id:p.id),bytes(local?p.id:s.id),challenge);
 }
-function poseRecord(s,p){
+function poseRecord(s){
   const b=new Uint8Array(141),d=new DataView(b.buffer);
   d.setUint16(0,1,true);b.set(bytes(s.world),2);b.set(s.key,34);b.set(bytes(s.id),66);
-  d.setBigUint64(82,p.txPose+1n,true);d.setBigUint64(90,BigInt(Math.floor((performance.now()-s.started)*.06)),true);
+  d.setBigUint64(82,s.txPose+1n,true);d.setBigUint64(90,BigInt(Math.floor((performance.now()-s.started)*.06)),true);
   d.setBigInt64(98,BigInt(pos[0])*100n,true);d.setBigInt64(114,BigInt(pos[1])*100n,true);
   return b; // diagnostic map: y=0, angles=0, velocity=0, stand.
 }
@@ -59,7 +59,7 @@ function readPose(s,p,m){
 }
 
 let run=null, pos=[0,0], generation=0;
-const metrics=()=>({sent:0,received:0,poses:0,rejected:0,rtt:null});
+const metrics=()=>({sent:0,received:0,poses:0,rejected:0,rtt:null,rtc:[]});
 function closePeer(s,id){const p=s.peers.get(id);if(!p)return;s.peers.delete(id);p.pc.close();}
 function stop(){generation++;if(!run)return;const s=run;run=null;s.abort.abort();for(const id of s.peers.keys())closePeer(s,id);}
 async function start(){
@@ -70,12 +70,12 @@ async function start(){
     const keys=await crypto.subtle.generateKey("Ed25519",false,["sign","verify"]);
     const key=new Uint8Array(await crypto.subtle.exportKey("raw",keys.publicKey));
     if(g!==generation)return;
-    const endpoints=[...new Set(["a","b"].map(k=>new URL($(k).value).origin))];
+    const endpoints=[...new Set(["a","b"].map(k=>{const u=new URL($(k).value);if(!["http:","https:"].includes(u.protocol)||u.username||u.password)throw Error("Invalid bootstrap URL");return u.origin;}))];
     if(endpoints.length!==2)throw Error("Two distinct bootstrap origins required");
     const iceServers=JSON.parse($("ice").value);if(!Array.isArray(iceServers)||iceServers.length>8)throw Error("Invalid ICE array");
     const relay=$("relay").checked;if(relay&&!iceServers.some(x=>[x.urls].flat().some(u=>typeof u==="string"&&/^turns?:/.test(u))))throw Error("TURN-only requires TURN configuration");
     // Session identifiers are deliberately not production identities.
-    run={world,manifest,keys,key,id:hex(16),token:hex(32),endpoints,ice:{iceServers,iceTransportPolicy:relay?"relay":"all"},abort:new AbortController(),peers:new Map(),desired:new Set(),online:new Map(),stats:metrics(),lastLease:0,error:"",started:performance.now()};
+    run={world,manifest,keys,key,txControl:0n,txPose:0n,id:hex(16),token:hex(32),endpoints,ice:{iceServers,iceTransportPolicy:relay?"relay":"all"},abort:new AbortController(),peers:new Map(),desired:new Set(),online:new Map(),stats:metrics(),lastLease:0,error:"",started:performance.now()};
     tick(run);
   }catch(e){$("status").textContent=String(e);}
 }
@@ -89,7 +89,7 @@ async function request(s,url,route,tail=[]){
     const r=await fetch(url+route,{method:"POST",body:payload,signal:ctrl.signal,credentials:"omit",cache:"no-store"});
     if(!r.ok)throw Error("HTTP "+r.status);
     const t=await r.text();if(t.length>32768)throw Error("oversize response");
-    s.stats.sent+=payload.length;s.stats.received+=t.length;return t;
+    s.stats.sent+=new TextEncoder().encode(payload).length;s.stats.received+=new TextEncoder().encode(t).length;return t;
   }finally{clearTimeout(timer);s.abort.signal.removeEventListener("abort",cancel);}
 }
 async function sendSignal(s,p,kind){
@@ -109,7 +109,7 @@ function gather(pc){
 }
 function send(s,p,ch,kind,payload){
   if(!ch||ch.readyState!=="open"||ch.bufferedAmount>4096)return false;
-  try{const b=frame(s,p,kind,payload);ch.send(b);s.stats.sent+=b.length;return true;}catch{return false;}
+  try{const b=frame(s,kind,payload);ch.send(b);s.stats.sent+=b.length;return true;}catch{return false;}
 }
 function authenticated(p){p.hello=Boolean(p.verified&&p.proofSent);}
 async function receive(s,p,ch,pose,raw){
@@ -161,7 +161,7 @@ function wire(s,p,ch){
 function peer(s,id,tx,initiator){
   if(s.peers.size>=MAX||s.peers.has(id)||!s.desired.has(id))return null;
   const pc=new RTCPeerConnection(s.ice);
-  const p={id,tx,pc,created:performance.now(),hello:false,verified:false,proofSent:false,txControl:0n,txPose:0n,rxControl:-1n,rxPose:-1n,pending:0,chain:Promise.resolve(),last:0,rateAt:performance.now(),rate:0,poseRate:0,ping:null,prev:null,latest:null};
+  const p={id,tx,pc,created:performance.now(),hello:false,verified:false,proofSent:false,rxControl:-1n,rxPose:-1n,pending:0,chain:Promise.resolve(),last:0,rateAt:performance.now(),rate:0,poseRate:0,ping:null,prev:null,latest:null};
   s.peers.set(id,p);
   pc.onconnectionstatechange=()=>{if(s.peers.get(id)===p&&["failed","closed"].includes(pc.connectionState))closePeer(s,id);};
   pc.ondatachannel=e=>wire(s,p,e.channel);
@@ -227,13 +227,33 @@ setInterval(()=>{
   const s=run;if(!s)return;
   for(const p of s.peers.values()){
     if(!p.hello)continue;
-    send(s,p,p.pose,4,poseRecord(s,p));
+    send(s,p,p.pose,4,poseRecord(s));
     const now=performance.now();
     if(!p.ping||now-p.ping.at>3000){
       const nonce=crypto.getRandomValues(new Uint8Array(8));if(send(s,p,p.control,6,nonce))p.ping={nonce,at:now};
     }
   }
 },200);
+// Collect actual selected ICE candidate-pair counters, without candidate IPs.
+let collecting=false;
+setInterval(async()=>{
+  const s=run;if(!s||collecting)return;collecting=true;
+  try{
+    const rows=[];
+    for(const p of s.peers.values()){
+      if(!p.hello)continue;
+      try{
+        const stats=await p.pc.getStats();
+        let pair=null;
+        for(const v of stats.values())if(v.type==="transport"&&v.selectedCandidatePairId)pair=stats.get(v.selectedCandidatePairId);
+        if(!pair)continue;
+        rows.push({peer:p.id,localType:stats.get(pair.localCandidateId)?.candidateType||null,remoteType:stats.get(pair.remoteCandidateId)?.candidateType||null,
+          bytesSent:pair.bytesSent??null,bytesReceived:pair.bytesReceived??null,rttMs:typeof pair.currentRoundTripTime==="number"?Math.round(pair.currentRoundTripTime*1000):null});
+      }catch{}
+    }
+    if(run===s)s.stats.rtc=rows;
+  }finally{collecting=false;}
+},1000);
 function move(x,z){pos=[Math.max(-LIMIT,Math.min(LIMIT,Math.round(x))),Math.max(-LIMIT,Math.min(LIMIT,Math.round(z)))];}
 document.addEventListener("keydown",e=>{
   if(["INPUT","TEXTAREA"].includes(e.target.tagName))return;
