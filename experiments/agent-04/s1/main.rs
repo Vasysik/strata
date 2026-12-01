@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use strata_core::{hex, Hash, Manifest};
 use strata_math::{Grid, Vec3};
 use strata_world::{edge_id, grid_id, ObjectKey, Stage};
-use strata_a03_terrain::c1::{BasinTerrain, TerrainSample, WorldContext};
+use strata_a03_terrain::c1::{BasinTerrain, GradeOverlay, GradePatch, TerrainSample, WorldContext};
 use strata_a03_terrain::STEP_CM;
 
 type Cell = (i64, i64);
@@ -49,13 +49,13 @@ impl Sample {
     }
 }
 
-fn basin(m: &Manifest, mx: i32) -> Result<BasinTerrain, String> {
+fn basin(m: &Manifest) -> Result<BasinTerrain, String> {
     let g = m.genesis();
     let world = WorldContext { id: m.world_id().bytes(), horizontal_limit: g.l, vertical_limit: g.v, final_epoch: g.final_epoch };
     // Same callback as A03 integration/lib.rs at 51facf6, until A03 exposes
     // a single shared root-workspace constructor. No duplicate noise algorithm.
     let cache = RefCell::new(BTreeMap::new());
-    BasinTerrain::generate_with(world, mx, 0, |x, z, scale, slot| {
+    BasinTerrain::s1_with(world, |x, z, scale, slot| {
         let key = (x, z, scale, slot);
         if let Some(v) = cache.borrow().get(&key).copied() {
             return v;
@@ -125,31 +125,18 @@ struct Landscape {
     sites: [Cell; 2],
     road: Vec<Cell>,
     rail: Option<Vec<Cell>>,
-    west: BasinTerrain,
-    east: BasinTerrain,
+    terrain: BasinTerrain,
 }
 fn landscape(m: &Manifest) -> Result<Landscape, String> {
-    let west = basin(m, -1)?;
-    let east = basin(m, 0)?;
+    let terrain = basin(m)?;
     let world = m.world_id().bytes();
     // Exactly the reference pair (-1,0),(0,0), no search into another region.
     {
         let mut cells = BTreeMap::new();
         for z in 0..16 {
             for x in -16..16 {
-                let source = if x < 0 { &west } else { &east };
-                let q = source.query(world, x * STEP_CM, z * STEP_CM, 0, 0).map_err(|e| format!("{e:?}"))?;
-                let mut s = Sample::from_query(x, z, q);
-                if x == 0 {
-                    let other = west.query(world, 0, z * STEP_CM, 0, 0).map_err(|e| format!("{e:?}"))?;
-                    if other.natural_y != q.natural_y {
-                        return Err("A03 seam natural height mismatch".into());
-                    }
-                    // Both provisional basins must allow the crossing.
-                    if other.water_y.is_some() || other.biome != 1 || other.flood_risk >= 800 || other.slope_permille > 160 {
-                        s.water = true;
-                    }
-                }
+                let q = terrain.query(world, x * STEP_CM, z * STEP_CM, 0, 0).map_err(|e| format!("{e:?}"))?;
+                let s = Sample::from_query(x, z, q);
                 cells.insert((x, z), s);
             }
         }
@@ -179,7 +166,7 @@ fn landscape(m: &Manifest) -> Result<Landscape, String> {
                             && neighbors(**p).iter().any(|q| road.contains(q))
                     }).count() >= 4);
                     if viable {
-                        return Ok(Landscape { cells, sites: [a, b], road, rail, west, east });
+                        return Ok(Landscape { cells, sites: [a, b], road, rail, terrain });
                     }
                 }
             }
@@ -196,7 +183,8 @@ struct Event {
     epoch: u32,
     kind: u16,
     cause: u16,
-    prev: Option<Hash>,
+    prev: Vec<Hash>,
+    stage: u32,
     maintenance: u16,
     abandoned: bool,
 }
@@ -243,7 +231,7 @@ struct History {
     economics: Vec<[Economy; 2]>,
 }
 fn event(m: &Manifest, subject: Hash, parcel: Option<Hash>, at: Vec3, epoch: u32, kind: u16, cause: u16, prev: Option<Hash>, maintenance: u16, abandoned: bool) -> Event {
-    Event { id: id(m, Stage::HistoryEvent, subject, at, epoch, u64::from(kind)), subject, parcel, at, epoch, kind, cause, prev, maintenance, abandoned }
+    Event { id: id(m, Stage::HistoryEvent, subject, at, epoch, u64::from(kind)), subject, parcel, at, epoch, kind, cause, prev: prev.into_iter().collect(), stage: if kind == 3 { 4 } else if kind == 4 { 5 } else if parcel.is_some() { 6 } else { 3 }, maintenance, abandoned }
 }
 fn simulate(m: &Manifest, l: &Landscape, reverse: bool) -> History {
     let regions = l.sites.map(region);
@@ -264,10 +252,20 @@ fn simulate(m: &Manifest, l: &Landscape, reverse: bool) -> History {
     }
     let mut last = [[0; 32]; 2];
     let mut economics = vec![economy];
+    let mut trunk_event = None;
+    let mut rail_event = None;
     for epoch in 1..=6u32 {
         if epoch == 2 || epoch == 3 {
             let subject = if epoch == 2 { trunk } else { rail };
-            events.push(event(m, subject, None, site_at[0], epoch, 3, 4, Some(last[0]), 1000, false));
+            let mut e = event(m, subject, None, site_at[0], epoch, 3, 4, Some(last[0]), 1000, false);
+            e.prev.push(last[1]);
+            if let Some(p) = trunk_event {
+                e.prev.push(p);
+            }
+            e.prev.sort_unstable();
+            e.prev.dedup();
+            if epoch == 2 { trunk_event = Some(e.id); } else { rail_event = Some(e.id); }
+            events.push(e);
         }
         let old = economy;
         let mut mined = [0; 2];
@@ -294,7 +292,7 @@ fn simulate(m: &Manifest, l: &Landscape, reverse: bool) -> History {
             let demand = if epoch == 6 { old[i].population / 5 } else { 30 + current.consumed * 5 + epoch * 35 };
             let typology = match epoch { 1 => 2, 2 => 3, 3 | 4 => 1, 5 => 4, _ => 0 };
             let prev = if epoch > 1 { Some(last[i]) } else { None };
-            let town_event = event(m, town[i], None, site_at[i], epoch, if epoch == 1 { 1 } else if epoch == 2 { 2 } else if epoch == 6 { 8 } else { 6 }, if epoch == 1 { 1 } else if epoch == 2 { 3 } else if epoch == 6 { 5 } else { 2 }, prev, if epoch == 6 { 150 } else { 1000 }, epoch == 6);
+            let town_event = event(m, town[i], None, site_at[i], epoch, if epoch == 1 { 1 } else if epoch == 2 && mined[i] > 0 { 2 } else if epoch == 6 { 8 } else { 6 }, if epoch == 1 { 1 } else if epoch == 2 { 3 } else if epoch == 6 { 5 } else { 2 }, prev, if epoch == 6 { 150 } else { 1000 }, epoch == 6);
             last[i] = town_event.id;
             events.push(town_event);
             if epoch == 5 && i == 0 && demand > old[i].housing {
@@ -325,11 +323,26 @@ fn simulate(m: &Manifest, l: &Landscape, reverse: bool) -> History {
                 if let Some(&(_, p, q)) = options.first() {
                     let at = anchor(&l.cells[&p]);
                     let road_at = anchor(&l.cells[&q]);
-                    let grade = (road_at.y - at.y).clamp(-100, 100) as i32;
-                    let entry = Vec3 { x: at.x + (q.0 - p.0) * 1200, y: at.y + i64::from(grade), z: at.z + (q.1 - p.1) * 1200 };
+                    let ex = at.x + (q.0 - p.0) * 1200;
+                    let ez = at.z + (q.1 - p.1) * 1200;
+                    let natural_entry = l.terrain.query(m.world_id().bytes(), ex, ez, 0, 0).expect("parcel within A03 basin");
+                    let grade = (natural_entry.natural_y - at.y).clamp(-100, 100) as i32;
+                    let entry = Vec3 { x: ex, y: at.y + i64::from(grade), z: ez };
                     let parcel_id = id(m, Stage::Parcel, town[i], at, epoch, 0);
                     let local = id(m, Stage::LocalRoute, town[i], entry, epoch, 0);
-                    let e = event(m, parcel_id, Some(parcel_id), at, epoch, 6, if epoch == 2 { 3 } else { 2 }, prev, 1000, false);
+                    let mut street = event(m, local, None, entry, epoch, 4, 4, Some(last[i]), 1000, false);
+                    if let Some(trunk) = trunk_event {
+                        street.prev.push(trunk);
+                    }
+                    street.prev.sort_unstable();
+                    street.prev.dedup();
+                    let mut e = event(m, parcel_id, Some(parcel_id), at, epoch, 6, if epoch == 2 { 3 } else { 2 }, Some(street.id), 1000, false);
+                    if let Some(rail) = rail_event {
+                        e.prev.push(rail);
+                    }
+                    e.prev.sort_unstable();
+                    e.prev.dedup();
+                    events.push(street);
                     let capacity = match typology { 1 => 108, 2 => 40, 4 => 240, _ => 0 };
                     parcels.push(Parcel { id: parcel_id, history: e.id, road: local, cell: p, at, entry, road_at, epoch, built: epoch, typology, grade, maintenance: 1000, abandoned: false, capacity });
                     events.push(e);
@@ -356,9 +369,92 @@ fn simulate(m: &Manifest, l: &Landscape, reverse: bool) -> History {
         frames.push(frame);
         economics.push(economy);
     }
-    events.sort_by_key(|e| (e.epoch, e.id));
+    events.sort_by_key(|e| (e.epoch, e.stage, e.id));
     History { world: m.world_id().bytes(), edge, trunk, rail, events, parcels: frames, economics }
 }
+fn overlay(l: &Landscape, h: &History) -> Result<GradeOverlay, String> {
+    let mut patches: Vec<_> = h.parcels[6].iter().map(|p| GradePatch {
+        parcel: p.id, min_x: p.at.x - 1200, min_z: p.at.z - 1200,
+        max_x: p.at.x + 1200, max_z: p.at.z + 1200, epoch: p.epoch, delta_cm: p.grade,
+    }).collect();
+    patches.sort_unstable();
+    GradeOverlay::new(l.terrain.world(), 6, patches).map_err(|e| format!("{e:?}"))
+}
+
+fn approach(l: &Landscape, h: &History, grade: &GradeOverlay, p: &Parcel) -> Option<Vec<Vec3>> {
+    let mut points = Vec::new();
+    let dx = p.entry.x - p.road_at.x;
+    let dz = p.entry.z - p.road_at.z;
+    let steps = ((dx.abs() + dz.abs() + 99) / 100).max(1);
+    for i in 0..=steps {
+        let x = p.road_at.x + dx * i / steps;
+        let z = p.road_at.z + dz * i / steps;
+        let s = l.terrain.query_with_grade(h.world, x, z, 6, 1, grade).ok()?;
+        if s.water_y.is_some() || s.flood_risk >= 800 || s.slope_permille > 120 {
+            return None;
+        }
+        let v = Vec3 { x, y: s.surface_y, z };
+        if let Some(old) = points.last() {
+            let old: &Vec3 = old;
+            let run = (x - old.x).abs() + (z - old.z).abs();
+            if (v.y - old.y).abs() * 1000 > run * 120 {
+                return None;
+            }
+        }
+        points.push(v);
+    }
+    let end = points.last()?;
+    // A05 must agree actual entrance height; at most 5cm threshold step.
+    if (end.y - p.entry.y).abs() > 5 {
+        return None;
+    }
+    for dx in [-1100, 0, 1100] {
+        for dz in [-1100, 0, 1100] {
+            let s = l.terrain.query_with_grade(h.world, p.at.x + dx, p.at.z + dz, 6, 1, grade).ok()?;
+            if s.water_y.is_some() || (s.surface_y - p.entry.y).abs() > 100 {
+                return None;
+            }
+        }
+    }
+    Some(points)
+}
+
+fn selected<'a>(l: &Landscape, h: &'a History, grade: &GradeOverlay) -> Result<(&'a Parcel, Vec<Vec3>), String> {
+    h.parcels[6].iter().filter(|p| p.typology == 1)
+        .find_map(|p| approach(l, h, grade, p).map(|path| (p, path)))
+        .ok_or_else(|| "S1 fixed pair has no panel-nine with sampled dry approach; revise shared manifest parameters, no fallback".into())
+}
+
+fn handoff(m: &Manifest, l: &Landscape, h: &History) -> Result<String, String> {
+    let grade = overlay(l, h)?;
+    let (p, path) = selected(l, h, &grade)?;
+    let mut out = format!(r#"{{"world":"{}","manifest":"{}","parcel":"{}","history":"{}","road":"{}","grade_patches":["#, hex(&h.world), hex(&m.encode()), hex(&p.id), hex(&p.history), hex(&p.road));
+    for (i, g) in grade.patches().iter().enumerate() {
+        if i != 0 { out.push(','); }
+        write!(out, r#"{{"parcel":"{}","min_x":{},"min_z":{},"max_x":{},"max_z":{},"epoch":{},"delta_cm":{}}}"#, hex(&g.parcel), g.min_x, g.min_z, g.max_x, g.max_z, g.epoch, g.delta_cm).unwrap();
+    }
+    out.push_str(r#"],"entrance":"#);
+    out.push_str(&vec3(p.entry));
+    out.push_str(r#","approach":["#);
+    for (i, v) in path.into_iter().enumerate() {
+        if i != 0 { out.push(','); }
+        out.push_str(&vec3(v));
+    }
+    out.push_str(r#"],"engineered_tiles":["#);
+    let mut first = true;
+    for cz in (p.at.z - 1200).div_euclid(10_000)..=(p.at.z + 1200).div_euclid(10_000) {
+        for cx in (p.at.x - 1200).div_euclid(10_000)..=(p.at.x + 1200).div_euclid(10_000) {
+            let natural = l.terrain.tile(h.world, (cx, cz), 6, 0).map_err(|e| format!("{e:?}"))?;
+            let engineered = l.terrain.tile_with_grade(h.world, (cx, cz), 6, &grade).map_err(|e| format!("{e:?}"))?;
+            if !first { out.push(','); }
+            first = false;
+            write!(out, r#"{{"chunk":[{cx},{cz}],"step_cm":1000,"natural":{:?},"surface":{:?}}}"#, natural.heights, engineered.heights).unwrap();
+        }
+    }
+    out.push_str("]}");
+    Ok(out)
+}
+
 fn vec3(v: Vec3) -> String {
     format!("[{},{},{}]", v.x, v.y, v.z)
 }
@@ -384,8 +480,8 @@ fn json(m: &Manifest, l: &Landscape, h: &History) -> String {
     out.push_str(r#"]},"events":["#);
     for (i,e) in h.events.iter().enumerate() {
         if i > 0 { out.push(','); }
-        let predecessors = e.prev.map(quoted).unwrap_or_default();
-        write!(out,r#"{{"id":{},"subject":{},"parcel":{},"region":{:?},"anchor":{},"epoch":{},"stage":7,"kind":{},"cause":{},"predecessors":[{}],"maintenance":{},"abandoned":{}}}"#,quoted(e.id),quoted(e.subject),e.parcel.map(quoted).unwrap_or("null".into()),[e.at.x.div_euclid(400_000),e.at.z.div_euclid(400_000)],vec3(e.at),e.epoch,e.kind,e.cause,predecessors,e.maintenance,e.abandoned).unwrap();
+        let predecessors = e.prev.iter().copied().map(quoted).collect::<Vec<_>>().join(",");
+        write!(out,r#"{{"id":{},"subject":{},"parcel":{},"region":{:?},"anchor":{},"epoch":{},"stage":{},"kind":{},"cause":{},"predecessors":[{}],"maintenance":{},"abandoned":{}}}"#,quoted(e.id),quoted(e.subject),e.parcel.map(quoted).unwrap_or("null".into()),[e.at.x.div_euclid(400_000),e.at.z.div_euclid(400_000)],vec3(e.at),e.epoch,e.stage,e.kind,e.cause,predecessors,e.maintenance,e.abandoned).unwrap();
     }
     out.push_str(r#"],"epochs":["#);
     for (epoch, parcels) in h.parcels.iter().enumerate() {
@@ -409,12 +505,14 @@ fn json(m: &Manifest, l: &Landscape, h: &History) -> String {
 }
 fn main() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if args.len() != 3 {
-        return Err("usage: history MANIFEST.bin GENERATOR.txt PARAMS.txt".into());
+    if args.len() != 4 {
+        return Err("usage: history MANIFEST.bin GENERATOR.txt PARAMS.txt HANDOFF.json".into());
     }
     let m = read_manifest(&args[0], &args[1], &args[2])?;
     let l = landscape(&m)?;
     let h = simulate(&m, &l, false);
+    let handoff = handoff(&m, &l, &h)?;
+    std::fs::write(&args[3], handoff).map_err(|e| e.to_string())?;
     println!("{}", json(&m, &l, &h));
     Ok(())
 }
@@ -431,11 +529,13 @@ mod tests {
         assert!(l.road.iter().all(|p| land(&l.cells[p])));
         assert!(h.parcels[3].iter().any(|p| p.typology == 1));
         assert!(h.parcels[6].iter().any(|p| p.typology == 1));
+        let grade = overlay(&l, &h).unwrap();
+        assert!(selected(&l, &h, &grade).is_ok());
         assert!(h.parcels[6].iter().all(|p| p.abandoned));
         let by_id: BTreeMap<_,_> = h.events.iter().map(|e|(e.id,e)).collect();
         assert_eq!(by_id.len(),h.events.len());
         for e in &h.events {
-            if let Some(prev)=e.prev { assert!(by_id[&prev].epoch < e.epoch); }
+            for prev in &e.prev { assert!((by_id[prev].epoch, by_id[prev].stage) < (e.epoch, e.stage)); }
         }
         for frame in &h.parcels {
             let occupied: BTreeSet<_> = frame.iter().map(|p|p.cell).collect();
