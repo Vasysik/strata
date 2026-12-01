@@ -52,7 +52,10 @@ def run_case(page,agent,url,out,site,responses):
         page.locator('#status[data-result="pass"]').wait_for(timeout=30000)
         assert page.locator("#vectors").inner_text().strip()==(site/"experiments/a01/vectors.txt").read_text().strip()
     elif agent=="a02":
-        page.wait_for_function("STRATA_A02.ready && STRATA_A02.frames >= 3",timeout=45000)
+        cap=page.evaluate("""()=>{const c=document.createElement("canvas"),gl=c.getContext("webgl2");if(!gl)return {webgl2:false};const ext=gl.getExtension("WEBGL_debug_renderer_info");return {webgl2:true,version:gl.getParameter(gl.VERSION),renderer:ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)}}""")
+        (out/"gpu-capability.json").write_text(json.dumps(cap,indent=2))
+        assert cap["webgl2"],"actual WebGL2 context unavailable"
+        page.wait_for_function("window.STRATA_A02?.ready && STRATA_A02.frames >= 3",timeout=30000)
         state=page.evaluate("STRATA_A02")
         assert state["backend"]=="WebGL2" and state["depthTest"]["passed"] and state["triangles"]>1000 and state["culledChunks"]>0,state
         page.select_option("#resolution","640")
@@ -103,14 +106,15 @@ def main(root,out):
     try:
         with sync_playwright() as pw:
             for name in ("chromium","firefox"):
-                kwargs={"args":["--enable-unsafe-swiftshader"]} if name=="chromium" else {"firefox_user_prefs":{"webgl.force-enabled":True,"webgl.disabled":False}}
+                kwargs={"args":["--enable-unsafe-swiftshader"]} if name=="chromium" else {"headless":False,"firefox_user_prefs":{"webgl.force-enabled":True,"webgl.disabled":False,"gfx.webrender.software":True}}
                 browser=getattr(pw,name).launch(**kwargs)
                 try:
                     for agent in PINS["agents"]:
                         dest=out/(name+"-"+agent);dest.mkdir()
                         ctx=browser.new_context(viewport={"width":1312,"height":900},accept_downloads=True)
                         ctx.tracing.start(screenshots=True,snapshots=True,sources=True)
-                        page=ctx.new_page();errors=[];responses={};external=[]
+                        page=ctx.new_page();errors=[];responses={};external=[];console=[]
+                        page.on("console",lambda m:console.append({"type":m.type,"text":m.text}))
                         page.on("pageerror",lambda e:errors.append(str(e)))
                         page.on("response",lambda r:responses.update({r.url:{"status":r.status,"mime":r.headers.get("content-type","")}}))
                         def route(r):
@@ -127,10 +131,12 @@ def main(root,out):
                             assert all(v["status"]<400 for v in responses.values()),responses
                         except Exception as e:
                             result.update(status="fail",reason=str(e));failures.append(name+"/"+agent)
+                            try:result["page_status"]=page.locator("#status").inner_text(timeout=1000)
+                            except Exception:pass
                             try:page.screenshot(path=str(dest/"failure.png"),timeout=5000)
                             except Exception:pass
                         finally:
-                            result.update(errors=errors,responses=responses,external=external)
+                            result.update(errors=errors,responses=responses,external=external,console=console)
                             (dest/"result.json").write_text(json.dumps(result,indent=2))
                             ctx.tracing.stop(path=str(dest/"trace.zip"));ctx.close()
                 finally:browser.close()
