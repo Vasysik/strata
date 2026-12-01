@@ -1,11 +1,12 @@
 use ed25519_dalek::SigningKey;
 use strata_a09_signed_log::*;
 
-const L: Limits = Limits {
-    horizontal: 1_000_000_000_000,
-    vertical: 10_000_000,
-};
 const R: Region = [-1, 2];
+
+fn manifest() -> Manifest {
+    strata_world::fixture::dev_manifest(std::array::from_fn(|i| i as u8))
+}
+
 
 fn hex(s: &str) -> Vec<u8> {
     (0..s.len())
@@ -25,7 +26,7 @@ fn key(n: u8) -> SigningKey {
 }
 
 fn replica() -> Replica {
-    Replica::new(world(), R, L).unwrap()
+    Replica::from_manifest(&manifest(), RegionKey { rx: -1, rz: 2 }).unwrap()
 }
 
 fn create(k: &SigningKey, counter: u64, prev: Hash, kind: Kind, text: &str) -> SignedEvent {
@@ -42,7 +43,7 @@ fn create(k: &SigningKey, counter: u64, prev: Hash, kind: Kind, text: &str) -> S
             payload: create_payload([-1, 20, 800_000], text).unwrap(),
         },
         k,
-        L,
+        &manifest(),
     )
     .unwrap()
 }
@@ -75,7 +76,7 @@ fn mutate(
             payload: text.map_or_else(Vec::new, |s| text_payload(s).unwrap()),
         },
         k,
-        L,
+        &manifest(),
     )
     .unwrap()
 }
@@ -97,7 +98,7 @@ fn golden_signed_vector() {
         "3fba23e34c1a3c87f34a9cdb7978d8adb0c78ced75871070c39b0f6c66a3c14764118321d85392a56f87b8cd4a67e65fc662408f6825214ba673b11a2537f900"
     ));
     assert_eq!(a.bytes(), frame.as_slice());
-    assert_eq!(SignedEvent::decode(&frame, L).unwrap().id(), a.id());
+    assert_eq!(SignedEvent::decode(&frame, &manifest()).unwrap().id(), a.id());
 }
 
 #[test]
@@ -182,12 +183,12 @@ fn permutations_and_partition() {
 fn corrupt_frames_and_wrong_scope() {
     let a = create(&key(1), 1, ZERO, Kind::Note, "note");
     for n in 0..a.bytes().len() {
-        assert!(SignedEvent::decode(&a.bytes()[..n], L).is_err());
+        assert!(SignedEvent::decode(&a.bytes()[..n], &manifest()).is_err());
     }
     let mut bytes = a.bytes().to_vec();
     *bytes.last_mut().unwrap() ^= 1;
     assert!(matches!(
-        SignedEvent::decode(&bytes, L),
+        SignedEvent::decode(&bytes, &manifest()),
         Err(Error::Signature)
     ));
     let mut spoof = a.bytes().to_vec();
@@ -197,20 +198,21 @@ fn corrupt_frames_and_wrong_scope() {
     spoof.extend(b.bytes());
     spoof[56..88].copy_from_slice(&key(2).verifying_key().to_bytes());
     assert!(matches!(
-        SignedEvent::decode(&spoof, L),
+        SignedEvent::decode(&spoof, &manifest()),
         Err(Error::Signature)
     ));
-    let mut r = Replica::new([1; 32], R, L).unwrap();
+    let other = strata_world::fixture::dev_manifest([0; 32]);
+    let mut r = Replica::new(other.world_id().bytes(), R, &other).unwrap();
     assert!(matches!(r.ingest(a.bytes()), Err(Error::Scope)));
     assert!(matches!(
         replica().ingest_requested(ZERO, a.bytes()),
         Err(Error::Integrity)
     ));
-    assert!(SignedEvent::decode(&vec![0; MAX_FRAME + 1], L).is_err());
+    assert!(SignedEvent::decode(&vec![0; MAX_FRAME + 1], &manifest()).is_err());
     assert!(replica().missing(&vec![ZERO; MAX_BATCH + 1]).is_err());
     let mut reserved = a.bytes().to_vec();
     reserved[6] = 1;
-    assert!(SignedEvent::decode(&reserved, L).is_err());
+    assert!(SignedEvent::decode(&reserved, &manifest()).is_err());
 }
 
 #[test]
@@ -226,24 +228,24 @@ fn restart_and_corruption() {
         r.durable_ingest(&path, e.bytes()).unwrap();
     }
     std::fs::write(dir.path().join("log.a09-tmp"), b"torn").unwrap();
-    let restored = Replica::load(&path, world(), R, L).unwrap();
+    let restored = Replica::load(&path, world(), R, &manifest()).unwrap();
     assert_eq!(restored.content_hash(), r.content_hash());
     assert_eq!(restored.view(), r.view());
     assert_eq!(restored.view().status[&b.id()], Status::Quarantined);
     let bytes = r.snapshot();
     for n in 0..bytes.len() {
-        assert!(Replica::restore(&bytes[..n], world(), R, L).is_err());
+        assert!(Replica::restore(&bytes[..n], world(), R, &manifest()).is_err());
     }
     let mut damaged = bytes;
     damaged[10] ^= 1;
     assert!(matches!(
-        Replica::restore(&damaged, world(), R, L),
+        Replica::restore(&damaged, world(), R, &manifest()),
         Err(Error::Integrity)
     ));
     let backup = dir.path().join("backup");
     restored.persist(&backup).unwrap();
     assert_eq!(
-        Replica::load(&backup, world(), R, L)
+        Replica::load(&backup, world(), R, &manifest())
             .unwrap()
             .content_hash(),
         r.content_hash()
@@ -285,7 +287,7 @@ fn invalid_dependency_and_position() {
     let mut frame = a.bytes().to_vec();
     // Global position starts at byte 168 for dependency-free create.
     frame[168..176].copy_from_slice(&0i64.to_le_bytes());
-    assert!(matches!(SignedEvent::decode(&frame, L), Err(Error::Scope)));
+    assert!(matches!(SignedEvent::decode(&frame, &manifest()), Err(Error::Scope)));
 }
 
 #[test]
@@ -294,10 +296,10 @@ fn offline_queue_restart_and_durable_receipt() {
     let path = dir.path().join("outbox");
     let log = dir.path().join("replica");
     let a = create(&key(1), 1, ZERO, Kind::Marker, "offline");
-    let mut q = Outbox::new(world(), R, L).unwrap();
+    let mut q = Outbox::new(world(), R, &manifest()).unwrap();
     q.enqueue(&path, a.bytes()).unwrap();
     drop(q);
-    let mut q = Outbox::load(&path, world(), R, L).unwrap();
+    let mut q = Outbox::load(&path, world(), R, &manifest()).unwrap();
     assert_eq!(q.batch(), vec![a.bytes().to_vec()]);
     let mut r = replica();
     for frame in q.batch() {
@@ -306,12 +308,29 @@ fn offline_queue_restart_and_durable_receipt() {
     assert_eq!(q.batch().len(), 1);
     assert!(q.acknowledge_durable(&path, a.id()).unwrap());
     assert!(!q.acknowledge_durable(&path, a.id()).unwrap());
-    assert!(Outbox::load(&path, world(), R, L)
+    assert!(Outbox::load(&path, world(), R, &manifest())
         .unwrap()
         .batch()
         .is_empty());
     assert_eq!(
-        Replica::load(&log, world(), R, L).unwrap().view().status[&a.id()],
+        Replica::load(&log, world(), R, &manifest()).unwrap().view().status[&a.id()],
         Status::Applied
     );
+}
+
+#[test]
+fn shared_manifest_commitments_and_scope() {
+    let m = manifest();
+    assert_eq!(m.world_id().bytes(), world());
+    let bytes = m.encode();
+    assert_eq!(
+        verified_manifest(&bytes, b"fixture-generator-v1", b"fixture-parameters-v1").unwrap(),
+        m
+    );
+    assert!(verified_manifest(&bytes, b"wrong", b"fixture-parameters-v1").is_err());
+    let mut invalid = bytes;
+    invalid[144] ^= 1;
+    assert!(decode_manifest(&invalid).is_err());
+    assert!(Replica::new([1; 32], R, &m).is_err());
+    assert!(Replica::from_manifest(&m, RegionKey { rx: i64::MAX, rz: 0 }).is_err());
 }
