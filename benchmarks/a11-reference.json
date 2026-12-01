@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "baseline": {
+    "world": "strata-5a17a202-v1",
+    "seed": "0x5a17a202",
+    "route": "Start at origin, enter, F flight, Shift+W until displacement >100m, cross chunk boundary",
+    "smoke_viewport": [
+      640,
+      360
+    ],
+    "reference_viewport": [
+      1280,
+      720
+    ],
+    "reference_internal": [
+      640,
+      360
+    ],
+    "reference_duration_s": 300
+  },
+  "metrics": {
+    "median_frame_ms": "number",
+    "p95_frame_ms": "number",
+    "peak_rss_bytes": "number|null",
+    "peak_js_heap_bytes": "number|null",
+    "cold_ready_ms": "number",
+    "transfer_bytes_observed": "number",
+    "generation_ms": "number|null",
+    "bandwidth_bytes_s": "number|null",
+    "latency_ms": "number|null",
+    "host": "string",
+    "machine": "string",
+    "browser_version": "string",
+    "renderer_tier": "webgl2|cpu",
+    "status": "passed|failed"
+  },
+  "limitations": "Short smoke route is not five-minute reference benchmark. Null means not measured. TransferSize is browser-observed, not compressed wire bytes. No performance acceptance claim."
+}
