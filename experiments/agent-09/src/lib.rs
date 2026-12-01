@@ -900,10 +900,11 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut temp = name.to_os_string();
     temp.push(".a09-tmp");
     let temp = parent.join(temp);
-    let mut f = File::create(&temp)?;
-    f.write_all(bytes)?;
-    f.sync_all()?;
-    drop(f);
+    {
+        let mut f = File::create(&temp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+    }
     fs::rename(&temp, path)?;
     File::open(parent)?.sync_all()?;
     Ok(())
