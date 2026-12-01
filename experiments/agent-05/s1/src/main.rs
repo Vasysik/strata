@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use strata_a02::c1 as render;
 use strata_a05_panel::{generate, validate, Bounds, BuildingPlan, Point, SiteFixture, Solid};
-use strata_a07_controller::{c1 as physics, Controller, Input, V};
+use strata_a07_controller::{c1 as physics, scene as sim, Input};
 use strata_core::{commitment, hex, Hash, Manifest};
 use strata_math::{Aabb, Vec3};
 use strata_world::{records as rec, ChunkKey, ObjectKey, Stage};
@@ -403,8 +403,11 @@ fn route(s:&Scene,o:&Output)->Result<Vec<Phase>,String>{
     let apartment=*o.room_ids.get("101/section/0/floor/1/left-front").ok_or("apartment absent")?;
     let basement=*o.room_ids.get("101/section/0/floor/-1/left-front").ok_or("basement absent")?;
     let roof=*o.room_ids.get("101/section/0/floor/9/left").ok_or("roof absent")?;
-    let mut enter=road.clone();
-    enter.extend(path(&o.plan,ZERO,apartment)?);
+    let hall=*o.room_ids.get("101/section/0/floor/0/hall").ok_or("hall absent")?;
+    let landing=*o.room_ids.get("101/section/0/floor/1/landing").ok_or("landing absent")?;
+    let entry=path(&o.plan,ZERO,hall)?;
+    let stairs=path(&o.plan,hall,landing)?;
+    let apartment_path=path(&o.plan,landing,apartment)?;
     let mut leave=path(&o.plan,apartment,ZERO)?;
     leave.extend(road.iter().rev().copied());
     let mut roof_up=road.clone();
@@ -415,7 +418,9 @@ fn route(s:&Scene,o:&Output)->Result<Vec<Phase>,String>{
     basement_down.extend(path(&o.plan,ZERO,basement)?);
     let mut basement_up=path(&o.plan,basement,ZERO)?;
     basement_up.extend(road.iter().rev().copied());
-    Ok(vec![Phase{name:"road-apartment",points:enter},Phase{name:"apartment-road",points:leave},
+    Ok(vec![Phase{name:"street",points:road},Phase{name:"entry",points:entry},
+        Phase{name:"stairs",points:stairs},Phase{name:"apartment",points:apartment_path},
+        Phase{name:"return",points:leave},
         Phase{name:"road-roof",points:roof_up},Phase{name:"roof-road",points:roof_down},
         Phase{name:"road-basement",points:basement_down},Phase{name:"basement-road",points:basement_up}])
 }
@@ -427,24 +432,29 @@ fn write_route(dir:&Path,phases:&[Phase])->Result<(),String>{
     fs::write(dir.join("route-plan.csv"),csv).map_err(err)
 }
 
-fn walk(m:&Manifest,s:&Scene,o:&Output,phases:&[Phase],dir:&Path)->Result<(),String>{
+struct Catalog {
+    plan: Hash,
+    tiles: BTreeMap<Chunk,Hash>,
+}
+fn walk(m:&Manifest,s:&Scene,o:&Output,catalog:&Catalog,phases:&[Phase],dir:&Path)->Result<(),String>{
     s.check_route_coverage()?;
-    // A07's currently published world() accepts only one terrain tile.
-    // Refuse to drop neighboring terrain or silently use a building-only scene.
-    if s.engineered.len()!=1 {
-        return Err(format!("A07 multi-tile world API required: {} actual engineered tiles",s.engineered.len()));
-    }
     let frame=physics::Frame{origin:cm(o.plan.origin),horizontal_limit:m.genesis().l,vertical_limit:m.genesis().v};
     let colliders:Vec<_>=o.colliders.iter().map(|c|physics::Collider{id:c.id,component:c.component,source_hash:c.source_hash,origin:cm(c.origin),shape:c.shape,min:cm(c.bounds.min),max:cm(c.bounds.max),vertices:vec![]}).collect();
     let portals:Vec<_>=o.plan.portals.iter().map(|p|physics::Portal{id:p.id,from:p.from,to:p.to,min:cm(p.opening.min),max:cm(p.opening.max),kind:p.kind,blocked:p.blocked,waypoints:p.waypoints.iter().copied().map(cm).collect()}).collect();
-    let t=s.engineered.values().next().ok_or("missing terrain")?;
-    let tile_hash=t.hash(m).map_err(err)?;
-    let tile=physics::TerrainTile{origin:cm(t.origin),source_hash:tile_hash,step_cm:t.step_cm,heights:t.heights.clone().try_into().map_err(|_|"tile samples")?,material:t.material as u16,layer:t.layer,epoch:t.epoch};
+    let mut tiles=Vec::new();
+    let world_id=m.world_id().bytes();
+    for (&key,t) in &s.engineered{
+        let hash=t.hash(m).map_err(err)?;
+        let render_hash=*catalog.tiles.get(&key).ok_or("missing A02 actual terrain batch")?;
+        tiles.push(sim::TileInput{world:world_id,render_hash,tile:physics::TerrainTile{origin:cm(t.origin),source_hash:hash,step_cm:t.step_cm,heights:t.heights.clone().try_into().map_err(|_|"tile samples")?,material:t.material as u16,layer:t.layer,epoch:t.epoch}});
+    }
     let origin=cm(o.plan.origin);
-    let world=physics::world(frame,origin,o.source,&colliders,&portals,Some((&tile,tile_hash))).map_err(err)?;
+    let components=o.plan.components.iter().map(|c|sim::Component{id:c.id,material:c.material as u16,min:cm(c.bounds.min),max:cm(c.bounds.max)}).collect();
+    let mut simulation=sim::SceneInput{world:world_id,render_world:world_id,frame,spawn:s.approach[0],
+        final_epoch:m.genesis().final_epoch,plan_world:world_id,plan_hash:o.source,render_plan_hash:catalog.plan,
+        plan_origin:origin,components,colliders,portals,tiles}.build().map_err(err)?;
     let start=frame.local(origin,phases[0].points[0]).map_err(err)?;
-    let mut c=Controller::spawn(&world,start).ok_or("A07 spawn failed")?;
-    let at=c.position();
+    let at=simulation.player().position();
     if (at.0-start.0).hypot(at.2-start.2)>0.1||(at.1-start.1).abs()>0.2{return Err("A07 spawn moved away from road".into());}
     let mut trace=String::from("phase,tick,waypoint,x_m,y_m,z_m,target_x,target_y,target_z,grounded\n");
     let mut status=String::new();
@@ -454,16 +464,16 @@ fn walk(m:&Manifest,s:&Scene,o:&Output,phases:&[Phase],dir:&Path)->Result<(),Str
             let target=frame.local(origin,q).map_err(err)?;
             let mut ok=false;
             for _ in 0..1800 {
-                let before=c.position();
+                let before=simulation.player().position();
                 let dx=target.0-before.0;let dz=target.2-before.2;
                 let distance=dx.hypot(dz);
-                writeln!(trace,"{},{},{i},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{}",p.name,c.ticks(),before.0,before.1,before.2,target.0,target.1,target.2,c.grounded()).unwrap();
-                if distance<0.08&&(before.1-target.1).abs()<0.34&&c.grounded(){ok=true;break;}
+                writeln!(trace,"{},{},{i},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{}",p.name,simulation.player().ticks(),before.0,before.1,before.2,target.0,target.1,target.2,simulation.player().grounded()).unwrap();
+                if distance<0.08&&(before.1-target.1).abs()<0.34&&simulation.player().grounded(){ok=true;break;}
                 let scale=distance.max(0.06);
-                let old_tick=c.ticks();
-                if !c.tick(&world,Input{x:dx/scale,z:dz/scale,..Input::default()}){break;}
-                let after=c.position();
-                if c.ticks()!=old_tick+1||(after.0-before.0).hypot(after.2-before.2)>0.20||(after.1-before.1).abs()>0.40{
+                let old_tick=simulation.player().ticks();
+                if !simulation.advance(16_666_667,Input{x:dx/scale,z:dz/scale,..Input::default()},true,[0,0],false){break;}
+                let after=simulation.player().position();
+                if simulation.player().recovery_count()!=0||simulation.player().ticks()!=old_tick+1||(after.0-before.0).hypot(after.2-before.2)>0.20||(after.1-before.1).abs()>0.40{
                     break; // Reject discontinuous recovery/teleport-sized movement.
                 }
             }
@@ -471,8 +481,8 @@ fn walk(m:&Manifest,s:&Scene,o:&Output,phases:&[Phase],dir:&Path)->Result<(),Str
             reached+=1;
         }
         let target=frame.local(origin,*p.points.last().ok_or("empty phase")?).map_err(err)?;
-        let at=c.position();
-        let passed=reached==p.points.len()&&(at.1-target.1).abs()<0.05&&(at.0-target.0).hypot(at.2-target.2)<0.10&&c.grounded();
+        let at=simulation.player().position();
+        let passed=reached==p.points.len()&&(at.1-target.1).abs()<0.05&&(at.0-target.0).hypot(at.2-target.2)<0.10&&simulation.player().grounded();
         writeln!(status,"{}: {} {}/{} at {:?}",p.name,if passed{"PASS"}else{"FAIL"},reached,p.points.len(),at).unwrap();
         fs::write(dir.join("a07-trace.csv"),&trace).map_err(err)?;
         fs::write(dir.join("route-status.txt"),&status).map_err(err)?;
@@ -525,7 +535,7 @@ fn canonical_mesh(batch:&render::MeshBatch)->Result<rec::MeshBatch,String>{
         spans:batch.spans.iter().map(|s|rec::MeshSpan{first_index:s.first_index,count:s.count,component:s.component}).collect(),
     })
 }
-fn batches(m:&Manifest,s:&Scene,o:&Output,dir:&Path)->Result<(),String>{
+fn batches(m:&Manifest,s:&Scene,o:&Output,dir:&Path)->Result<Catalog,String>{
     let limits=render::Limits{horizontal:m.genesis().l,vertical:m.genesis().v};
     let origin=cm(o.plan.origin);
     let mut solids=Vec::new();
@@ -558,12 +568,15 @@ fn batches(m:&Manifest,s:&Scene,o:&Output,dir:&Path)->Result<(),String>{
         writeln!(catalog,"{kind},{x},{z},{ox},{oy},{oz},{},{},{record},{gpu_file},{},{},{}",hex(&expected),hex(&mesh_hash),batch.vertices.len(),batch.indices.len(),batch.spans.len()).unwrap();
         Ok(())
     };
+    let mut plan_source=None;
     for chunk in chunks{
         let base=[chunk[0]*10_000,origin[1],chunk[1]*10_000];
         if let Some(batch)=render::clip_solids(chunk,base,o.source,&solids,limits).map_err(err)?{
+            plan_source=Some(batch.source_hash);
             write("building",batch,o.source)?;
         }
     }
+    let mut tile_sources=BTreeMap::new();
     let mut terrain_index=String::from("chunk_x,chunk_z,source_hash,record\n");
     for (&(x,z),t) in &s.engineered{
         let hash=t.hash(m).map_err(err)?;
@@ -574,10 +587,67 @@ fn batches(m:&Manifest,s:&Scene,o:&Output,dir:&Path)->Result<(),String>{
         // Terrain span references the tile source hash until A00 finalizes terrain component identity.
         let batch=tile.mesh(hash,hash,0,limits).map_err(err)?;
         if batch.indices!=rec::TerrainTile::indices(){return Err("A02/A01 terrain triangle mismatch".into());}
+        tile_sources.insert((x,z),batch.source_hash);
         write("terrain",batch,hash)?;
     }
     fs::write(dir.join("terrain-tiles.csv"),terrain_index).map_err(err)?;
     fs::write(dir.join("mesh-batches.csv"),catalog).map_err(err)?;
+    Ok(Catalog{plan:plan_source.ok_or("no A02 building mesh")?,tiles:tile_sources})
+}
+
+
+fn write_browser_inputs(m:&Manifest,s:&Scene,o:&Output,catalog:&Catalog,phases:&[Phase],dir:&Path)->Result<(),String>{
+    let world=hex(&m.world_id().bytes());
+    let source=hex(&o.source);
+    let origin=cm(o.plan.origin);
+    let mut json=format!(r#"{{"worldId":"{world}","origin":{origin:?},"horizontalLimit":{},"verticalLimit":{},"finalEpoch":{},"spawn":{:?},"plan":{{"worldId":"{world}","sourceHash":"{source}","origin":{origin:?},"components":["#,m.genesis().l,m.genesis().v,m.genesis().final_epoch,s.approach[0]);
+    for (i,c) in o.plan.components.iter().enumerate(){
+        if i!=0{json.push(',');}
+        write!(json,r#"{{"id":"{}","material":{},"min":{:?},"max":{:?}}}"#,hex(&c.id),c.material as u16,cm(c.bounds.min),cm(c.bounds.max)).unwrap();
+    }
+    json.push_str(r#"],"portals":["#);
+    for (i,p) in o.plan.portals.iter().enumerate(){
+        if i!=0{json.push(',');}
+        let points:Vec<_>=p.waypoints.iter().copied().map(cm).collect();
+        write!(json,r#"{{"id":"{}","from":"{}","to":"{}","min":{:?},"max":{:?},"kind":{},"blocked":{},"waypoints":{points:?}}}"#,hex(&p.id),hex(&p.from),hex(&p.to),cm(p.opening.min),cm(p.opening.max),p.kind,p.blocked).unwrap();
+    }
+    json.push_str(r#"]},"colliders":["#);
+    for (i,c) in o.colliders.iter().enumerate(){
+        if i!=0{json.push(',');}
+        write!(json,r#"{{"id":"{}","component":"{}","sourceHash":"{}","origin":{:?},"shape":{},"min":{:?},"max":{:?},"vertices":[]}}"#,hex(&c.id),hex(&c.component),hex(&c.source_hash),cm(c.origin),c.shape,cm(c.bounds.min),cm(c.bounds.max)).unwrap();
+    }
+    json.push_str(r#"],"tiles":["#);
+    for (i,(&(x,z),t)) in s.engineered.iter().enumerate(){
+        if i!=0{json.push(',');}
+        let h=t.hash(m).map_err(err)?;
+        if catalog.tiles.get(&(x,z))!=Some(&h){return Err("browser terrain source mismatch".into());}
+        write!(json,r#"{{"worldId":"{world}","sourceHash":"{}","chunk":[{x},{z}],"origin":{:?},"epoch":{},"layer":{},"stepCm":{},"material":{},"heights":{:?}}}"#,hex(&h),cm(t.origin),t.epoch,t.layer,t.step_cm,t.material as u16,t.heights).unwrap();
+    }
+    json.push_str("]}");
+    fs::write(dir.join("physics-scene.json"),json).map_err(err)?;
+    let mut json=format!(r#"{{"worldId":"{world}","planHash":"{}","tileHashes":{{"#,hex(&catalog.plan));
+    for (i,(&(x,z),h)) in catalog.tiles.iter().enumerate(){
+        if i!=0{json.push(',');}
+        write!(json,r#""{x},{z}":"{}""#,hex(h)).unwrap();
+    }
+    json.push_str("}}");
+    // Native A02 adapter output, NOT proof of uploaded GPU buffers.
+    fs::write(dir.join("renderer-sources-native.json"),json).map_err(err)?;
+    for (name,selected) in [("route.json",&phases[..5]),("route-extra.json",&phases[5..])]{
+        let mut json=String::from("[");
+        let mut first=true;
+        for phase in selected{
+            for (i,&p) in phase.points.iter().enumerate(){
+                if !first{json.push(',');}
+                first=false;
+                let global=add(origin,p)?;
+                let strict=i+1==phase.points.len();
+                write!(json,r#"{{"phase":"{}","feet":{global:?},"strict":{strict}}}"#,phase.name).unwrap();
+            }
+        }
+        json.push(']');
+        fs::write(dir.join(name),json).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -596,9 +666,10 @@ fn main()->Result<(),String>{
         export(&m,&s,&o,dir)?;
         let phases=route(&s,&o)?;
         write_route(dir,&phases)?;
-        batches(&m,&s,&o,dir)?;
-        walk(&m,&s,&o,&phases,dir)
+        let catalog=batches(&m,&s,&o,dir)?;
+        write_browser_inputs(&m,&s,&o,&catalog,&phases,dir)?;
+        walk(&m,&s,&o,&catalog,&phases,dir)
     })();
-    fs::write(dir.join("s1-status.txt"),match &result{Ok(())=>"PASS: all six physical phases\n".into(),Err(e)=>format!("FAIL: {e}\n")}).map_err(err)?;
+    fs::write(dir.join("s1-status.txt"),match &result{Ok(())=>"PASS: all nine physical phases\n".into(),Err(e)=>format!("FAIL: {e}\n")}).map_err(err)?;
     result
 }
