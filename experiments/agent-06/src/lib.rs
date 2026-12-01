@@ -146,6 +146,33 @@ pub fn weathering(material: Material, input: Exposure) -> Result<Weathering, Inp
     })
 }
 
+/// Render-only environment controls. Never modify a semantic plan or collider.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Atmosphere {
+    pub vegetation: u16,
+    pub cloud: u16,
+    pub fog: u16,
+    pub rain: u16,
+}
+
+pub fn atmosphere(input: Exposure) -> Result<Atmosphere, InputError> {
+    input.validate()?;
+    let moisture = u32::from(input.moisture);
+    let neglect = 1000 - u32::from(input.maintenance);
+    let years = u32::from(input.age_years).min(100);
+    let vegetation = if input.abandoned {
+        moisture * neglect / 1000 * years / 100
+    } else {
+        moisture * neglect / 4000 * years / 100
+    };
+    Ok(Atmosphere {
+        vegetation: vegetation as u16,
+        cloud: (300 + moisture * 7 / 10) as u16,
+        fog: (moisture * 3 / 5) as u16,
+        rain: (moisture.saturating_sub(400) * 5 / 3) as u16,
+    })
+}
+
 /// A semantic variant must be supplied by the authoritative history/architecture
 /// pipeline. Cosmetic sampling cannot create these events or alter collision.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -385,6 +412,33 @@ mod tests {
             .unwrap();
             assert!(maintained.wear < last);
         }
+    }
+    #[test]
+    fn atmosphere_is_bounded_and_responds_to_neglect() {
+        let abandoned = atmosphere(SCENARIOS[2]).unwrap();
+        let maintained = atmosphere(Exposure {
+            maintenance: 1000,
+            ..SCENARIOS[2]
+        })
+        .unwrap();
+        assert_eq!(maintained.vegetation, 0);
+        assert!(abandoned.vegetation > maintained.vegetation);
+        for moisture in 0..=1000 {
+            let a = atmosphere(Exposure {
+                moisture,
+                ..SCENARIOS[2]
+            })
+            .unwrap();
+            assert!(a.vegetation <= 1000);
+            assert!(a.cloud <= 1000 && a.fog <= 1000 && a.rain <= 1000);
+        }
+        assert_eq!(
+            atmosphere(Exposure {
+                moisture: 1001,
+                ..SCENARIOS[2]
+            }),
+            Err(InputError::Moisture)
+        );
     }
     #[test]
     fn invalid_inputs() {
