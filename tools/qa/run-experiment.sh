@@ -58,6 +58,8 @@ case "$id" in
     run browser python3 smoke.py
     if [[ -d artifacts ]]; then cp -r artifacts "$out/renderer"; fi ;;
   03)
+    run wasm-target rustup target add wasm32-unknown-unknown
+    run wasm-build cargo build --locked --lib --target wasm32-unknown-unknown
     run release cargo build --locked --release
     run terrain /usr/bin/time -v target/release/strata-a03-terrain 42 -1 0 "$out/atlas"
     run terrain-repeat target/release/strata-a03-terrain 42 -1 0 "$RUNNER_TEMP/a03-repeat"
@@ -68,6 +70,8 @@ case "$id" in
     capture atlas "$out/atlas.html" cargo run --locked -- atlas
     run atlas-browser python3 "$qa/experiment_browser.py" preview "$out/atlas.html" "$out" ;;
   05)
+    run wasm-target rustup target add wasm32-unknown-unknown
+    run wasm-build cargo build --locked --lib --target wasm32-unknown-unknown
     run export cargo run --locked -- "$out/buildings"
     run geometry python3 "$qa/experiment_browser.py" geometry "$out/buildings" "$out" ;;
   06)
@@ -79,9 +83,11 @@ case "$id" in
     run wasm-target rustup target add wasm32-unknown-unknown
     run wasm-build cargo build --locked --lib --target wasm32-unknown-unknown
     run atlas-browser python3 "$qa/experiment_browser.py" preview "$out/atlas/preview.html" "$out" ;;
-  07) capture trace "$out/trace.csv" cargo run --locked -- --trace
+  07) run wasm-target rustup target add wasm32-unknown-unknown
+      run wasm-build cargo build --locked --lib --target wasm32-unknown-unknown
+      capture trace "$out/trace.csv" cargo run --locked -- --trace
       run trace-check python3 -c 'import csv,sys; rows=list(csv.reader(open(sys.argv[1]))); assert len(rows)>2 and len(rows[0])>1' "$out/trace.csv" ;;
-  08) run js node --check client.js
+  08) run js node --check web/client.js
       run network-smoke python3 smoke.py ;;
   09) run partitions cargo test --locked permutations_and_partition
       run recovery cargo test --locked restart_and_corruption ;;
