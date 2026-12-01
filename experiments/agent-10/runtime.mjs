@@ -50,7 +50,7 @@ export async function openS1({canvas,scene}){
    await new Promise(resolve=>requestAnimationFrame(resolve));stats=renderer.getStats();
    if(stats.ready&&stats.frames>0&&Array.isArray(stats.sourceHashes))break;
   }
-  need(stats?.ready&&stats.worldId===physics.worldId&&stats.frames>0&&sameSet(stats.sourceHashes,expected)&&stats.gpuAtlasBytes===416160,'A02 actual source/atlas mismatch');
+  need(stats?.ready&&stats.worldId===physics.worldId&&stats.frames>0&&stats.drawCalls>0&&stats.triangles>0&&stats.gpuMeshBytes>0&&sameSet(stats.sourceHashes,expected)&&stats.gpuAtlasBytes===416160,'A02 actual source/atlas mismatch');
   const actualTiles=physics.tiles.filter(t=>stats.sourceHashes.includes(t.sourceHash));
   const tileHashes=Object.fromEntries(actualTiles.map(t=>[t.chunk.join(','),t.sourceHash]));
   need(Object.keys(tileHashes).length===physics.tiles.length,'Missing rendered terrain');
