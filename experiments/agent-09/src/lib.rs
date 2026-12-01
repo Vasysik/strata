@@ -388,7 +388,6 @@ pub struct View {
     pub status: BTreeMap<Hash, Status>,
 }
 
-
 /// Storage-side E1 interface. A08 owns the negotiated STRF codec and sessions.
 /// None of these Rust types is a wire format.
 pub const MAX_E1_REQUEST: usize = 32;

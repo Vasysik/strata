@@ -333,8 +333,35 @@ name = "strata-a09-signed-log"
 version = "0.1.0"
 dependencies = [
  "ed25519-dalek",
- "sha2",
+ "strata-core",
+ "strata-math",
+ "strata-world",
  "tempfile",
+]
+
+[[package]]
+name = "strata-core"
+version = "0.1.0"
+source = "git+https://github.com/Vasysik/strata?rev=ff52de49edebed3e8cd11b0cee07275db1cb7b6a#ff52de49edebed3e8cd11b0cee07275db1cb7b6a"
+dependencies = [
+ "sha2",
+]
+
+[[package]]
+name = "strata-math"
+version = "0.1.0"
+source = "git+https://github.com/Vasysik/strata?rev=ff52de49edebed3e8cd11b0cee07275db1cb7b6a#ff52de49edebed3e8cd11b0cee07275db1cb7b6a"
+dependencies = [
+ "strata-core",
+]
+
+[[package]]
+name = "strata-world"
+version = "0.1.0"
+source = "git+https://github.com/Vasysik/strata?rev=ff52de49edebed3e8cd11b0cee07275db1cb7b6a#ff52de49edebed3e8cd11b0cee07275db1cb7b6a"
+dependencies = [
+ "strata-core",
+ "strata-math",
 ]
 
 [[package]]
