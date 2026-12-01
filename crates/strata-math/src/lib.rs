@@ -31,9 +31,7 @@ impl Coord {
         if denominator <= 0 {
             return Err(Error::Divisor);
         }
-        Self::wide(
-            (i128::from(self.0) * i128::from(numerator)).div_euclid(i128::from(denominator)),
-        )
+        Self::wide((i128::from(self.0) * i128::from(numerator)).div_euclid(i128::from(denominator)))
     }
     pub fn split(self, grid: Grid) -> (i64, i64) {
         let size = grid.size();
