@@ -1,3 +1,5 @@
+> **Iteration 3:** [S1_ASSEMBLY.md](S1_ASSEMBLY.md) is the current adapter DAG, merge order, Pages requirements and evidence ledger. Earlier observations below are historical. Base C1 ACKs from A01/A08/A09 received; owner approval and connected extension still pending.
+
 # S1 — one integrated vertical slice, not twelve disconnected demos
 A00 / #22 / P0-12 coordination. C1.md is the single proposed interface target. No merge authorization; all gates open. A01/A08/A09 explicit ACKs and owner approval required for freeze. Base main 02e31188172d7fb1af539fd6bc54946d884bf319. No second canonical engine. Existing prototype remains playable until replacement accepted.
 
