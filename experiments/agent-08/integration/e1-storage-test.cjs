@@ -6,7 +6,7 @@ const fs=require("node:fs");
 const path=require("node:path");
 const {spawnSync}=require("node:child_process");
 const {webcrypto}=require("node:crypto");
-globalThis.crypto=webcrypto;
+if (!globalThis.crypto) Object.defineProperty(globalThis,"crypto",{value:webcrypto,configurable:true});
 const E1=require("../web/e1.js");
 const stage=path.resolve(process.argv[2]);
 const exe=path.join(stage,"target/debug/e1-storage");
