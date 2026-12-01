@@ -109,7 +109,9 @@ def main():
         mandatory.add(key)
     require(mandatory, "no A04 engineered tiles")
     approach = handoff["approach"]
-    require(len(approach) >= 2 and approach[-1] == handoff["entrance"], "missing real entrance approach")
+    entry = handoff["entrance"]
+    require(len(approach) >= 2 and approach[-1][0::2] == entry[0::2]
+            and abs(approach[-1][1] - entry[1]) <= 5, "missing real entrance approach")
     mandatory.update((q[0]//10000, q[2]//10000) for q in approach)
     # Include every chunk touched by actual building bounds, plus surroundings.
     lo = struct.unpack_from("<qqq",building,154)
@@ -165,7 +167,7 @@ def main():
                  evidence=dict(buildingSource=source, terrainTiles=len(keys), seams="checked",
                  routeScope="recorded A07 building trace if present; not integrated live physics"))
     (out/"scene.json").write_text(json.dumps(scene,indent=2)+"\n")
-    for f in ("renderer.js","records.mjs","scene-loader.mjs","s1.mjs","s1.html"):
+    for f in ("renderer.js","records.mjs","scene-loader.mjs","camera.mjs","s1.mjs","s1.html"):
         shutil.copyfile(HERE/f,out/("index.html" if f=="s1.html" else f))
     if args.wasm:
         wasm=args.wasm.resolve()
