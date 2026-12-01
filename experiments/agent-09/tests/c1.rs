@@ -7,7 +7,6 @@ fn manifest() -> Manifest {
     strata_world::fixture::dev_manifest(std::array::from_fn(|i| i as u8))
 }
 
-
 fn hex(s: &str) -> Vec<u8> {
     (0..s.len())
         .step_by(2)
@@ -98,7 +97,10 @@ fn golden_signed_vector() {
         "3fba23e34c1a3c87f34a9cdb7978d8adb0c78ced75871070c39b0f6c66a3c14764118321d85392a56f87b8cd4a67e65fc662408f6825214ba673b11a2537f900"
     ));
     assert_eq!(a.bytes(), frame.as_slice());
-    assert_eq!(SignedEvent::decode(&frame, &manifest()).unwrap().id(), a.id());
+    assert_eq!(
+        SignedEvent::decode(&frame, &manifest()).unwrap().id(),
+        a.id()
+    );
 }
 
 #[test]
@@ -287,7 +289,10 @@ fn invalid_dependency_and_position() {
     let mut frame = a.bytes().to_vec();
     // Global position starts at byte 168 for dependency-free create.
     frame[168..176].copy_from_slice(&0i64.to_le_bytes());
-    assert!(matches!(SignedEvent::decode(&frame, &manifest()), Err(Error::Scope)));
+    assert!(matches!(
+        SignedEvent::decode(&frame, &manifest()),
+        Err(Error::Scope)
+    ));
 }
 
 #[test]
@@ -313,7 +318,10 @@ fn offline_queue_restart_and_durable_receipt() {
         .batch()
         .is_empty());
     assert_eq!(
-        Replica::load(&log, world(), R, &manifest()).unwrap().view().status[&a.id()],
+        Replica::load(&log, world(), R, &manifest())
+            .unwrap()
+            .view()
+            .status[&a.id()],
         Status::Applied
     );
 }
@@ -332,7 +340,14 @@ fn shared_manifest_commitments_and_scope() {
     invalid[144] ^= 1;
     assert!(decode_manifest(&invalid).is_err());
     assert!(Replica::new([1; 32], R, &m).is_err());
-    assert!(Replica::from_manifest(&m, RegionKey { rx: i64::MAX, rz: 0 }).is_err());
+    assert!(Replica::from_manifest(
+        &m,
+        RegionKey {
+            rx: i64::MAX,
+            rz: 0
+        }
+    )
+    .is_err());
 }
 
 #[test]

@@ -112,7 +112,13 @@ fn run(a: &mut Abi, op: u32, input: &[u8]) -> Result<Vec<u8>> {
                 prev,
                 kind,
                 op: Op::Create,
-                object: trace_id(world, a.region, key.verifying_key().to_bytes(), kind, counter),
+                object: trace_id(
+                    world,
+                    a.region,
+                    key.verifying_key().to_bytes(),
+                    kind,
+                    counter,
+                ),
                 deps: vec![],
                 payload: create_payload(position, text)?,
             };

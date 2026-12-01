@@ -1,16 +1,16 @@
 //! C1 candidate durable events. A01 supplies validated manifest identity/bounds.
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
-use strata_core::{commitment, domain_hash as hash};
-pub use strata_core::{Hash, Manifest, WorldId};
-use strata_math::{Grid, Vec3};
-use strata_world::grid_id;
-pub use strata_world::RegionKey;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{Read, Write},
     path::Path,
 };
+use strata_core::{commitment, domain_hash as hash};
+pub use strata_core::{Hash, Manifest, WorldId};
+use strata_math::{Grid, Vec3};
+use strata_world::grid_id;
+pub use strata_world::RegionKey;
 
 pub type Region = [i64; 2];
 pub const ZERO: Hash = [0; 32];
@@ -97,8 +97,10 @@ fn position_valid(manifest: &Manifest, p: [i64; 3], region: Region) -> bool {
         z: p[2],
     };
     pos.validate(manifest).is_ok()
-        && [p[0].div_euclid(Grid::Region.size()), p[2].div_euclid(Grid::Region.size())]
-            == region
+        && [
+            p[0].div_euclid(Grid::Region.size()),
+            p[2].div_euclid(Grid::Region.size()),
+        ] == region
 }
 
 pub fn decode_manifest(bytes: &[u8]) -> Result<Manifest> {
@@ -422,7 +424,11 @@ pub struct BatchOutcome {
 
 impl Replica {
     pub fn from_manifest(manifest: &Manifest, region: RegionKey) -> Result<Self> {
-        Self::new(manifest.world_id().bytes(), [region.rx, region.rz], manifest)
+        Self::new(
+            manifest.world_id().bytes(),
+            [region.rx, region.rz],
+            manifest,
+        )
     }
 
     pub fn new(world: Hash, region: Region, manifest: &Manifest) -> Result<Self> {
@@ -640,11 +646,7 @@ impl Replica {
     }
 
     /// Page from the current snapshot; changes force a full restart.
-    pub fn inventory(
-        &self,
-        after: Option<Hash>,
-        expected: Option<Hash>,
-    ) -> Result<InventoryPage> {
+    pub fn inventory(&self, after: Option<Hash>, expected: Option<Hash>) -> Result<InventoryPage> {
         if after.is_some() && expected.is_none() {
             return Err(Error::Format);
         }
@@ -683,9 +685,7 @@ impl Replica {
     /// Request absent bodies OR a different signed representative. A hash
     /// comparison is not an ordering comparison of the actual signature.
     pub fn wants(&self, entries: &[InventoryEntry]) -> Result<Vec<InventoryEntry>> {
-        if entries.len() > MAX_BATCH
-            || entries.windows(2).any(|p| p[0].id >= p[1].id)
-        {
+        if entries.len() > MAX_BATCH || entries.windows(2).any(|p| p[0].id >= p[1].id) {
             return Err(Error::Format);
         }
         Ok(entries
@@ -881,7 +881,11 @@ pub struct Outbox {
 
 impl Outbox {
     pub fn from_manifest(manifest: &Manifest, region: RegionKey) -> Result<Self> {
-        Self::new(manifest.world_id().bytes(), [region.rx, region.rz], manifest)
+        Self::new(
+            manifest.world_id().bytes(),
+            [region.rx, region.rz],
+            manifest,
+        )
     }
 
     pub fn new(world: Hash, region: Region, manifest: &Manifest) -> Result<Self> {
