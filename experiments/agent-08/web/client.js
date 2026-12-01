@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id);
 const hex=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),x=>x.toString(16).padStart(2,"0")).join("");
 const valid=(s,n)=>typeof s==="string"&&s.length===n&&/^[0-9a-f]+$/.test(s);
 const MAX=8, LIMIT=1_000_000;
+const nowMs=()=>performance.now();
 
 // C1 transport adapter. Manifest fixture copied verbatim from A01 golden vectors;
 // production canonical generation remains owned by A01.
@@ -17,8 +18,9 @@ const le16=n=>{const b=new Uint8Array(2);new DataView(b.buffer).setUint16(0,n,tr
 const domain=s=>ascii(s+"\0");
 async function worldOf(manifest){return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256",cat(domain("STRATA/world/C1"),manifest))));}
 const sizes={1:164,2:32,3:64,4:141,6:8,7:8};
+const validSize=(kind,len)=>kind===5?len>=232&&len<=1512:sizes[kind]===len;
 function frame(s,p,kind,payload){
-  if(sizes[kind]!==payload.length)throw Error("unsupported C1 kind/length");
+  if(!validSize(kind,payload.length))throw Error("unsupported C1 kind/length");
   const b=new Uint8Array(104+payload.length),d=new DataView(b.buffer);
   b.set(ascii("STRF"));d.setUint16(4,1,true);d.setUint16(8,kind,true);d.setUint32(12,payload.length,true);
   b.set(bytes(s.world),16);b.set(s.key,48);b.set(p.localNonce,80);
@@ -29,7 +31,7 @@ function frame(s,p,kind,payload){
 function decode(s,p,raw,pose){
   if(!(raw instanceof ArrayBuffer)||raw.byteLength<104||raw.byteLength>104+65536)throw Error("bad frame size");
   const b=new Uint8Array(raw),d=new DataView(raw),kind=d.getUint16(8,true),length=d.getUint32(12,true);
-  if(!eq(b.subarray(0,4),ascii("STRF"))||d.getUint16(4,true)!==1||d.getUint16(6,true)!==0||d.getUint16(10,true)!==0||sizes[kind]!==length||b.length!==104+length||(kind===4)!==pose)throw Error("bad C1 header");
+  if(!eq(b.subarray(0,4),ascii("STRF"))||d.getUint16(4,true)!==1||d.getUint16(6,true)!==0||d.getUint16(10,true)!==0||!validSize(kind,length)||b.length!==104+length||(kind===4)!==pose)throw Error("bad C1 header");
   if(!eq(b.subarray(16,48),bytes(s.world)))throw Error("world mismatch");
   const nonce=b.slice(80,96);
   if(nonce.every(x=>x===0)||p.remoteNonce&&!eq(p.remoteNonce,nonce)||!p.remoteNonce&&kind!==1)throw Error("session mismatch");
@@ -45,6 +47,7 @@ function proofBody(s,p,challenge,local){
   return cat(domain("STRATA/session-proof/C1"),bytes(s.world),le16(1),le16(0),first,second,local?p.localNonce:p.remoteNonce,local?p.remoteNonce:p.localNonce,challenge);
 }
 function poseRecord(s,p){
+  if(s.game){if(!s.sample)return null;return s.adapter.encodePose(s.manifest,s.key,p.localNonce,p.txPose,s.sample);}
   const b=new Uint8Array(141),d=new DataView(b.buffer);
   d.setUint16(0,1,true);b.set(bytes(s.world),2);b.set(s.key,34);b.set(p.localNonce,66);
   d.setBigUint64(82,p.txPose,true);d.setBigUint64(90,BigInt(Math.floor((performance.now()-s.started)*.06)),true);
@@ -53,13 +56,14 @@ function poseRecord(s,p){
 }
 function readPose(s,p,m){
   const b=m.payload,d=new DataView(b.buffer);
+  if(s.adapter&&!s.adapter.validatePose(s.manifest,b))throw Error("canonical pose rejected");
   if(d.getUint16(0,true)!==1||!eq(b.subarray(2,34),bytes(s.world))||!eq(b.subarray(34,66),p.key)||!eq(b.subarray(66,82),p.remoteNonce)||d.getBigUint64(82,true)!==m.seq||d.getUint16(139,true)!==0||b[138]>2)throw Error("pose binding");
   const yaw=d.getInt16(122,true),pitch=d.getInt16(124,true);
   if(yaw< -18000||yaw>=18000||pitch< -9000||pitch>9000||[126,130,134].some(o=>Math.abs(d.getInt32(o,true))>3000))throw Error("pose range");
   const x=d.getBigInt64(98,true),y=d.getBigInt64(106,true),z=d.getBigInt64(114,true);
   const md=new DataView(s.manifest.buffer),L=md.getBigInt64(128,true),V=md.getBigInt64(136,true);
   if(x< -L||x>=L||z< -L||z>=L||y< -V||y>=V)throw Error("world bounds");
-  return [Number(x)/100,Number(z)/100];
+  return {feet:[x,y,z],tick:d.getBigUint64(90,true),yaw,pitch,velocity:[126,130,134].map(o=>d.getInt32(o,true)),stance:b[138],map:[Number(x)/100,Number(z)/100]};
 }
 
 let run=null, pos=[0,0], generation=0, startupStatus="Disconnected";
@@ -73,25 +77,28 @@ function failPeer(s,p,reason){
   s.error=String(reason);closePeer(s,p.id);
 }
 function stop(){startupStatus="Disconnected";generation++;if(!run)return;const s=run;run=null;s.abort.abort();for(const id of s.peers.keys())closePeer(s,id);}
-async function start(){
+async function start(config=null){
   stop(); const g=generation; startupStatus="Connecting: checking C1 manifest";
   try{
     if(!isSecureContext||!crypto.subtle)throw Error("WebCrypto requires secure context");
-    const world=$("world").value.trim(),manifest=bytes(C1_MANIFEST);
-    if(world!==C1_WORLD||await worldOf(manifest)!==world)throw Error("C1 lab requires exact A01 fixture world");
+    const manifest=config?new Uint8Array(config.manifest):bytes(C1_MANIFEST);
+    const world=config?config.world:$("world").value.trim();
+    const adapter=config?.codec||null;
+    if(manifest.length!==160||!valid(world,64)||await worldOf(manifest)!==world)throw Error("C1 manifest/world mismatch");
+    if(config&&(!adapter||adapter.worldId(manifest)!==world||typeof adapter.encodePose!=="function"||typeof adapter.validatePose!=="function"||typeof adapter.verifyEvent!=="function"))throw Error("Game mode requires canonical A01/A09 codec");
     startupStatus="Connecting: generating Ed25519 key";
     if(!isSecureContext||!crypto.subtle)throw Error("WebCrypto requires secure context");
     const keys=await crypto.subtle.generateKey("Ed25519",false,["sign","verify"]);
     const key=new Uint8Array(await crypto.subtle.exportKey("raw",keys.publicKey));
     if(g!==generation)return;
-    const endpoints=[...new Set(["a","b"].map(k=>{const u=new URL($(k).value);if(!["http:","https:"].includes(u.protocol)||u.username||u.password)throw Error("Invalid bootstrap URL");return u.origin;}))];
+    const endpoints=[...new Set((config?config.endpoints:["a","b"].map(k=>$(k).value)).map(k=>{const u=new URL(k);if(!["http:","https:"].includes(u.protocol)||u.username||u.password)throw Error("Invalid bootstrap URL");return u.origin;}))];
     if(endpoints.length!==2)throw Error("Two distinct bootstrap origins required");
-    const iceServers=JSON.parse($("ice").value);if(!Array.isArray(iceServers)||iceServers.length>8)throw Error("Invalid ICE array");
-    const relay=$("relay").checked;if(relay&&!iceServers.some(x=>[x.urls].flat().some(u=>typeof u==="string"&&/^turns?:/.test(u))))throw Error("TURN-only requires TURN configuration");
+    const iceServers=config?(config.iceServers||[]):JSON.parse($("ice").value);if(!Array.isArray(iceServers)||iceServers.length>8)throw Error("Invalid ICE array");
+    const relay=config?!!config.relayOnly:$("relay").checked;if(relay&&!iceServers.some(x=>[x.urls].flat().some(u=>typeof u==="string"&&/^turns?:/.test(u))))throw Error("TURN-only requires TURN configuration");
     // Session identifiers are deliberately not production identities.
-    run={world,manifest,keys,key,retry:new Map(),id:hex(16),token:hex(32),endpoints,ice:{iceServers,iceTransportPolicy:relay?"relay":"all"},abort:new AbortController(),peers:new Map(),desired:new Set(),online:new Map(),stats:metrics(),lastLease:0,error:"",started:performance.now()};
-    tick(run);
-  }catch(e){if(g===generation){startupStatus="Startup error: "+String(e);console.error(startupStatus);}}
+    run={world,manifest,keys,key,adapter,game:!!config,sample:null,onEvent:config?.onEvent,onState:config?.onState,retry:new Map(),id:hex(16),token:hex(32),endpoints,ice:{iceServers,iceTransportPolicy:relay?"relay":"all"},abort:new AbortController(),peers:new Map(),desired:new Set(),online:new Map(),stats:metrics(),lastLease:0,error:"",started:performance.now()};
+    tick(run);return true;
+  }catch(e){if(g===generation){startupStatus="Startup error: "+String(e);console.error(startupStatus);}return false;}
 }
 async function request(s,url,route,tail=[]){
   const payload=["a08-v1",s.world,s.id,s.token,...tail].join("\t");
@@ -154,7 +161,14 @@ async function receive(s,p,ch,pose,raw){
     if(m.kind===6)send(s,p,ch,7,m.payload);
     else if(m.kind===7&&p.ping&&eq(m.payload,p.ping.nonce)){s.stats.rtt=Math.round(now-p.ping.at);p.ping=null;}
     else if(m.kind===4){
-      const xy=readPose(s,p,m);p.prev=p.latest||xy;p.latest=xy;p.last=now;s.stats.poses++;
+      const sample=readPose(s,p,m);const xy=sample.map;p.sample=sample;p.prev=p.latest||xy;p.latest=xy;p.last=now;s.stats.poses++;
+    }else if(m.kind===5){
+      if(!s.adapter||typeof s.onEvent!=="function")throw Error("durable events unavailable");
+      const verified=s.adapter.verifyEvent(s.manifest,m.payload);
+      if(!verified)throw Error("A09 rejected signed event");
+      // Receipt is intentionally absent: this is authenticated transport only.
+      // A10/A09 must durably admit and handle idempotency before applying.
+      await s.onEvent(m.payload.slice(),verified);
     }
   }
   p[m.space]=m.seq;
@@ -215,7 +229,7 @@ async function tick(s){
   if(run!==s)return;
   try{
     if(performance.now()-s.lastLease>1000||!s.lastLease){
-      const results=await Promise.allSettled(s.endpoints.map(e=>request(s,e,"/lease",pos)));
+      const results=await Promise.allSettled(s.endpoints.map(e=>request(s,e,"/lease",s.game&&s.sample?s.sample.feet.filter((_,i)=>i!==1).map(x=>Number(x/100n)):pos)));
       if(run!==s)return;
       const desired=new Set();
       results.forEach((r,i)=>{
@@ -245,7 +259,8 @@ setInterval(()=>{
   const s=run;if(!s)return;
   for(const p of s.peers.values()){
     if(!p.hello)continue;
-    send(s,p,p.pose,4,poseRecord(s,p));
+    if(s.game&&(!s.sample||nowMs()-s.sampleAt>1000))continue;
+    try{const record=poseRecord(s,p);if(record)send(s,p,p.pose,4,record);}catch(e){s.error=String(e);}
     const now=performance.now();
     if(!p.ping||now-p.ping.at>3000){
       const nonce=crypto.getRandomValues(new Uint8Array(8));if(send(s,p,p.control,6,nonce))p.ping={nonce,at:now};
@@ -273,12 +288,12 @@ setInterval(async()=>{
   }finally{collecting=false;}
 },1000);
 function move(x,z){pos=[Math.max(-LIMIT,Math.min(LIMIT,Math.round(x))),Math.max(-LIMIT,Math.min(LIMIT,Math.round(z)))];}
-document.addEventListener("keydown",e=>{
+if($("map"))document.addEventListener("keydown",e=>{
   if(["INPUT","TEXTAREA"].includes(e.target.tagName))return;
   const d={ArrowLeft:[-8,0],ArrowRight:[8,0],ArrowUp:[0,-8],ArrowDown:[0,8]}[e.key];if(d){e.preventDefault();move(pos[0]+d[0],pos[1]+d[1]);}
 });
-$("map").onclick=e=>{const r=e.target.getBoundingClientRect();move(pos[0]+(e.clientX-r.left)*640/r.width-320,pos[1]+(e.clientY-r.top)*320/r.height-160);};
-$("start").onclick=start;$("stop").onclick=stop;
+if($("map"))$("map").onclick=e=>{const r=e.target.getBoundingClientRect();move(pos[0]+(e.clientX-r.left)*640/r.width-320,pos[1]+(e.clientY-r.top)*320/r.height-160);};
+if($("start"))$("start").onclick=()=>void start();if($("stop"))$("stop").onclick=stop;
 function render(){
   const s=run,c=$("map").getContext("2d");c.fillStyle="#333";c.fillRect(0,0,640,320);
   c.strokeStyle="#555";for(let x=320-pos[0]%64;x<640;x+=64){c.beginPath();c.moveTo(x,0);c.lineTo(x,320);c.stroke();}
@@ -293,4 +308,38 @@ function render(){
   $("status").textContent=s?JSON.stringify({id:s.id,world:s.world,pos,bootstrap:Object.fromEntries(s.online),neighbors:s.desired.size,connections:s.peers.size,active,authenticated:[...s.peers.values()].filter(p=>p.hello).length,retries:s.retry.size,protocol:"C1 binary RTC / experimental HTTP discovery",metrics:s.stats,error:s.error},null,2):startupStatus;
   requestAnimationFrame(render);
 }
-render();
+if($("map"))render();
+
+// Browser integration boundary: no DOM requirement in game mode.
+// Offline play requires no call to connect. No secrets or peer IPs in snapshot.
+window.StrataNetwork=Object.freeze({
+  connect:config=>start(config),
+  disconnect:stop,
+  submitPose(sample){
+    const s=run;if(!s||!s.game)return false;
+    try{
+      const integer=v=>typeof v==="bigint"?v:(Number.isSafeInteger(v)?BigInt(v):(()=>{throw Error("integer required")})());
+      const feet=Array.from(sample.feet,integer),tick=integer(sample.tick),velocity=Array.from(sample.velocity);
+      if(feet.length!==3||velocity.length!==3||tick<0n||tick>0xffffffffffffffffn||!velocity.every(v=>Number.isInteger(v)&&Math.abs(v)<=3000)||!Number.isInteger(sample.yaw)||sample.yaw< -18000||sample.yaw>=18000||!Number.isInteger(sample.pitch)||sample.pitch< -9000||sample.pitch>9000||![0,1,2].includes(sample.stance))return false;
+      const d=new DataView(s.manifest.buffer),L=d.getBigInt64(128,true),V=d.getBigInt64(136,true);
+      if(feet[0]< -L||feet[0]>=L||feet[2]< -L||feet[2]>=L||feet[1]< -V||feet[1]>=V)return false;
+      // Discovery adapter still has finite +/-1e6 meter experimental range.
+      if(feet[0]< -100000000n||feet[0]>100000000n||feet[2]< -100000000n||feet[2]>100000000n)return false;
+      if(s.sample&&tick<s.sample.tick)return false;
+      s.sample={feet,tick,velocity,yaw:sample.yaw,pitch:sample.pitch,stance:sample.stance};s.sampleAt=nowMs();return true;
+    }catch{return false;}
+  },
+  snapshot(){
+    const s=run;
+    if(!s)return {online:false,status:startupStatus,peers:[]};
+    return {online:true,world:s.world,registration:s.id,bootstrap:Object.fromEntries(s.online),
+      peers:[...s.peers.values()].filter(p=>p.hello&&p.sample&&nowMs()-p.last<5000).map(p=>({id:p.id,author:toHex(p.key),session:toHex(p.remoteNonce),pose:{...p.sample,feet:[...p.sample.feet],velocity:[...p.sample.velocity],map:[...p.sample.map]},ageMs:Math.round(nowMs()-p.last)})),
+      authenticated:[...s.peers.values()].filter(p=>p.hello).length,metrics:JSON.parse(JSON.stringify(s.stats)),error:s.error};
+  },
+  sendEvent(peerId,frameBytes){
+    const s=run,p=s?.peers.get(peerId);
+    if(!s?.adapter||!p?.hello||!(frameBytes instanceof Uint8Array)||!validSize(5,frameBytes.length))return false;
+    if(!s.adapter.verifyEvent(s.manifest,frameBytes))return false;
+    return send(s,p,p.control,5,frameBytes); // queued, NOT durable ACK
+  }
+});
