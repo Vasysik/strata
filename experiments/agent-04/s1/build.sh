@@ -23,31 +23,37 @@ cmp "$here/main.rs" "$src/experiments/agent-04/s1/main.rs"
 grep -Fxq 'experiments/agent-04/s1/main.rs' "$list"
 grep -Fxq 'crates/strata-history/Cargo.toml' "$list"
 grep -Fxq 'crates/strata-history/src/lib.rs' "$list"
-grep -Fxq 'experiments/agent-03/integration/lib.rs' "$list"
-grep -Fxq 'experiments/agent-03/src/lib.rs' "$list"
-grep -Fxq 'experiments/agent-03/src/c1.rs' "$list"
+for path in crates/strata-terrain/Cargo.toml crates/strata-terrain/src/lib.rs crates/strata-terrain/src/nature.rs crates/strata-terrain/src/c1.rs crates/strata-terrain/src/shared.rs; do
+    grep -Fxq "$path" "$list"
+done
 rustup run 1.85.1 rustc -Vv
 cargo +1.85.1 -V
 target="$tmp/target"
-cargo +1.85.1 build --locked --release --manifest-path "$src/Cargo.toml" --target-dir "$target" -p strata-core -p strata-math -p strata-world -p strata-history
-cargo +1.85.1 test --locked --manifest-path "$src/Cargo.toml" --target-dir "$target" -p strata-history
-cargo +1.85.1 build --locked --release --lib --manifest-path "$src/experiments/agent-03/Cargo.toml" --target-dir "$target"
-args=(--edition=2021 -L "dependency=$target/release/deps" --extern "strata_core=$target/release/libstrata_core.rlib" --extern "strata_math=$target/release/libstrata_math.rlib" --extern "strata_world=$target/release/libstrata_world.rlib" --extern "strata_a03_terrain=$target/release/libstrata_a03_terrain.rlib")
-rustup run 1.85.1 rustc "${args[@]}" -C opt-level=3 --crate-name strata_a03_c1 --crate-type rlib "$src/experiments/agent-03/integration/lib.rs" -o "$tmp/libstrata_a03_c1.rlib"
-args+=(-L "dependency=$tmp" --extern "strata_a03_c1=$tmp/libstrata_a03_c1.rlib" --extern "strata_history=$target/release/libstrata_history.rlib")
+cargo +1.85.1 build --locked --release --manifest-path "$src/Cargo.toml" --target-dir "$target" -p strata-core -p strata-math -p strata-world -p strata-history -p strata-terrain
+cargo +1.85.1 test --locked --manifest-path "$src/Cargo.toml" --target-dir "$target" -p strata-history -p strata-terrain
+args=(--edition=2021 -L "dependency=$target/release/deps" --extern "strata_core=$target/release/libstrata_core.rlib" --extern "strata_math=$target/release/libstrata_math.rlib" --extern "strata_world=$target/release/libstrata_world.rlib" --extern "strata_terrain=$target/release/libstrata_terrain.rlib" --extern "strata_history=$target/release/libstrata_history.rlib")
 rustup run 1.85.1 rustc "${args[@]}" -C opt-level=3 --test "$here/main.rs" -o "$tmp/tests"
-"$tmp/tests"
-rustup run 1.85.1 rustc "${args[@]}" -C opt-level=3 -D warnings "$here/main.rs" -o "$tmp/history"
-# Stage outputs privately; do not expose partial or invalid data as Pages.
-mkdir "$tmp/first" "$tmp/second"
+# Preserve selection evidence even if the actual world is rejected.
 if [[ -n "$(ls -A "$out")" ]]; then
     echo "refusing to overwrite an existing S1 artifact" >&2
     exit 2
 fi
+mkdir "$out/diagnostics"
+"$tmp/tests" --nocapture > "$out/diagnostics/tests.log" 2>&1 || {
+    tail -n 40 "$out/diagnostics/tests.log" >&2
+    exit 1
+}
+rustup run 1.85.1 rustc "${args[@]}" -C opt-level=3 -D warnings "$here/main.rs" -o "$tmp/history"
+# Stage outputs privately; do not expose partial or invalid data as Pages.
+mkdir "$tmp/first" "$tmp/second"
 for run in first second; do
-    "$tmp/history" "$S1_MANIFEST" "$S1_GENERATOR" "$S1_PARAMS" "$tmp/$run" > "$tmp/$run/history.json"
+    "$tmp/history" "$S1_MANIFEST" "$S1_GENERATOR" "$S1_PARAMS" "$tmp/$run" > "$tmp/$run/history.json" 2> "$out/diagnostics/$run.log" || {
+        tail -n 40 "$out/diagnostics/$run.log" >&2
+        exit 1
+    }
     python3 "$here/verify.py" "$tmp/$run/history.json"
 done
+cmp "$out/diagnostics/first.log" "$out/diagnostics/second.log"
 diff -r "$tmp/first" "$tmp/second"
 cmp "$S1_MANIFEST" "$tmp/first/manifest.bin"
 cp "$S1_GENERATOR" "$S1_PARAMS" "$inputs/world-id.txt" "$inputs/build.json" "$inputs/SHA256SUMS" "$tmp/first/"
@@ -64,5 +70,6 @@ cargo +1.85.1 fmt --manifest-path "$src/Cargo.toml" --package strata-history -- 
 cargo +1.85.1 clippy --locked --manifest-path "$src/Cargo.toml" --target-dir "$target" -p strata-history --all-targets -- -D warnings
 rustup run 1.85.1 rustfmt --edition 2021 --check "$here/main.rs"
 rustup run 1.85.1 clippy-driver "${args[@]}" --test -D warnings "$here/main.rs" -o "$tmp/clippy-test"
+python3 "$here/browser_smoke.py" "$tmp/first"
 cp -a "$tmp/first/." "$out/"
 printf 'Validated S1 artifact: %s\n' "$out"
