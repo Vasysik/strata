@@ -47,3 +47,17 @@ python3 -m http.server 8080 --directory /tmp/a07-pages
 python3 web/smoke.py http://localhost:8080/ /tmp/a07-wasm.png
 ```
 No publication workflow changed. A11/HQ should package only verified assets. No browser screenshot or new CI result claimed at authoring time. P1-13/14/15 and P8-05/09 remain open.
+
+## Iteration 3: external scene ABI (S1 candidate, not an accepted route)
+
+`web/scene.mjs` exports `createScenePhysics()` and `walkRoute()`. It instantiates the actual controller WASM; no renderer, no world generation. See [ABI.md](ABI.md) for precise schema, source verification responsibilities, error codes, camera/pose and event semantics. Unlike the old fixture-only diagnostic, scene load is transactional and refuses missing engineered terrain, WorldId/hash mismatch, unknown shape/material, missing component correspondence, duplicate IDs and mismatched shared tile edges. A01 canonical codecs/hash verification still required upstream. A05 legacy C1 world() remains source-compatible.
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+cargo build --locked --release --lib --target wasm32-unknown-unknown
+node web/scene-smoke.mjs target/wasm32-unknown-unknown/release/strata_a07_controller.wasm
+node web/s1-route.mjs target/wasm32-unknown-unknown/release/strata_a07_controller.wasm scene.json renderer-sources.json route.json out
+```
+The last command needs actual A03/A04/A05/A02 exports; no synthetic replacement. It saves CSV and summary even if the player stalls. The A05 legacy native harness now goes street -> apartment on floor 1 -> street and rejects recovery or discontinuity, but is not engineered S1. New Rust/Node WASM tests and route not executed in authoring environment. Previous A11 5256198 had 12 tests passing, strict clippy pass, fmt fail. Exact fmt hunks applied in f5d5496; latest changes need fresh A11 strict CI.

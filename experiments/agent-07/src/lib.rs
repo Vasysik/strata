@@ -1,10 +1,14 @@
 //! Experimental local-space character physics, not canonical world state.
 use std::ops::{Add, Mul, Sub};
 
+pub mod bridge;
 pub mod c1;
 mod index;
+pub mod scene;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
+#[cfg(target_arch = "wasm32")]
+mod wasm_scene;
 
 pub const DT: f64 = 1.0 / 60.0;
 const EPS: f64 = 1e-8;
@@ -75,6 +79,7 @@ impl Plane {
 #[derive(Clone, Debug)]
 struct Solid {
     planes: Vec<Plane>,
+    material: u16,
     lo: V,
     hi: V,
 }
@@ -83,6 +88,7 @@ impl Solid {
         Self {
             lo,
             hi,
+            material: 0,
             planes: vec![
                 Plane::new(V(1., 0., 0.), hi.0),
                 Plane::new(V(-1., 0., 0.), -lo.0),
@@ -140,6 +146,7 @@ impl Solid {
             Some(Hit {
                 t: enter.max(0.0),
                 n: normal,
+                material: self.material,
             })
         } else {
             None
@@ -150,6 +157,7 @@ impl Solid {
 struct Hit {
     t: f64,
     n: V,
+    material: u16,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -351,6 +359,7 @@ pub struct Controller {
     ticks: u64,
     jump_held: bool,
     climbing: bool,
+    recovery_count: u64,
 }
 impl Controller {
     pub fn spawn(world: &World, anchor: V) -> Option<Self> {
@@ -366,6 +375,7 @@ impl Controller {
             ticks: 0,
             jump_held: false,
             climbing: false,
+            recovery_count: 0,
         })
     }
     pub fn position(&self) -> V {
@@ -379,6 +389,19 @@ impl Controller {
     }
     pub fn climbing(&self) -> bool {
         self.climbing
+    }
+    pub fn recovery_count(&self) -> u64 {
+        self.recovery_count
+    }
+    /// Supporting surface material, or 0 if airborne/unknown.
+    pub fn contact_material(&self, world: &World) -> u16 {
+        if !self.grounded {
+            return 0;
+        }
+        world
+            .cast(self.pos, V(0., -SNAP, 0.), self.height)
+            .filter(|hit| hit.n.1 >= WALKABLE)
+            .map_or(0, |hit| hit.material)
     }
     pub fn ticks(&self) -> u64 {
         self.ticks
@@ -398,6 +421,7 @@ impl Controller {
             self.grounded = true;
             self.last_safe = p;
             self.clock = 0;
+            self.recovery_count = self.recovery_count.saturating_add(1);
             true
         } else {
             false
@@ -407,6 +431,17 @@ impl Controller {
     /// Drop elapsed time over 250 ms and all background/unfocused time.
     /// Caller must clear latched input on blur/pointer lock loss.
     pub fn advance(&mut self, world: &World, elapsed_ns: u64, input: Input, focused: bool) -> bool {
+        self.advance_observed(world, elapsed_ns, input, focused, |_| {})
+    }
+
+    pub fn advance_observed(
+        &mut self,
+        world: &World,
+        elapsed_ns: u64,
+        input: Input,
+        focused: bool,
+        mut observe: impl FnMut(&Self),
+    ) -> bool {
         if !focused {
             self.clock = 0;
             self.jump_held = false;
@@ -419,6 +454,7 @@ impl Controller {
                 self.clock = 0;
                 return false;
             }
+            observe(self);
         }
         true
     }
