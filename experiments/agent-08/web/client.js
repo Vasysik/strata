@@ -23,7 +23,8 @@ function frame(s,kind,payload){
   b.set(ascii("STRF"));d.setUint16(4,1,true);d.setUint16(8,kind,true);d.setUint32(12,payload.length,true);
   b.set(bytes(s.world),16);b.set(s.key,48);b.set(bytes(s.id),80);
   const channel=kind===4?"txPose":"txControl";
-  d.setBigUint64(96,++s[channel],true);b.set(payload,104);return b;
+  if(s[channel]>0xffffffffffffffffn)throw Error("sequence exhausted");
+  d.setBigUint64(96,s[channel]++,true);b.set(payload,104);return b;
 }
 function decode(s,p,raw,pose){
   if(!(raw instanceof ArrayBuffer)||raw.byteLength<104||raw.byteLength>104+65536)throw Error("bad frame size");
@@ -43,7 +44,7 @@ function proofBody(s,p,challenge,local){
 function poseRecord(s){
   const b=new Uint8Array(141),d=new DataView(b.buffer);
   d.setUint16(0,1,true);b.set(bytes(s.world),2);b.set(s.key,34);b.set(bytes(s.id),66);
-  d.setBigUint64(82,s.txPose+1n,true);d.setBigUint64(90,BigInt(Math.floor((performance.now()-s.started)*.06)),true);
+  d.setBigUint64(82,s.txPose,true);d.setBigUint64(90,BigInt(Math.floor((performance.now()-s.started)*.06)),true);
   d.setBigInt64(98,BigInt(pos[0])*100n,true);d.setBigInt64(114,BigInt(pos[1])*100n,true);
   return b; // diagnostic map: y=0, angles=0, velocity=0, stand.
 }
@@ -58,7 +59,7 @@ function readPose(s,p,m){
   return [Number(x)/100,Number(z)/100];
 }
 
-let run=null, pos=[0,0], generation=0;
+let run=null, pos=[0,0], generation=0, startupStatus="Disconnected";
 const metrics=()=>({sent:0,received:0,poses:0,rejected:0,rtt:null,rtc:[]});
 function closePeer(s,id){const p=s.peers.get(id);if(!p)return;s.peers.delete(id);p.pc.close();}
 function failPeer(s,p,reason){
@@ -68,13 +69,15 @@ function failPeer(s,p,reason){
   s.retry.set(p.id,{attempts,until:performance.now()+Math.min(8000,500*2**attempts)});
   s.error=String(reason);closePeer(s,p.id);
 }
-function stop(){generation++;if(!run)return;const s=run;run=null;s.abort.abort();for(const id of s.peers.keys())closePeer(s,id);}
+function stop(){startupStatus="Disconnected";generation++;if(!run)return;const s=run;run=null;s.abort.abort();for(const id of s.peers.keys())closePeer(s,id);}
 async function start(){
-  stop(); const g=generation;
+  stop(); const g=generation; startupStatus="Connecting: checking C1 manifest";
   try{
     const world=$("world").value.trim(),manifest=bytes(C1_MANIFEST);
     if(world!==C1_WORLD||await worldOf(manifest)!==world)throw Error("C1 lab requires exact A01 fixture world");
-    const keys=await crypto.subtle.generateKey("Ed25519",false,["sign","verify"]);
+    startupStatus="Connecting: generating Ed25519 key";
+    if(!isSecureContext||!crypto.subtle)throw Error("WebCrypto requires secure context");
+    const keys=await crypto.subtle.generateKey("Ed25519",true,["sign","verify"]);
     const key=new Uint8Array(await crypto.subtle.exportKey("raw",keys.publicKey));
     if(g!==generation)return;
     const endpoints=[...new Set(["a","b"].map(k=>{const u=new URL($(k).value);if(!["http:","https:"].includes(u.protocol)||u.username||u.password)throw Error("Invalid bootstrap URL");return u.origin;}))];
@@ -84,7 +87,7 @@ async function start(){
     // Session identifiers are deliberately not production identities.
     run={world,manifest,keys,key,txControl:0n,txPose:0n,retry:new Map(),id:hex(16),token:hex(32),endpoints,ice:{iceServers,iceTransportPolicy:relay?"relay":"all"},abort:new AbortController(),peers:new Map(),desired:new Set(),online:new Map(),stats:metrics(),lastLease:0,error:"",started:performance.now()};
     tick(run);
-  }catch(e){$("status").textContent=String(e);}
+  }catch(e){if(g===generation){startupStatus="Startup error: "+String(e);console.error(startupStatus);}}
 }
 async function request(s,url,route,tail=[]){
   const payload=["a08-v1",s.world,s.id,s.token,...tail].join("\t");
@@ -282,7 +285,7 @@ function render(){
     if(!p.hello||!p.latest||now-p.last>5000)continue;
     const t=Math.min(1,(now-p.last)/200);dot(p.prev[0]+(p.latest[0]-p.prev[0])*t,p.prev[1]+(p.latest[1]-p.prev[1])*t,"#77bb99");active++;
   }
-  $("status").textContent=s?JSON.stringify({id:s.id,world:s.world,pos,bootstrap:Object.fromEntries(s.online),neighbors:s.desired.size,connections:s.peers.size,active,authenticated:[...s.peers.values()].filter(p=>p.hello).length,retries:s.retry.size,protocol:"C1 binary RTC / experimental HTTP discovery",metrics:s.stats,error:s.error},null,2):"Disconnected";
+  $("status").textContent=s?JSON.stringify({id:s.id,world:s.world,pos,bootstrap:Object.fromEntries(s.online),neighbors:s.desired.size,connections:s.peers.size,active,authenticated:[...s.peers.values()].filter(p=>p.hello).length,retries:s.retry.size,protocol:"C1 binary RTC / experimental HTTP discovery",metrics:s.stats,error:s.error},null,2):startupStatus;
   requestAnimationFrame(render);
 }
 render();
