@@ -300,6 +300,9 @@ pub fn validate(p: &BuildingPlan) -> Result<(), &'static str> {
             if p.solids.iter().any(|s| s.bounds.contains([q[0],q[1],q[2]+1])) { return Err("blocked waypoint"); }
         }
     }
+    for &q in p.nodes.values() {
+        if p.solids.iter().any(|s| s.bounds.contains([q[0],q[1],q[2]+1])) { return Err("blocked node"); }
+    }
     let start=format!("{}/outside",p.site.parcel);
     if p.nodes.keys().any(|n| p.route(&start,n).is_none()) { return Err("unreachable node"); }
     Ok(())
