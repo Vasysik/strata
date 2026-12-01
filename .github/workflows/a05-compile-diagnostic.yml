@@ -31,7 +31,7 @@ jobs:
           git archive b10d1cf283fc936ee3e3c2b36e004a495b2fd455 Cargo.toml Cargo.lock crates rust-toolchain.toml | tar -xf -
           git archive 8362157aefbdec0ae31cd7784d1a73781bd4ebd0 experiments/agent-02 | tar -xf -
           git archive f8aee56bf7686a0b277de67567821b6c39860531 experiments/agent-07 | tar -xf -
-          rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy
+          rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown
           rustc +1.85.1 -Vv
           # Local checkout only: A01 owns the committed workspace and root lock.
           python3 - <<'PY'
@@ -40,11 +40,8 @@ jobs:
           s=p.read_text()
           anchor='members = ["crates/strata-core", "crates/strata-math", "crates/strata-world", "crates/strata-web"]'
           assert s.count(anchor)==1
-          # Cargo auto-enrolls in-tree path dependencies unless explicitly excluded.
-          # The standalone panel package owns its workspace; keep it separate.
-          exclude='exclude = ["prototype/core"]'
-          assert s.count(exclude)==1
-          p.write_text(s.replace(anchor,anchor[:-1]+', "crates/strata-architecture"]').replace(exclude,exclude[:-1]+', "experiments/agent-05"]'))
+          # No root dependency on any standalone experiment workspace.
+          p.write_text(s.replace(anchor,anchor[:-1]+', "crates/strata-architecture"]'))
           PY
       - name: S1 compile and strict checks (not world acceptance)
         shell: bash
@@ -73,6 +70,18 @@ jobs:
             esac
             cargo +1.85.1 "${args[@]}" 2>&1 | tee "evidence/architecture-$gate.log" || fail=1
           done
+          # The legacy fixture uses the same production file; verify no regression.
+          legacy=experiments/agent-05/Cargo.toml
+          for gate in test fmt clippy wasm; do
+            case "$gate" in
+              test) args=(test --locked --manifest-path "$legacy");;
+              fmt) args=(fmt --manifest-path "$legacy" -- --check);;
+              clippy) args=(clippy --locked --manifest-path "$legacy" --all-targets -- -D warnings);;
+              wasm) args=(build --locked --manifest-path "$legacy" --lib --target wasm32-unknown-unknown);;
+            esac
+            cargo +1.85.1 "${args[@]}" 2>&1 | tee "evidence/legacy-$gate.log" || fail=1
+          done
+          cargo +1.85.1 build --locked -p strata-architecture --target wasm32-unknown-unknown 2>&1 | tee evidence/architecture-wasm.log || fail=1
           cargo +1.85.1 metadata --locked --no-deps --format-version 1 > evidence/root-metadata.json || fail=1
           cargo +1.85.1 metadata --locked --no-deps --format-version 1 --manifest-path "$manifest" > evidence/s1-metadata.json || fail=1
           cp Cargo.toml evidence/root-Cargo.toml
