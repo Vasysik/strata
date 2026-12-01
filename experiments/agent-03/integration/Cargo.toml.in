@@ -12,4 +12,4 @@ resolver = "2"
 strata-core = { path = "a01/crates/strata-core" }
 strata-math = { path = "a01/crates/strata-math" }
 strata-world = { path = "a01/crates/strata-world" }
-strata-a03-terrain = { path = "a03" }
+strata-a03-terrain = { path = "a03/experiments/agent-03" }
