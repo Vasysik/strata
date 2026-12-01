@@ -129,6 +129,7 @@ function gather(pc){
   });
 }
 function send(s,p,ch,kind,payload){
+  if(p[kind===4?"txPose":"txControl"]>0xffffffffffffffffn){failPeer(s,p,"sequence exhausted");return false;}
   if(!ch||ch.readyState!=="open"||ch.bufferedAmount>4096)return false;
   try{const b=frame(s,p,kind,payload);ch.send(b);s.stats.sent+=b.length;return true;}catch{return false;}
 }
@@ -229,7 +230,7 @@ async function tick(s){
   if(run!==s)return;
   try{
     if(performance.now()-s.lastLease>1000||!s.lastLease){
-      const results=await Promise.allSettled(s.endpoints.map(e=>request(s,e,"/lease",s.game&&s.sample?s.sample.feet.filter((_,i)=>i!==1).map(x=>Number(x/100n)):pos)));
+      const results=await Promise.allSettled(s.endpoints.map(e=>request(s,e,"/lease",s.game&&s.sample?s.sample.feet.filter((_,i)=>i!==1).map(x=>Math.floor(Number(x)/100)):pos)));
       if(run!==s)return;
       const desired=new Set();
       results.forEach((r,i)=>{
