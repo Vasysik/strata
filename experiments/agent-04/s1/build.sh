@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # A00/A11 assemble immutable source snapshots; A01 supplies the exact manifest.
 set -euo pipefail
-if [[ $# != 3 ]]; then
-    echo "usage: build.sh OUTPUT_DIR MANIFEST_DIR ASSEMBLED_SOURCE_ROOT" >&2
+if [[ $# != 4 ]]; then
+    echo "usage: build.sh OUTPUT_DIR MANIFEST_DIR ASSEMBLED_SOURCE_ROOT REVIEWED_SOURCE_LIST" >&2
     exit 2
 fi
 here="$(cd "$(dirname "$0")" && pwd)"
 out="$(mkdir -p "$1" && cd "$1" && pwd)"
 inputs="$(cd "$2" && pwd)"
 src="$(cd "$3" && pwd)"
+list="$(realpath "$4")"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 export S1_MANIFEST="$inputs/manifest.bin"
@@ -16,9 +17,13 @@ export S1_GENERATOR="$inputs/S1-GENERATOR-v1.txt"
 export S1_PARAMS="$inputs/S1-PARAMS-v1.txt"
 # Verify exact bytes of all committed generator inputs against the assembled
 # tree, before calling any producer. No local manifest generation/fallback.
-python3 "$here/verify-inputs.py" "$inputs" "$src"
+# The common A01 CLI is the only manifest builder/verifier.
+cargo +1.85.1 run --locked --release --manifest-path "$src/Cargo.toml" --target-dir "$tmp/target" -p strata-world --bin s1_manifest -- verify "$src" "$list" "$inputs"
 cmp "$here/main.rs" "$src/experiments/agent-04/s1/main.rs"
-cmp "$here/parameters.txt" "$src/experiments/agent-04/s1/parameters.txt"
+grep -Fxq 'experiments/agent-04/s1/main.rs' "$list"
+grep -Fxq 'experiments/agent-03/integration/lib.rs' "$list"
+grep -Fxq 'experiments/agent-03/src/lib.rs' "$list"
+grep -Fxq 'experiments/agent-03/src/c1.rs' "$list"
 rustup run 1.85.1 rustc -Vv
 cargo +1.85.1 -V
 target="$tmp/target"
@@ -32,6 +37,10 @@ rustup run 1.85.1 rustc "${args[@]}" -C opt-level=3 --test "$here/main.rs" -o "$
 rustup run 1.85.1 rustc "${args[@]}" -C opt-level=3 -D warnings "$here/main.rs" -o "$tmp/history"
 # Stage outputs privately; do not expose partial or invalid data as Pages.
 mkdir "$tmp/first" "$tmp/second"
+if [[ -n "$(ls -A "$out")" ]]; then
+    echo "refusing to overwrite an existing S1 artifact" >&2
+    exit 2
+fi
 for run in first second; do
     "$tmp/history" "$S1_MANIFEST" "$S1_GENERATOR" "$S1_PARAMS" "$tmp/$run" > "$tmp/$run/history.json"
     python3 "$here/verify.py" "$tmp/$run/history.json"
