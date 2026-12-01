@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STRATA A02 / render fixture</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#171819;color:#ddd;font:14px monospace}main{max-width:1280px;margin:auto;padding:16px}
+canvas{touch-action:none;display:block;width:100%;height:auto;aspect-ratio:16/9;image-rendering:pixelated;background:#888}
+header{margin-bottom:10px}button,select{font:inherit;background:#303234;color:#ddd;border:1px solid #777;padding:6px}
+#status{white-space:pre-wrap}#metrics{min-height:2em}
+</style><main><header>STRATA / A02 • semantic render fixture (not historical generation)</header>
+<canvas id="view" width="320" height="180"></canvas>
+<p id="status" role="status">Loading Rust/WASM…</p><p id="metrics"></p>
+<label>Internal resolution <select id="resolution"><option value="320">320×180</option><option value="640">640×360</option></select></label>
+<button id="pause">Pause route</button><button id="reset">Reset route</button><button id="camera">Free camera</button>
+<p>Free camera: WASD, Q/E altitude, drag to look. No collisions; temporary renderer controls.</p>
+<script type="module" src="demo.mjs"></script></main></html>

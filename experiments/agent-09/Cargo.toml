@@ -1,0 +1,19 @@
+[package]
+name = "strata-a09-signed-log"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[workspace]
+
+[dependencies]
+ed25519-dalek = { version = "=2.2.0", features = ["zeroize"] }
+strata-core = { git = "https://github.com/Vasysik/strata", rev = "ff52de49edebed3e8cd11b0cee07275db1cb7b6a" }
+strata-math = { git = "https://github.com/Vasysik/strata", rev = "ff52de49edebed3e8cd11b0cee07275db1cb7b6a" }
+strata-world = { git = "https://github.com/Vasysik/strata", rev = "ff52de49edebed3e8cd11b0cee07275db1cb7b6a" }
+
+[dev-dependencies]
+tempfile = "=3.20.0"
