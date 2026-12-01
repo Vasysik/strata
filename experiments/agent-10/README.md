@@ -145,3 +145,44 @@ run 46739315832 failed (artifact 15535089922): 13 source-review mismatches, miss
 crates/strata-core/Cargo.toml manifest input, A05 E0063 missing chunk in A07 TerrainTile initializer.
 No official manifest, history, building route or browser package produced on those pins. Next: compile projector
 on exact staged pins, generate validated producer artifacts, package and execute actual route.
+
+## Iteration 5 — S1 stabilization, legacy frozen
+
+The verified legacy package is immutable: run 46737609755 / artifact 15535019624,
+subject SHA 7a5521580a9bd46827551979e8a97fdab707c2a1. Extract only its legacy-site/
+directory. stage-s1.mjs verifies every allowlisted legacy file against the eight exact
+SHA256 values measured from that downloaded archive. No rebuild or promotion as S1.
+
+Use the earlier projector/prepare commands with current A01–A07 approved staged pins.
+The A05 route now has street, entry, stairs, apartment, return phases; compare both
+route-plan.csv and route.json, and compare actual A05 physics-scene.json geometry,
+colliders, portals and tile data with the A01-decoded projection. A02 may supply additional
+actual surrounding tiles; every A05 native tile must match byte-derived data. Only the
+canonical selected-region history closure is presented as discovery. Runtime imports
+A02 camera.mjs, checks both manifest copies and exact generator.txt/params.txt commitments.
+A09 excluded: snapshot 76a8e77c job 142974926477 failed --locked (new head unverified).
+No signed saving or network claim.
+
+```sh
+node experiments/agent-10/stage-s1.mjs /tmp/a10-s1-producer /tmp/a10-s1-pages /tmp/frozen-artifact/legacy-site
+python3 experiments/agent-10/s1-smoke.py /tmp/a10-s1-pages auto /tmp/a10-chromium --browser chromium
+python3 experiments/agent-10/s1-smoke.py /tmp/a10-s1-pages auto /tmp/a10-firefox --browser firefox
+```
+
+auto reads the actual A05 checkpoints, observes only read-only A07 state, and uses real
+Playwright keyboard events (no pose setters or injected simulation steps). F opens the
+existing discovery affordance under pointer lock; no additional gameplay systems.
+The strict gate needs room discovery, physical roundtrip, note export/reload, no recovery
+or dropped events, no remote requests or page errors. Produces screenshots and sampled
+browser trace (not per-physics-tick; A07 native/WASM trace is separate); failed runs retain
+last-state/partial trace. Auto input timing and real portal traversal still unverified.
+WebGL2, fixed FOV 60, unsigned local draft remain explicit limitations.
+
+Exact fetched current JS unit functions: V8 27+14+11 assertions PASS; syntax parse PASS
+(with module import/export adaptation, not a browser run). Old isolated A10 job
+142974926383 green on 93bfc8f5, A02 job 142974926318 green on 8362157.
+Baseline run 46741914353 passed on intermediate 404c3169, does not cover S1.
+A11 run 46741907843 pins intermediate A10 6503e4b; it is not acceptance of final head.
+A11 must refresh final pins, add verified legacy directory to stage invocation,
+and replace blocked browser-route gates with the real auto route tests.
+No integrated screenshots, successful package or S1 acceptance claimed until real CI.
