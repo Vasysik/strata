@@ -43,7 +43,9 @@ def wait(page, pred, timeout=40):
             if pred(s):
                 return s
         except ValueError:
-            pass
+            raw=page.locator("#status").inner_text()
+            if raw.startswith("Startup error:"):
+                raise AssertionError(raw)
         page.wait_for_timeout(250)
     raise AssertionError(page.locator("#status").inner_text())
 def dual_bootstrap():
@@ -55,6 +57,8 @@ def dual_bootstrap():
             browser=pw.chromium.launch()
             pages=[browser.new_context().new_page() for _ in range(3)]
             for page in pages:
+                page.on("pageerror", lambda e: print("PAGE ERROR",e,flush=True))
+                page.on("console", lambda m: print("BROWSER",m.text,flush=True) if m.type=="error" else None)
                 page.goto("http://127.0.0.1:8081")
                 page.click("#start")
             for page in pages:
