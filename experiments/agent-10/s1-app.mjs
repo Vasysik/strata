@@ -6,7 +6,7 @@ const kind=['','Поселение','Промышленность','Магист
 const causes=['','Пригодность территории','Спрос','Ресурсы','Доступность','Обслуживание','Истощение','Замещение'];
 const objectives=['Ожидание появления','Исследуйте улицу и найдите вход','Войдите на лестницу','Поднимитесь к комнате','Изучите историческую находку','Запишите наблюдение в блокнот','Вернитесь через проход','Спуститесь по лестнице','Выйдите наружу','Маршрут завершён'];
 let runtime,bound,run=M.newRun(),playing=false,entered=false,last=0,locked=false,drag=null,sound=false,lastFoot=null,walk=0,storageBlocked=false,stored=[],cellSet=new Set(),lastSample=null;
-let settings={fov:72,quality:320,volume:.35,contrast:false,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,subtitles:true,keys:['KeyW','KeyA','KeyS','KeyD']};
+let settings={fov:60,quality:320,volume:.35,contrast:false,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,subtitles:true,keys:['KeyW','KeyA','KeyS','KeyD']};
 function add(list,text){const li=document.createElement('li');li.textContent=text;list.append(li);}
 function status(text){$('status').textContent=text;}
 function error(text){$('error').textContent=text;}
@@ -69,7 +69,7 @@ function frame(now){
    runtime.draw({snapshot,yaw:sample.yaw,pitch:sample.pitch,fov:settings.fov,reducedMotion:settings.reduced});
    const k=cell(run.feet);if(cellSet.size<4096)cellSet.add(k);
    $('objective').textContent=objectives[run.phase];$('discover').hidden=!(run.phase===4&&run.room===bound.route.room);
-   if(lastFoot){walk+=Math.hypot(run.feet[0]-lastFoot[0],run.feet[2]-lastFoot[2]);if(walk>=135){walk=0;const material=({1:'concrete',2:'concrete',3:'gravel',4:'metal',5:'metal',6:'concrete'})[snapshot.material];if(snapshot.grounded&&material&&sound){audio.step(material);if(settings.subtitles)$('caption').textContent='[Шаги · '+material+']';}}}
+   if(lastFoot){walk+=Math.hypot(run.feet[0]-lastFoot[0],run.feet[2]-lastFoot[2]);if(walk>=135){walk=0;const material=({1:'concrete',2:'concrete',3:'gravel',4:'metal',5:'metal',6:'concrete'})[snapshot.material];if(snapshot.grounded&&material&&sound){audio.stepProfile(snapshot.acoustic);if(settings.subtitles)$('caption').textContent='[Шаги · '+material+']';}}}
    lastFoot=run.feet;audio.updateS1(settings,!sound,snapshot.acoustic);
   }catch(e){safePause();$('play').disabled=true;error('S1 остановлен: '+e.message);}
  }
@@ -89,7 +89,7 @@ async function boot(){
   const expected=M.bind(scene,graph);
   const sameHashes=(a,b)=>a.length===b.length&&a.every(v=>b.includes(v));
   if(actual.world!==scene.world||bound.planHash!==expected.planHash||bound.parcel!==expected.parcel||bound.building!==expected.building||actual.materials.atlasHash!==scene.materials.atlasHash||!sameHashes(actual.render.terrainHashes,scene.render.terrainHashes)||['entryPortal','stairPortal','roomPortal','room'].some(k=>bound.route[k]!==expected.route[k])||bound.route.spawnFeet.some((v,i)=>v!==expected.route.spawnFeet[i]))throw Error('Loaded producer scene differs from packaged scene');
-  runtime.pause();loadLocal();showSettings();$('play').disabled=false;status('Общий offline-клиент. Сеть не подключена.');$('storage').textContent=storageBlocked?$('storage').textContent:'Локальный блокнот; A09 не подключён.';
+  const v=runtime.initialView?.();if(v)input.orient(v.yaw,v.pitch);runtime.pause();loadLocal();showSettings();$('play').disabled=false;status('Rust/WASM · WebGL2 · offline. Сеть не подключена.');$('storage').textContent=storageBlocked?$('storage').textContent:'Локальный блокнот; A09 не подключён.';
  }catch(e){runtime?.pause?.();bound=null;status('S1 недоступен: отсутствует или несовместима обязательная подсистема.');error(e.message);$('play').disabled=true;}
  requestAnimationFrame(frame);
 }
