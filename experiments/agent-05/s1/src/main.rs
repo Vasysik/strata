@@ -1,5 +1,6 @@
 //! S1 assembly adapter; uses A01 identity/hash and A07 actual controller.
 use std::{collections::{BTreeMap, BTreeSet}, fmt::Write as _, fs, path::Path};
+use strata_a02::c1 as render;
 use strata_a05_panel::{generate, validate, Bounds, BuildingPlan, Point, SiteFixture, Solid};
 use strata_a07_controller::{c1::{self, Collider, Frame, Portal}, Controller, Input, V};
 use strata_core::{domain_hash, hex, Hash, Manifest};
@@ -271,6 +272,40 @@ fn walk(m:&Manifest,o:&Output,dir:&Path)->Result<(),String>{
     }
     Ok(())
 }
+fn batches(m:&Manifest,o:&Output,dir:&Path)->Result<(),String>{
+    let limits=render::Limits{horizontal:m.genesis().l,vertical:m.genesis().v};
+    let mut groups=BTreeMap::<[i64;2],Vec<render::Solid>>::new();
+    for c in &o.components{
+        let min=add(o.origin,c.min)?;
+        let max=add(o.origin,c.max)?;
+        for x in min[0].div_euclid(10_000)..=(max[0]-1).div_euclid(10_000){
+            for z in min[2].div_euclid(10_000)..=(max[2]-1).div_euclid(10_000){
+                let base=[x*10_000,o.origin[1],z*10_000];
+                let lo=[min[0].max(base[0])-base[0],min[1]-base[1],min[2].max(base[2])-base[2]];
+                let hi=[max[0].min(base[0]+10_000)-base[0],max[1]-base[1],max[2].min(base[2]+10_000)-base[2]];
+                groups.entry([x,z]).or_default().push(render::Solid{
+                    id:c.id,
+                    material:render::MaterialId::try_from(c.material).map_err(|e|format!("{e:?}"))?,
+                    min:lo.map(|v| i32::try_from(v).expect("bounded local building")),
+                    max:hi.map(|v| i32::try_from(v).expect("bounded local building")),
+                });
+            }
+        }
+    }
+    let mut catalog=String::from("chunk_x,chunk_z,origin_x,origin_y,origin_z,source_hash,vertices,indices,spans\n");
+    for (chunk,solids) in groups {
+        let origin=[chunk[0]*10_000,o.origin[1],chunk[1]*10_000];
+        // Source components are sorted by ID; clipping preserves that order.
+        let batch=render::solids_mesh(chunk,origin,o.source,&solids,limits).map_err(|e|format!("{e:?}"))?;
+        let gpu=batch.to_gpu(o.source,limits,o.origin).map_err(|e|format!("{e:?}"))?;
+        let mut bytes=Vec::with_capacity(gpu.len()*4);
+        for f in gpu{bytes.extend(f.to_le_bytes());}
+        fs::write(dir.join(format!("chunk-{}-{}.f32le",chunk[0],chunk[1])),bytes).map_err(|e|e.to_string())?;
+        writeln!(catalog,"{},{},{},{},{},{},{},{},{}",chunk[0],chunk[1],origin[0],origin[1],origin[2],hex(&o.source),batch.vertices.len(),batch.indices.len(),batch.spans.len()).unwrap();
+    }
+    fs::write(dir.join("mesh-batches.csv"),catalog).map_err(|e|e.to_string())?;
+    Ok(())
+}
 fn export(o:&Output,dir:&Path)->Result<(),String>{
     fs::create_dir_all(dir).map_err(|e|e.to_string())?;
     fs::write(dir.join("building.c1"),&o.bytes).map_err(|e|e.to_string())?;
@@ -301,5 +336,6 @@ fn main()->Result<(),String>{
     let output=project(&m,p)?;
     let dir=std::env::var("A05_OUT").unwrap_or_else(|_|"out-s1".into());
     export(&output,Path::new(&dir))?;
+    batches(&m,&output,Path::new(&dir))?;
     walk(&m,&output,Path::new(&dir))
 }
