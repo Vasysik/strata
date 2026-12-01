@@ -14,7 +14,7 @@ function createS1(){
   need(Array.isArray(graph.events)&&graph.events.length<=65536&&Array.isArray(graph.epochs)&&graph.epochs.length<=100,"History bounds");
   const epochs=new Map(),events=new Map();
   for(const ep of graph.epochs){need(ep&&Number.isInteger(ep.epoch)&&ep.epoch>=0&&typeof ep.name==="string"&&ep.name.length<=200&&Number.isInteger(ep.year)&&!epochs.has(ep.epoch)&&Array.isArray(ep.parcels)&&ep.parcels.length<=65536,"Invalid epoch");epochs.set(ep.epoch,ep);}
-  for(const e of graph.events){need(e&&hex(e.id)&&hex(e.subject)&&coord(e.anchor)&&epochs.has(e.epoch)&&e.stage===7&&Number.isInteger(e.kind)&&e.kind>=1&&e.kind<=9&&Number.isInteger(e.cause)&&e.cause>=1&&e.cause<=7&&(e.parcel===null||hex(e.parcel))&&Array.isArray(e.predecessors)&&e.predecessors.length<=64&&new Set(e.predecessors).size===e.predecessors.length&&e.predecessors.every(hex)&&!events.has(e.id),"Invalid history event");events.set(e.id,e);}
+  for(const e of graph.events){need(e&&hex(e.id)&&hex(e.subject)&&coord(e.anchor)&&epochs.has(e.epoch)&&Number.isInteger(e.stage)&&e.stage>=1&&e.stage<=13&&Number.isInteger(e.kind)&&e.kind>=1&&e.kind<=9&&Number.isInteger(e.cause)&&e.cause>=1&&e.cause<=7&&(e.parcel===null||hex(e.parcel))&&Array.isArray(e.predecessors)&&e.predecessors.length<=64&&new Set(e.predecessors).size===e.predecessors.length&&e.predecessors.every(hex)&&!events.has(e.id),"Invalid history event");events.set(e.id,e);}
   for(const e of events.values())for(const id of e.predecessors){const p=events.get(id);need(p&&(p.epoch<e.epoch||(p.epoch===e.epoch&&p.stage<e.stage)),"Missing/forward predecessor");}
   const last=epochs.get(Math.max(...epochs.keys()));need(last,"No epoch");
   const parcel=last.parcels.find(p=>p?.id===scene.parcel);

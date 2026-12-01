@@ -13,7 +13,7 @@ fn id(v:Hash)->String{format!("\"{}\"",hex(&v))}
 fn bounds(b:Aabb)->String{format!(r#""min":{:?},"max":{:?}"#,xyz(b.min),xyz(b.max))}
 fn main()->Result<(),String>{
     let a:Vec<_>=std::env::args().skip(1).collect();
-    if !(8..=71).contains(&a.len()){return Err("usage: s1-project MANIFEST GENERATOR PARAMS BUILDING COLLIDERS_PACK PARCEL HISTORY TILE...".into());}
+    if !(8..=73).contains(&a.len()){return Err("usage: s1-project MANIFEST GENERATOR PARAMS BUILDING COLLIDERS_PACK PARCEL HISTORY TILE...".into());}
     let max=64*1024*1024;
     let m=Manifest::decode(&read(&a[0],160)?).map_err(err)?;
     m.verify_generator(&read(&a[1],max)?).map_err(err)?;
@@ -21,6 +21,14 @@ fn main()->Result<(),String>{
     let b=BuildingPlan::decode(&read(&a[3],max)?,&m).map_err(err)?;
     let parcel=ParcelPlan::decode(&read(&a[5],max)?,&m).map_err(err)?;
     let graph=HistoryGraph::decode(&read(&a[6],max)?,&m).map_err(err)?;
+    // Optional second frozen C1 regional graph supplies cross-region predecessors.
+    let (extra,tile_start)=if a.get(7).map(String::as_str)==Some("--history-extra"){
+        let path=a.get(8).ok_or("missing extra HistoryGraph")?;
+        let g=HistoryGraph::decode(&read(path,max)?,&m).map_err(err)?;
+        if g.region==graph.region||g.final_epoch!=graph.final_epoch{return Err("extra HistoryGraph scope mismatch".into());}
+        (Some(g),9)
+    }else{(None,7)};
+    if !(1..=64).contains(&(a.len()-tile_start)){return Err("tile count".into());}
     let source=b.hash(&m).map_err(err)?;
     let world=m.world_id().bytes();
     if b.parcel!=parcel.id||b.history!=parcel.history||b.typology!=1||b.floors!=9||graph.region!=parcel.region||graph.final_epoch!=m.genesis().final_epoch||!graph.events.iter().any(|e|e.id==b.history&&e.parcel==Some(parcel.id)){
@@ -47,14 +55,14 @@ fn main()->Result<(),String>{
     }
     if count!=b.components.len(){return Err("component/collider count mismatch".into());}
     out.push_str(r#"],"tiles":["#);
-    for (i,p) in a[7..].iter().enumerate(){
+    for (i,p) in a[tile_start..].iter().enumerate(){
         let t=TerrainTile::decode(&read(p,1057)?,&m).map_err(err)?;
         if t.layer!=1||t.epoch!=m.genesis().final_epoch{return Err("A03 engineered tile required".into());}
         if i>0{out.push(',');}
         write!(out,r#"{{"worldId":{},"sourceHash":{},"chunk":[{},{}],"origin":{:?},"epoch":{},"layer":{},"stepCm":{},"material":{},"heights":{:?}}}"#,id(world),id(t.hash(&m).map_err(err)?),t.chunk.cx,t.chunk.cz,xyz(t.origin),t.epoch,t.layer,t.step_cm,t.material as u16,t.heights).map_err(err)?;
     }
     out.push_str(r#"],"canonicalEvents":["#);
-    for (i,e) in graph.events.iter().enumerate(){
+    for (i,e) in graph.events.iter().chain(extra.iter().flat_map(|g|g.events.iter())).enumerate(){
         if i>0{out.push(',');}
         let preds=e.predecessors.iter().copied().map(id).collect::<Vec<_>>().join(",");
         write!(out,r#"{{"id":{},"epoch":{},"stage":{},"kind":{},"subject":{},"anchor":{:?},"predecessors":[{}],"cause":{},"parcel":{},"maintenance":{},"abandoned":{}}}"#,id(e.id),e.epoch,e.stage,e.kind,id(e.subject),xyz(e.anchor),preds,e.cause,e.parcel.map(id).unwrap_or_else(||"null".into()),e.maintenance,e.abandoned).map_err(err)?;

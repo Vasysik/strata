@@ -89,7 +89,7 @@ def run(root, actions_path, out, engine):
     try:
         with sync_playwright() as pw:
             browser = getattr(pw, engine).launch()
-            ctx = browser.new_context(viewport={"width": 1280, "height": 720}, accept_downloads=True)
+            ctx = browser.new_context(viewport={"width": 1280, "height": 720}, accept_downloads=True, record_video_dir=str(out / "video"), record_video_size={"width":1280,"height":720})
             ctx.tracing.start(screenshots=True, snapshots=True, sources=True)
             page = ctx.new_page()
             page.on("pageerror", lambda e: errors.append(str(e)))

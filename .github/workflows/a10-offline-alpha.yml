@@ -1,0 +1,96 @@
+name: A10 S1 offline alpha
+on:
+  push:
+    branches: [work/a10-exploration]
+    paths:
+      - 'experiments/agent-10/**'
+      - '.github/workflows/a10-offline-alpha.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+      - uses: actions/download-artifact@v4
+        with:
+          name: s1-staged-a41f7f4315901734d5cfe12f14753b40792e7b2c
+          run-id: 46767684477
+          github-token: ${{ github.token }}
+          path: actual
+      - uses: actions/download-artifact@v4
+        with:
+          name: a07-actual-004-spawn-4ac9fbedb9dda0d44d030525a0b390267f3db0e2
+          run-id: 46770711414
+          github-token: ${{ github.token }}
+          path: physics
+      - uses: actions/download-artifact@v4
+        with:
+          name: a09-eb5dce2-native-wasm-browser
+          run-id: 46748978927
+          github-token: ${{ github.token }}
+          path: storage
+      - uses: actions/download-artifact@v4
+        with:
+          name: a10-pr15-7a5521580a9bd46827551979e8a97fdab707c2a1-ubuntu-24.04
+          run-id: 46737609755
+          github-token: ${{ github.token }}
+          path: legacy
+      - name: Materialize exact reviewed workspace and producer tool sources
+        run: |
+          set -euxo pipefail
+          mkdir -p assembled evidence
+          git archive f6e3785e0c19d67ff539d3f21e2144ff99407418 | tar -x -C assembled
+          git archive 18a398a3ff513790b8057f233fba9f854c0cb143 experiments/agent-02 | tar -x -C assembled
+          git archive b2a66d3d9bbfaa5b2dcc5c905de1a586220f5130 experiments/agent-06 | tar -x -C assembled
+          git -C assembled init -q
+          git -C assembled add .
+          git -C assembled -c user.name=CI -c user.email=ci@example.invalid commit -qm 'Disposable alpha build; no genesis'
+          git rev-parse HEAD > evidence/a10-sha.txt
+          python experiments/agent-10/alpha-inputs.py actual physics evidence
+          node experiments/agent-10/s1-test.mjs
+          node experiments/agent-10/s1-input-test.mjs
+          node experiments/agent-10/s1-route-tracker-test.mjs
+          node experiments/agent-10/s1-gpu-audit-test.mjs
+          node experiments/agent-10/s1-notebook-test.mjs storage/site
+          (cd experiments/agent-10 && python -m unittest -v test_s1_provenance)
+      - name: A10 build actual atlas, renderer and canonical projection
+        run: |
+          set -euxo pipefail
+          bash experiments/agent-10/build-alpha.sh "$PWD/assembled" "$PWD/actual" "$PWD/physics" "$PWD/storage/site" "$PWD/legacy/legacy-site" "$PWD/evidence"
+      - name: Browser prerequisites
+        run: |
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps chromium firefox
+      - name: Actual same-package Chromium and Firefox keyboard route
+        run: |
+          set -uo pipefail
+          result=0
+          for engine in chromium firefox; do
+            python experiments/agent-10/s1-smoke.py evidence/site auto evidence/browser-$engine --browser "$engine" 2>&1 | tee evidence/$engine.log
+            code=${PIPESTATUS[0]}
+            echo "$code" > evidence/$engine-exit.txt
+            if [ "$code" -ne 0 ]; then result=1; fi
+          done
+          exit "$result"
+      - name: Verify tested site and label alpha evidence
+        run: |
+          python experiments/agent-10/alpha-release.py evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a10-offline-alpha-${{ github.sha }}
+          path: evidence
+          if-no-files-found: error

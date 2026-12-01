@@ -113,7 +113,7 @@ def prepare(args):
     need(read(a02/plans[0]["path"])==read(b/"building.c1"),"A02/A05 actual plan bytes differ")
     paths=[str((a02/e["path"]).resolve()) for e in tiles]
     need(all(Path(p).is_relative_to(a02) for p in paths),"unsafe A02 tile path")
-    projection=json.loads(subprocess.check_output([str(args.projector.resolve()),str(args.manifest.resolve()),str(args.generator.resolve()),str(args.parameters.resolve()),str(b/"building.c1"),str(b/"colliders.c1pack"),str(args.parcel.resolve()),str(args.history_record.resolve()),*paths],text=True))
+    projection=json.loads(subprocess.check_output([str(args.projector.resolve()),str(args.manifest.resolve()),str(args.generator.resolve()),str(args.parameters.resolve()),str(b/"building.c1"),str(b/"colliders.c1pack"),str(args.parcel.resolve()),str(args.history_record.resolve()),*(['--history-extra',str(args.history_extra.resolve())] if args.history_extra else []),*paths],text=True))
     world=projection["worldId"]
     plan_hash=projection["plan"]["sourceHash"]
     need(world==rm["worldId"] and plan_hash==plans[0]["sourceHash"],"A01/A02 source mismatch")
@@ -138,6 +138,7 @@ def prepare(args):
     # Only A01-decoded event records may be displayed as historical evidence.
     canonical_ids={e["id"] for e in canonical_events}
     need(projection["history"] in canonical_ids,"missing selected canonical history")
+    need(len(canonical_ids)==len(canonical_events),"duplicate canonical history event")
     history["events"]=[e for e in history["events"] if e["id"] in canonical_ids]
     meta=document(args.materials/"material-atlas.json")
     acoustic=document(args.materials/"acoustics.json")
@@ -219,4 +220,5 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("manifest","generator","parameters","render","building","parcel","history_record","history","handoff","materials","projector","physics_module","physics_wasm","producers","out"):
         p.add_argument(name,type=Path)
+    p.add_argument("--history-extra",type=Path,help="second actual regional C1 graph for cross-region predecessors")
     prepare(p.parse_args())
