@@ -49,7 +49,6 @@ fn preimage(bytes: &[u8]) -> Vec<u8> {
     p
 }
 
-
 const PROOF_DOMAIN: &[u8] = b"STRATA/session-proof/C1\0";
 
 /// Crypto-only adapter for A08's already constructed exact C1 proof preimage.
@@ -66,11 +65,7 @@ fn proof_author(manifest: &Manifest, proof: &[u8]) -> Result<Hash> {
     proof[n + 36..n + 68].try_into().map_err(|_| Error::Format)
 }
 
-pub fn sign_session_proof(
-    manifest: &Manifest,
-    key: &SigningKey,
-    proof: &[u8],
-) -> Result<[u8; 64]> {
+pub fn sign_session_proof(manifest: &Manifest, key: &SigningKey, proof: &[u8]) -> Result<[u8; 64]> {
     if proof_author(manifest, proof)? != key.verifying_key().to_bytes() {
         return Err(Error::Signature);
     }
@@ -915,7 +910,7 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 /// Native reference outbox: bounded signed evidence, never stores secret keys.
-/// Keep frames after send until a trusted durable receipt, then explicitly remove.
+/// Retain exact signed evidence after send and after remote receipts.
 /// Browser adapter must transactionally persist signing counter/prev separately.
 pub struct Outbox {
     queue: Replica,
@@ -955,22 +950,15 @@ impl Outbox {
             .collect()
     }
 
-    /// Caller must authenticate the operator and verify durable evidence receipt.
-    /// No implicit trust in receipt bytes or transport delivery.
-    pub fn acknowledge_durable(&mut self, path: &Path, id: Hash) -> Result<bool> {
-        let mut candidate = self.queue.clone();
-        let Some(e) = candidate.events.remove(&id) else {
-            return Ok(false);
-        };
-        if let Some(n) = candidate.authors.get_mut(&e.author) {
-            *n -= 1;
-            if *n == 0 {
-                candidate.authors.remove(&e.author);
-            }
-        }
-        candidate.persist(path)?;
-        self.queue = candidate;
-        Ok(true)
+    /// Retain the signed history and counter chain even after remote storage.
+    /// No hash-only acknowledgement or deletion API; A08's authenticated
+    /// receipt ledger must track status independently of this evidence.
+    pub fn inventory(&self, after: Option<Hash>, expected: Option<Hash>) -> Result<InventoryPage> {
+        self.queue.inventory(after, expected)
+    }
+
+    pub fn exact_frame(&self, entry: InventoryEntry) -> Option<Vec<u8>> {
+        self.queue.exact_frame(entry)
     }
 }
 
