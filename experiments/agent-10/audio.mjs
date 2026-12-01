@@ -29,6 +29,13 @@ export class Ambience {
   this.master.gain.setTargetAtTime(paused?0:settings.volume,t,.06);
   for(const n of this.nodes){n.gain.gain.setTargetAtTime(n.kind==='wind'?.12:n.kind==='rain'?.075:0,t,.12);n.pan.pan.setTargetAtTime(0,t,.1);}
  }
+ // A06 supplies acoustic gains from the real room/material/environment adapter.
+ updateS1(settings,paused,acoustic){
+  if(!this.ctx)return;const t=this.ctx.currentTime;
+  const valid=acoustic&&['wind','rain','hum'].every(k=>Number.isFinite(acoustic[k])&&acoustic[k]>=0&&acoustic[k]<=1)&&Number.isFinite(acoustic.pan)&&Math.abs(acoustic.pan)<=1;
+  this.master.gain.setTargetAtTime(paused||!valid?0:settings.volume,t,.06);
+  for(const n of this.nodes){const value=valid?acoustic[n.kind]*.18:0;n.gain.gain.setTargetAtTime(value,t,.12);n.pan.pan.setTargetAtTime(valid&&n.kind==='hum'?acoustic.pan:0,t,.1);}
+ }
  step(material){
   if(!this.ctx||this.ctx.state!=='running')return;const c=this.ctx,t=c.currentTime,src=c.createBufferSource(),f=c.createBiquadFilter(),g=c.createGain();src.buffer=this.noise;f.type='bandpass';f.frequency.value=({metal:1800,gravel:900,concrete:350})[material]||350;f.Q.value=material==='metal'?4:1;g.gain.setValueAtTime(.2,t);g.gain.exponentialRampToValueAtTime(.001,t+.13);src.connect(f).connect(g).connect(this.master);src.start(t,0,.15);src.onended=()=>{src.disconnect();f.disconnect();g.disconnect();};
  }
