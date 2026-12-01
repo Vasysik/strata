@@ -3,7 +3,11 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'tools/qa/**'
+      - 'tools/qa/s1_staged.py'
+      - 'tools/qa/s1-pins.json'
+      - 'tools/qa/candidates/004-approved.json'
+      - 'tools/qa/s1_records.rs'
+      - 'tools/qa/s1_nature.rs'
       - '.github/workflows/a11-s1.yml'
   workflow_dispatch:
 permissions:
@@ -33,7 +37,10 @@ jobs:
       - name: Stage immutable sources and run dependency gates
         env:
           RUSTUP_TOOLCHAIN: '1.85.1'
-        run: python tools/qa/s1_staged.py tools/qa/s1-pins.json "$RUNNER_TEMP/s1" evidence
+        run: |
+          pins=tools/qa/s1-pins.json
+          if [[ -f tools/qa/candidates/004-approved.json ]]; then pins=tools/qa/candidates/004-approved.json; fi
+          python tools/qa/s1_staged.py "$pins" "$RUNNER_TEMP/s1" evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:

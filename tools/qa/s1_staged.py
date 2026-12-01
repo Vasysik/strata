@@ -73,7 +73,7 @@ def export(sha,paths):
             (src/rel).write_bytes(git("cat-file","blob",meta.split()[2]))
             (src/rel).chmod(0o755 if meta.split()[0]=="100755" else 0o644)
 fetch(pins["review_ref"])
-raw_pins=git("show",pins["review_ref"]+":docs/coordination/S1-FREEZE-PINS.json")
+raw_pins=git("show",pins["review_ref"]+":docs/coordination/"+pins.get("review_pins","S1-FREEZE-PINS.json"))
 review=json.loads(raw_pins)
 assert review["agents"]==pins["agents"] and review["base"]==pins["base"]
 policy=review["source_policy"]
@@ -83,10 +83,15 @@ assert hashlib.sha256(inventory).hexdigest()==review["source_policy"]["inventory
 (evidence/"S1-FREEZE-SOURCES.tsv").write_bytes(inventory)
 for agent,entry in sorted(pins["agents"].items()):
     sha=entry["sha"];fetch(sha)
-    if agent=="11":continue
-    paths=list(review["owner_paths"][agent])
-    if agent=="00" and not any(p=="experiments/agent-00" for p in paths):paths.append("experiments/agent-00")
-    if agent=="01" and not any(p=="experiments/agent-01" for p in paths):paths.append("experiments/agent-01")
+    if agent=="11" and pins.get("review_only",True):continue
+    if pins.get("review_only",True):
+        paths=list(review["owner_paths"][agent])
+        if agent=="00" and "experiments/agent-00" not in paths:paths.append("experiments/agent-00")
+        if agent=="01" and "experiments/agent-01" not in paths:paths.append("experiments/agent-01")
+    else:
+        # Exact reviewed file paths only: no extra unreviewed code or build inputs.
+        paths=[row["path"] for row in csv.DictReader(inventory.decode("ascii").splitlines(),delimiter="\t") if row["owner"]==agent]
+        assert all(any(p==x or p.startswith(x+"/") for x in review["owner_paths"][agent]) for p in paths)
     export(sha,paths)
 assert not any(p.is_symlink() for p in src.rglob("*")), "symlink in subject"
 # Base legacy sources are separate from semantic generator closure.
@@ -126,18 +131,22 @@ for row in rows:
 semantic_paths=paths
 gate_paths=[]
 if not pins.get("review_only",True):
-    for key in ("semantic_list","gate_list"):
+    for key in ("semantic_list","gate_inventory"):
         assert re.fullmatch(r"[A-Za-z0-9_.-]+",policy[key])
     sem=git("show",pins["review_ref"]+":docs/coordination/"+policy["semantic_list"])
-    gates=git("show",pins["review_ref"]+":docs/coordination/"+policy["gate_list"])
-    assert hashlib.sha256(sem).hexdigest()==policy["semantic_sha256"]
-    assert hashlib.sha256(gates).hexdigest()==policy["gate_sha256"]
+    gates=git("show",pins["review_ref"]+":docs/coordination/"+policy["gate_inventory"])
+    assert hashlib.sha256(sem).hexdigest()==policy["semantic_list_sha256"]
+    assert hashlib.sha256(gates).hexdigest()==policy["gate_inventory_sha256"]
     semantic_paths=sem.decode("ascii").splitlines()
-    gate_paths=gates.decode("ascii").splitlines()
+    gate_rows=list(csv.DictReader(gates.decode("ascii").splitlines(),delimiter="\t"))
+    gate_paths=[r["path"] for r in gate_rows]
+    by_path={r["path"]:r for r in rows}
+    assert len(gate_rows)==policy["gate_inventory_count"] and all(by_path.get(r["path"])==r for r in gate_rows)
     assert semantic_paths==sorted(set(semantic_paths)) and gate_paths==sorted(set(gate_paths))
     assert not (set(semantic_paths)&set(gate_paths))
     assert set(semantic_paths)|set(gate_paths)==set(paths)
-    (evidence/"gate-source-list.txt").write_bytes(gates)
+    (evidence/"gate-inventory.tsv").write_bytes(gates)
+    assert (src/"Cargo.lock").is_file() and hashlib.sha256((src/"Cargo.lock").read_bytes()).hexdigest()==policy["root_lock_sha256"]
 reviewed.write_text("".join(p+"\n" for p in semantic_paths))
 (evidence/"source-review-mismatches.json").write_text(json.dumps(mismatches,indent=2))
 state["source-inventory"]={"status":"fail" if mismatches else "pass","rows":len(rows),"mismatches":len(mismatches),"sha256":hashlib.sha256(inventory).hexdigest()}
@@ -146,9 +155,9 @@ approved=(not pins.get("review_only",True)
     and review["source_policy"].get("approval_status")=="approved"
     and review["source_policy"].get("approved_inventory_sha256")==hashlib.sha256(inventory).hexdigest()
     and review["source_policy"].get("approved_candidate")==pins["candidate"]
-    and policy.get("approved_workspace_sha")==pins["agents"]["01"]["sha"]
-    and policy.get("approved_semantic_sha256")==policy.get("semantic_sha256")
-    and policy.get("approved_gate_sha256")==policy.get("gate_sha256")
+    and review.get("candidate")==pins["candidate"]
+    and policy.get("approved_semantic_list_sha256")==policy.get("semantic_list_sha256")
+    and policy.get("approved_gate_inventory_sha256")==policy.get("gate_inventory_sha256")
     and not mismatches)
 state["source-review"]={"status":"pass" if approved else "blocked","reason":"explicit reviewed source approval required; 003 is review only"}
 missing=[]
@@ -175,13 +184,10 @@ subprocess.run(["git","-C",str(src),"-c","user.name=A11 QA","-c","user.email=qa@
 assembled=subprocess.check_output(["git","-C",str(src),"rev-parse","HEAD"],text=True).strip()
 (evidence/"assembled-local-sha.txt").write_text(assembled+"\n")
 if not pins.get("review_only",True):
-    reviewer_ref=policy["reviewer_ref"]
-    fetch(reviewer_ref)
-    reviewer=work/"review_s1.py"
-    reviewer.write_bytes(git("show",reviewer_ref+":experiments/agent-00/review_s1.py"))
-    assert hashlib.sha256(reviewer.read_bytes()).hexdigest()==policy["reviewer_sha256"]
-    args=[sys.executable,str(reviewer),str(src),str(repo),str(evidence/"A00-S1-FREEZE-PINS.json"),str(evidence/"S1-FREEZE-SOURCES.tsv"),str(reviewed),assembled]
-    for path in policy["reviewed_harnesses"]:
+    reviewer=src/"experiments/agent-00/review_s1.py"
+    assert reviewer.relative_to(src).as_posix() in gate_paths
+    args=[sys.executable,str(reviewer),str(src),str(repo),str(evidence/"A00-S1-FREEZE-PINS.json"),str(evidence/"S1-FREEZE-SOURCES.tsv"),str(reviewed),assembled,"--gate-inventory",str(evidence/"gate-inventory.tsv"),"--require-approved"]
+    for path in policy.get("reviewed_harnesses",["experiments/agent-02/Cargo.toml","experiments/agent-03/Cargo.toml","experiments/agent-05/s1/Cargo.toml","experiments/agent-06/Cargo.toml","experiments/agent-07/Cargo.toml"]):
         assert path in paths
         args+=["--harness",path]
     gate("independent-source-review",args,requires=("source-review","workspace-members"),stdout=evidence/"a00-review.json",env=env)
@@ -191,7 +197,8 @@ generator=genesis/"generator.txt";params=genesis/"params.txt";manifest=genesis/"
 def rust(source,output,libs,extra=()):
     return ["rustc","+1.85.1","--edition=2021","-L","dependency="+str(target/"debug/deps"),*[f"--extern={lib}={target}/debug/lib{lib}.rlib" for lib in libs],*extra,str(source),"-o",str(output)]
 gate("manifest-build",cargo("build","--locked","-p","strata-world","--bin","s1_manifest"),src,requires=("core-locked",),env=env)
-gate("manifest-cli", [str(target/"debug/s1_manifest"),"build",str(src),str(reviewed),str(genesis)],requires=("manifest-build","source-inventory","source-review","source-closure","workspace-members","independent-source-review","core-fmt","core-clippy"))
+gate("source-clean-before-genesis",["git","-C",str(src),"diff","--exit-code"],requires=("manifest-build",))
+gate("manifest-cli", [str(target/"debug/s1_manifest"),"build",str(src),str(reviewed),str(genesis)],requires=("manifest-build","source-inventory","source-review","source-closure","workspace-members","independent-source-review","source-clean-before-genesis","core-fmt","core-clippy"))
 gate("manifest", [str(target/"debug/s1_manifest"),"verify",str(src),str(reviewed),str(genesis)],requires=("manifest-cli",))
 # Call producer-owned APIs, preserving upstream errors and exact same-world files.
 a03=src/"experiments/agent-03"
@@ -235,8 +242,8 @@ if state["manifest"]["status"]=="pass":
 gate("building-route",[sys.executable,str(a05/"from_a04.py"),str(records),"--manifest-dir",str(genesis),"--terrain",str(terrain),"--out",str(building)],src,requires=("engineered-terrain","building-build","building-fmt","building-clippy","building-tests"),env=env)
 gate("building-canonical",[str(work/"records-probe"),"building",str(manifest),str(records),str(building)],requires=("building-route","records-probe-build"),stdout=evidence/"building-hash.tsv")
 gate("material-bridge",["bash",str(a06/"integration/build-seed.sh"),str(src),str(work/"a06-bridge")],requires=("core-locked",),env=env)
-gate("material-query-build",rust(qa/"s1_material_query.rs",work/"material-query",libs+["strata_a03_c1"],("-C","opt-level=2")),requires=("nature-adapter",))
-gate("material-query",[str(work/"material-query"),str(manifest),str(records/"selected-parcel.bin"),str(evidence/"selected-terrain-query.bin")],requires=("parcel","material-query-build"))
+gate("material-query-build",["bash",str(a06/"integration/build-query.sh"),str(src),str(work/"a06-query")],requires=("core-locked","nature-adapter"),env=env)
+gate("material-query",[str(work/"a06-query/selected-query"),str(manifest),str(generator),str(params),str(records/"selected-parcel.bin"),str(evidence/"selected-terrain-query.bin")],requires=("parcel","material-query-build"))
 gate("material-query-match",["cmp",str(evidence/"selected-terrain-query.bin"),str(records/"selected-terrain-query.bin")],requires=("material-query","parcel"))
 materials=evidence/"materials"
 # Resolve graph and tiles from actual producer catalog, not filename assumptions.
@@ -251,9 +258,10 @@ if all(state[k]["status"]=="pass" for k in ("parcel","building-canonical","mater
         gate("materials",[sys.executable,str(a06/"integration/build_package.py"),str(graph),str(records/"handoff.json"),str(building/"building.c1"),str(records/"selected-terrain-query.bin"),str(records/"selected-parcel.bin"),str(history_record),str(manifest),str(generator),str(params),str(work/"a06-bridge/visual-seed"),str(materials),"--exposure","850","--tiles",*map(str,tiles)],a06,env=env)
     except Exception as e:
         state["materials"]={"status":"fail","error":str(e)};save()
-else:gate("materials",requires=("parcel","building-canonical","material-bridge","material-query"))
+else:gate("materials",requires=("parcel","building-canonical","material-bridge","material-query-match"))
 render=evidence/"renderer"
-gate("renderer-package",[sys.executable,str(a02/"stage_s1.py"),str(manifest),str(generator),str(params),str(records/"handoff.json"),str(terrain),str(building),str(materials),str(render)],a02,requires=("materials","engineered-terrain"),env=env)
+gate("renderer-wasm",cargo("build","--locked","--release","--target","wasm32-unknown-unknown","--manifest-path",str(a02/"Cargo.toml")),src,env=env)
+gate("renderer-package",[sys.executable,str(a02/"stage_s1.py"),str(manifest),str(generator),str(params),str(records/"handoff.json"),str(terrain),str(building),str(materials),str(render),"--wasm",str(target/"wasm32-unknown-unknown/release/strata_a02.wasm")],a02,requires=("materials","engineered-terrain","renderer-wasm"),env=env)
 # Run real HTTP renderer smoke with screenshots and metrics.
 if state["renderer-package"]["status"]=="pass":
     with (evidence/"renderer-http.log").open("w") as log:
@@ -267,7 +275,7 @@ gate("physics-wasm",cargo("build","--locked","--release","--lib","--target","was
 wasm=target/"wasm32-unknown-unknown/release/strata_a07_controller.wasm"
 # A07 Node route uses A05's real scene and native source catalog. This does
 # not prove actual GPU upload equality; keep that separate in A10 smoke.
-gate("continuous-route",["node",str(a07/"web/s1-route.mjs"),str(wasm),str(building/"physics-scene.json"),str(building/"renderer-sources-native.json"),str(building/"route.json"),str(evidence/"physics-route")],requires=("building-route","physics-wasm","renderer-browser"))
+gate("continuous-route",["node",str(a07/"web/s1-route.mjs"),str(wasm),str(building/"physics-scene.json"),str(evidence/"renderer-browser/renderer-sources.json"),str(building/"route.json"),str(evidence/"physics-route")],requires=("building-route","physics-wasm","renderer-browser"))
 if state["continuous-route"]["status"]=="pass":
     physics_site=work/"physics-site";physics_site.mkdir()
     shutil.copyfile(a07/"web/scene.mjs",physics_site/"scene.mjs")
