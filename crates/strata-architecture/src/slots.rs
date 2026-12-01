@@ -127,8 +127,8 @@ mod tests {
     #[test]
     fn every_generated_role_has_a_unique_slot() {
         use std::collections::BTreeSet;
-        for fixture in strata_a05_panel::fixtures() {
-            let plan = strata_a05_panel::generate(fixture).unwrap();
+        for fixture in crate::panel::fixtures() {
+            let plan = crate::panel::generate(fixture).unwrap();
             let mut solids = BTreeSet::new();
             for s in &plan.solids {
                 assert!(
