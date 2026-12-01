@@ -89,8 +89,8 @@ def source_components(record, csv_bytes, metadata):
     world, building, parcel, history = [id_text(record[i:i+32].hex())
                                        for i in (2, 34, 66, 98)]
     typology, floors, count = struct.unpack_from("<HHI", record, 202)
-    if typology != 1 or floors != 9 or not 1 <= count <= 65536:
-        raise ValueError("unsupported A05 plan")
+    if typology != 1 or floors != 9 or not 1 <= count <= 8192:
+        raise ValueError("unsupported A05 plan or art-viewer component limit (8192)")
     if len(record) < 210 + 84*count:
         raise ValueError("truncated component records")
     fields = dict(line.split("=", 1) for line in metadata.splitlines() if "=" in line)
