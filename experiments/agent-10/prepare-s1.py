@@ -8,6 +8,7 @@ import shutil
 import subprocess
 from collections import deque
 from pathlib import Path
+from s1_provenance import require_exact_terrain
 
 HERE = Path(__file__).resolve().parent
 ZERO = "0"*64
@@ -96,14 +97,17 @@ def prepare(args):
     rm=document(a02/"scene.json")
     need(rm["schema"]=="strata-a02-s1-scene-v1","A02 package schema")
     report=document(a02/"build.json")
+    required_files={"renderer.js","records.mjs","scene-loader.mjs","camera.mjs","strata_a02.wasm","scene.json",
+                    rm["manifest"],rm["atlas"]["albedo"],rm["atlas"]["roughness"],*(e["path"] for e in rm["records"])}
+    need(required_files<=report["files"].keys(),"A02 package receipt missing a consumed asset")
     for p,h in report["files"].items():
         f=(a02/p).resolve()
-        need(f.is_relative_to(a02) and sha(read(f))==h,"A02 package digest mismatch")
+        need(f.is_relative_to(a02) and f==a02/p and sha(read(f))==h,"A02 package digest mismatch")
     manifest=read(args.manifest,160)
     need(read(a02/rm["manifest"],160)==manifest,"A02 manifest mismatch")
     tiles=[e for e in rm["records"] if e["kind"]==10]
     plans=[e for e in rm["records"] if e["kind"]==4]
-    need(len(plans)==1 and 1<=len(tiles)<=64,"A02 source catalog shape")
+    need(len(plans)==1 and 1<=len(tiles)<=63 and len(rm["records"])==len(tiles)+1,"A02 source catalog shape")
     b=args.building.resolve()
     need(read(a02/plans[0]["path"])==read(b/"building.c1"),"A02/A05 actual plan bytes differ")
     paths=[str((a02/e["path"]).resolve()) for e in tiles]
@@ -137,10 +141,8 @@ def prepare(args):
         need(native[k]==projection[k],"A05 native physics projection mismatch: "+k)
     for k in ("worldId","sourceHash","origin","components","portals"):
         need(native["plan"][k]==projection["plan"][k],"A05 native plan mismatch: "+k)
-    actual={tuple(t["chunk"]):t for t in projection["tiles"]}
-    need(native["tiles"] and all(actual.get(tuple(t["chunk"]))==t for t in native["tiles"]),
-         "A05 native TerrainTile differs from actual A02 record")
-    sources=sorted(t["sourceHash"] for t in projection["tiles"])
+    catalog=require_exact_terrain(projection,native,document(b/"renderer-sources-native.json"),handoff)
+    sources=sorted(catalog.values())
     side=dict(world=world,planHash=plan_hash,terrainHashes=sources)
     scene=dict(stage="s1-offline",world=world,manifestVerified=True,planHash=plan_hash,parcel=projection["parcel"],history=projection["history"],building=projection["building"],render=side,physics=side,
                materials=dict(world=world,planHash=plan_hash,atlasHash=meta["albedo"]["sha256"]),route=route)
@@ -172,7 +174,7 @@ def prepare(args):
     (out/"scene.json").write_text(json.dumps(scene,ensure_ascii=False,indent=2))
     (out/"physics.json").write_text(json.dumps(projection,ensure_ascii=False))
     files={p.relative_to(out).as_posix():sha(read(p)) for p in sorted(out.rglob("*")) if p.is_file()}
-    (out/"bundle.json").write_text(json.dumps(dict(stage="s1-offline-candidate",world=world,producers=producers,files=files),indent=2))
+    (out/"bundle.json").write_text(json.dumps(dict(stage="s1-offline-candidate",world=world,producers=producers,files=files,sourceCatalog=catalog),indent=2))
     print("A10 staged matching producer data; browser route still required:",out)
 
 if __name__=="__main__":
