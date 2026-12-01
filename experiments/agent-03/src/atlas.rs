@@ -9,8 +9,8 @@ use std::time::Instant;
 
 pub fn write_fixture(seed: u64, mx: i32, mz: i32, dir: &Path) -> io::Result<()> {
     let start = Instant::now();
-    let basin = BasinTerrain::fixture(seed, mx, mz)
-        .map_err(|e| io::Error::other(format!("{e:?}")))?;
+    let basin =
+        BasinTerrain::fixture(seed, mx, mz).map_err(|e| io::Error::other(format!("{e:?}")))?;
     let elapsed = start.elapsed();
     let (ox, oz) = basin.origin();
     fs::create_dir_all(dir)?;
@@ -25,7 +25,13 @@ pub fn write_fixture(seed: u64, mx: i32, mz: i32, dir: &Path) -> io::Result<()> 
         f.write_all(&s.natural_cm.to_le_bytes())?;
         f.write_all(&s.drainage_cm.to_le_bytes())?;
         f.write_all(&s.discharge.to_le_bytes())?;
-        for v in [s.slope_permille, s.moisture, s.minerals, s.suitability, s.flood_risk] {
+        for v in [
+            s.slope_permille,
+            s.moisture,
+            s.minerals,
+            s.suitability,
+            s.flood_risk,
+        ] {
             f.write_all(&v.to_le_bytes())?;
         }
         let water = match s.water {
@@ -62,8 +68,10 @@ pub fn write_fixture(seed: u64, mx: i32, mz: i32, dir: &Path) -> io::Result<()> 
     }
     f.flush()?;
     let mut f = BufWriter::new(File::create(dir.join("triangles.csv"))?);
-    for tri in TerrainTile::indices().chunks_exact(3) {
-        writeln!(f, "{},{},{}", tri[0], tri[1], tri[2])?;
+    let indices = TerrainTile::indices();
+    for triangle in 0..indices.len() / 3 {
+        let i = triangle * 3;
+        writeln!(f, "{},{},{}", indices[i], indices[i + 1], indices[i + 2])?;
     }
     f.flush()?;
     fs::write(dir.join("index.html"), include_str!("../web/index.html"))?;

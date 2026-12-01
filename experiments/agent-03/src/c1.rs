@@ -85,9 +85,7 @@ impl BasinTerrain {
             vertical_limit: 10_000_000,
             final_epoch: 100,
         };
-        Self::generate_with(world, mx, mz, |x, z, _, stage| {
-            lattice(seed, x, z, stage)
-        })
+        Self::generate_with(world, mx, mz, |x, z, _, stage| lattice(seed, x, z, stage))
     }
 
     /// Aligned 128 km basin; a single flood crosses its internal macro seams.
@@ -112,8 +110,7 @@ impl BasinTerrain {
         let side = (BASIN_SIDE - 1) as i64;
         // Full support for the basin; clipped world-edge basin is not S1.
         for coordinate in [ox, oz, ox + side, oz + side] {
-            if !(-world.horizontal_limit..world.horizontal_limit)
-                .contains(&(coordinate * STEP_CM))
+            if !(-world.horizontal_limit..world.horizontal_limit).contains(&(coordinate * STEP_CM))
             {
                 return Err(QueryError::OutOfBounds);
             }
@@ -150,8 +147,12 @@ impl BasinTerrain {
     }
 
     fn at(&self, x: i64, z: i64) -> Result<&Sample, QueryError> {
-        let dx = x.checked_sub(self.origin.0).ok_or(QueryError::OutOfBounds)?;
-        let dz = z.checked_sub(self.origin.1).ok_or(QueryError::OutOfBounds)?;
+        let dx = x
+            .checked_sub(self.origin.0)
+            .ok_or(QueryError::OutOfBounds)?;
+        let dz = z
+            .checked_sub(self.origin.1)
+            .ok_or(QueryError::OutOfBounds)?;
         if !(0..BASIN_SIDE as i64).contains(&dx) || !(0..BASIN_SIDE as i64).contains(&dz) {
             return Err(QueryError::OutOfBounds);
         }
@@ -208,9 +209,7 @@ impl BasinTerrain {
             (i128::from(l) + delta.div_euclid(i128::from(STEP_CM))) as i64
         };
         // One rounding at the end of each linear interpolation.
-        let interp = |f: fn(&Sample) -> i64| {
-            mix(mix(f(a), f(b), tx), mix(f(c), f(d), tx), tz)
-        };
+        let interp = |f: fn(&Sample) -> i64| mix(mix(f(a), f(b), tx), mix(f(c), f(d), tx), tz);
         let natural_y = interp(|s| i64::from(s.natural_cm));
         let vertical = self.world.vertical_limit;
         if !(-vertical..vertical).contains(&natural_y) {
@@ -268,13 +267,23 @@ impl BasinTerrain {
         epoch: u32,
         layer: u8,
     ) -> Result<TerrainTile, QueryError> {
-        let x = chunk.0.checked_mul(CHUNK_CM).ok_or(QueryError::OutOfBounds)?;
-        let z = chunk.1.checked_mul(CHUNK_CM).ok_or(QueryError::OutOfBounds)?;
+        let x = chunk
+            .0
+            .checked_mul(CHUNK_CM)
+            .ok_or(QueryError::OutOfBounds)?;
+        let z = chunk
+            .1
+            .checked_mul(CHUNK_CM)
+            .ok_or(QueryError::OutOfBounds)?;
         let mut heights = Vec::with_capacity(121);
         for dz in 0..11 {
             for dx in 0..11 {
-                let px = x.checked_add(dx * TILE_STEP_CM).ok_or(QueryError::OutOfBounds)?;
-                let pz = z.checked_add(dz * TILE_STEP_CM).ok_or(QueryError::OutOfBounds)?;
+                let px = x
+                    .checked_add(dx * TILE_STEP_CM)
+                    .ok_or(QueryError::OutOfBounds)?;
+                let pz = z
+                    .checked_add(dz * TILE_STEP_CM)
+                    .ok_or(QueryError::OutOfBounds)?;
                 heights.push(self.query(world, px, pz, epoch, layer)?.surface_y);
             }
         }
@@ -345,8 +354,14 @@ mod tests {
         let s = b.query(id, -MACRO_CM, 100_000, 0, 0).unwrap();
         assert_eq!(s.natural_y, s.surface_y);
         assert_eq!(s.quality, 0);
-        assert_eq!(b.query(id, -MACRO_CM, 0, 0, 1), Err(QueryError::MissingDependency));
-        assert_eq!(b.query([9; 32], -MACRO_CM, 0, 0, 0), Err(QueryError::WorldMismatch));
+        assert_eq!(
+            b.query(id, -MACRO_CM, 0, 0, 1),
+            Err(QueryError::MissingDependency)
+        );
+        assert_eq!(
+            b.query([9; 32], -MACRO_CM, 0, 0, 0),
+            Err(QueryError::WorldMismatch)
+        );
         assert_eq!(b.query(id, i64::MAX, 0, 0, 0), Err(QueryError::OutOfBounds));
     }
 }

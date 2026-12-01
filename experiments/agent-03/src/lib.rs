@@ -264,12 +264,10 @@ fn generate_samples(
         let z = h[i];
         let slope = slopes[i];
         let moisture = score(500 + field(sample, x, y, 160, 6) / 2);
-        let temperature =
-            score(650 + field(sample, x, y, 256, 7) / 4 - i64::from(z.max(0)) / 500);
+        let temperature = score(650 + field(sample, x, y, 256, 7) / 4 - i64::from(z.max(0)) / 500);
         let rock = score(500 + field(sample, x, y, 96, 8) / 2);
         let minerals = score(500 + field(sample, x, y, 48, 9) / 3 + i64::from(rock) / 5 - 100);
-        let soil =
-            score(700 + i64::from(moisture) / 4 - i64::from(rock) / 3 - i64::from(slope));
+        let soil = score(700 + i64::from(moisture) / 4 - i64::from(rock) / 3 - i64::from(slope));
         let water = if ocean[i] {
             Water::Ocean
         } else if d.filled[i] > z {
