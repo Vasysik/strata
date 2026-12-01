@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   native-wasm:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -32,7 +32,7 @@ jobs:
           path: prototype/core/strata_core.wasm
           if-no-files-found: error
   lint:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -43,7 +43,7 @@ jobs:
         run: cargo clippy --manifest-path prototype/core/Cargo.toml --all-targets -- -D warnings
   browser:
     needs: native-wasm
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -67,6 +67,9 @@ jobs:
         with:
           name: a11-prototype-wasm
           path: prototype/core
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - run: |
           python3 -m pip install playwright==1.51.0
           python3 -m playwright install --with-deps ${{ matrix.browser }}
