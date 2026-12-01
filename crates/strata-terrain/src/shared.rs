@@ -2,6 +2,8 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use strata_a03_terrain::c1::{BasinTerrain, GradeOverlay, GradePatch, QueryError, WorldContext};
+use strata_a03_terrain::STEP_CM;
 use strata_core::{domain_hash, Manifest};
 use strata_math::Vec3;
 use strata_world::records::{
@@ -9,8 +11,6 @@ use strata_world::records::{
     TerrainSample as SharedSample, TerrainTile as SharedTile,
 };
 use strata_world::{ChunkKey, ObjectKey, Stage};
-use strata_a03_terrain::c1::{BasinTerrain, GradeOverlay, GradePatch, QueryError, WorldContext};
-use strata_a03_terrain::STEP_CM;
 
 pub fn basin(manifest: &Manifest) -> Result<BasinTerrain, QueryError> {
     let g = manifest.genesis();
@@ -152,7 +152,9 @@ pub fn produce_tile(
         heights: tile.heights,
         material: MaterialId::try_from(tile.material).map_err(|_| QueryError::UnknownKind)?,
     };
-    let record = tile.encode(manifest).map_err(|_| QueryError::NonCanonical)?;
+    let record = tile
+        .encode(manifest)
+        .map_err(|_| QueryError::NonCanonical)?;
     let source_hash = tile.hash(manifest).map_err(|_| QueryError::NonCanonical)?;
     Ok(HashedTile {
         tile,
@@ -249,7 +251,10 @@ mod tests {
         );
         assert_ne!(left.source_hash, right.source_hash);
         for row in 0..11 {
-            assert_eq!(left.tile.heights[row * 11 + 10], right.tile.heights[row * 11]);
+            assert_eq!(
+                left.tile.heights[row * 11 + 10],
+                right.tile.heights[row * 11]
+            );
         }
         let west = region_evidence(&m, &a, -1, 6, Some(&grade), false).unwrap();
         let east = region_evidence(&m, &a, 0, 6, Some(&grade), false).unwrap();

@@ -76,10 +76,10 @@ fn run(m: &Manifest, out: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let epoch = m.genesis().final_epoch;
     let mut evidence = String::new();
     for (name, rx) in [("west", -1), ("east", 0)] {
-        let forward = region_evidence(m, &terrain, rx, epoch, None, false)
-            .map_err(|e| format!("{e:?}"))?;
-        let reverse = region_evidence(m, &terrain, rx, epoch, None, true)
-            .map_err(|e| format!("{e:?}"))?;
+        let forward =
+            region_evidence(m, &terrain, rx, epoch, None, false).map_err(|e| format!("{e:?}"))?;
+        let reverse =
+            region_evidence(m, &terrain, rx, epoch, None, true).map_err(|e| format!("{e:?}"))?;
         if forward != reverse {
             return Err("natural region traversal mismatch".into());
         }
@@ -109,10 +109,8 @@ fn run(m: &Manifest, out: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let mut seam = BufWriter::new(File::create(out.join("seam.csv"))?);
     writeln!(seam, "z_cm,west_y_cm,east_y_cm")?;
     for z in 0..40 {
-        let a = produce_tile(m, &terrain, (-1, z), epoch, None)
-            .map_err(|e| format!("{e:?}"))?;
-        let b = produce_tile(m, &terrain, (0, z), epoch, None)
-            .map_err(|e| format!("{e:?}"))?;
+        let a = produce_tile(m, &terrain, (-1, z), epoch, None).map_err(|e| format!("{e:?}"))?;
+        let b = produce_tile(m, &terrain, (0, z), epoch, None).map_err(|e| format!("{e:?}"))?;
         for row in 0..11 {
             let west = a.tile.heights[row * 11 + 10];
             let east = b.tile.heights[row * 11];
