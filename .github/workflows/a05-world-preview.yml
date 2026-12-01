@@ -1,0 +1,50 @@
+name: A05 World Preview 004
+on:
+  pull_request:
+    paths:
+      - 'tools/world-preview/**'
+      - '.github/workflows/a05-world-preview.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch immutable producer archives
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p inputs
+          gh api repos/Vasysik/strata/actions/artifacts/15550447795/zip > inputs/world.zip
+          gh api repos/Vasysik/strata/actions/artifacts/15551618915/zip > inputs/route.zip
+          gh api repos/Vasysik/strata/actions/artifacts/15544121212/zip > inputs/render.zip
+      - name: Assemble actual world preview; no generation
+        run: |
+          python3 tools/world-preview/stage.py inputs site/preview/004
+          node --check site/preview/004/viewer.mjs
+      - name: Browser inspection and exact GPU readback
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          MOZ_WEBRENDER: "1"
+        run: |
+          python3 -m pip install playwright==1.51.0
+          python3 -m playwright install --with-deps chromium firefox
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          xvfb-run -a -s "-screen 0 1600x1000x24" python3 tools/world-preview/smoke.py site evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: world-preview-004-browser-package
+          path: site/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: world-preview-004-browser-evidence
+          path: evidence/
+          if-no-files-found: warn

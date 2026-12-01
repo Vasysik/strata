@@ -1,0 +1,7 @@
+# World Preview 004 (review-only)
+
+Build from pinned archived real A03/A04/A05 outputs and approved A07 trace plus exact A02 #28 WASM/renderer, not fixtures. No generation. Only a diagnostic draw-range hook and camera/portal overlay are added to the staged copy of A02 JS; A02 WASM, record decoder, shaders, projection, buffer upload, exact full GPU audit remain intact. Draw ranges derive from canonical MeshBatch spans. Neutral diagnostic palette is explicitly not A06. Free camera has no authoritative physics; portals are non-occluded overlay; basement/roof are inspection-only. Strict A04 fmt remains unresolved and this is not S1 acceptance.
+
+Run: download exact archives into inputs/{world,route,render}.zip, then python3 tools/world-preview/stage.py inputs site/preview/004; serve site with python3 -m http.server 8000 --directory site. Open /preview/004/. Browser test: xvfb-run -a python3 tools/world-preview/smoke.py site evidence. CI uploads package and evidence on PR, no deploy. Publication requires independent A11 browser acceptance and owner merge/review; existing root and experiments catalog must remain byte-identical. Archive dependencies expire in March 2027: retain verified archives/package in durable owner-approved release storage before long-term publication. No public E1 or automatic deploy in this workflow.
+
+Rollback: discard PR or remove only /preview/004/ from a reviewed Pages package.
