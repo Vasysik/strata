@@ -22,6 +22,7 @@ function inputState(){
   const flags=Number(active("ShiftLeft","sprint")||held.has("ShiftRight"))|(Number(active("KeyC","crouch"))<<1)|(Number(jump)<<2)|8;jump=false;
   return {ns:Number.isFinite(ns)?Math.min(250000000,Math.max(0,Math.round(ns))):0,x,z,climb,flags,yaw,pitch};
  }
- return {clear,enable,remap,down,up,pointer,release,look,sample,get enabled(){return enabled;}};
+ function orient(y,p){if(!Number.isFinite(y)||!Number.isFinite(p)||Math.abs(y)>Math.PI||Math.abs(p)>Math.PI/2)throw Error("Invalid initial camera");yaw=y;pitch=p;dx=dy=0;}
+ return {clear,enable,remap,down,up,pointer,release,look,sample,orient,get enabled(){return enabled;}};
 }
 export {inputState};
