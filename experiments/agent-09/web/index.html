@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>A09 offline signed outbox</title>
+<style>body{font:16px system-ui;max-width:760px;margin:3rem auto;padding:0 1rem;background:#17191a;color:#ddd}button,input{font:inherit;padding:.6rem}pre{white-space:pre-wrap;overflow-wrap:anywhere}button{margin:.5rem}</style>
+<h1>STRATA / A09 signed outbox</h1>
+<p>Offline development fixture. No network operators connected. Replicated: 0.</p>
+<label>Note <input id="note" maxlength="998" value="Abandoned station"></label>
+<button id="save" disabled>Sign and save locally</button>
+<pre id="state">Loading Rust/WASM...</pre>
+<script type="module">
+import { EventCodec, IndexedOutbox } from "./outbox.mjs";
+const manifest = new Uint8Array(await (await fetch("./manifest.bin")).arrayBuffer());
+const codec = await EventCodec.load("./strata_a09_signed_log.wasm", manifest, [-1n, 2n]);
+const queue = await IndexedOutbox.open(codec);
+window.a09 = { codec, queue };
+const state = document.querySelector("#state");
+async function refresh() {
+  const events = await queue.pending();
+  state.textContent = JSON.stringify({pending: events.length, replicated: 0, ids: events.map(e => e.id)}, null, 2);
+}
+await refresh();
+const save = document.querySelector("#save");
+save.disabled = false;
+save.onclick = async () => {
+  save.disabled = true;
+  try {
+    await queue.appendNote([-1n, 20n, 800000n], document.querySelector("#note").value);
+    await refresh();
+  } catch (error) { state.textContent = String(error); }
+  finally { save.disabled = false; }
+};
+</script></html>
