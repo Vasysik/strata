@@ -2,22 +2,80 @@
 const $=id=>document.getElementById(id);
 const hex=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),x=>x.toString(16).padStart(2,"0")).join("");
 const valid=(s,n)=>typeof s==="string"&&s.length===n&&/^[0-9a-f]+$/.test(s);
-const MAX=8, FRAME=512, LIMIT=1_000_000;
-const bounded=n=>Number.isSafeInteger(n)&&Math.abs(n)<=LIMIT;
-let run=null, pos=[0,0], seq=0;
+const MAX=8, LIMIT=1_000_000;
+
+// C1 transport adapter. Manifest fixture copied verbatim from A01 golden vectors;
+// production canonical generation remains owned by A01.
+const C1_MANIFEST="535452415441433101000000010000007374726174612d6465762d6130310000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1fed1c605dc5769e8bf31d0e4cf62e4b590b481d6e4b980c1360a246f43a0343f17a4dd333a60f1d63df18ca6740ad379e3fad28f298b65dbd4b4a6127de64df6b0010a5d4e80000008096980000000000801a0600102700006400000001000000";
+const C1_WORLD="921b08694aaaacf31288944d6e87a3c14b167a9d0f361b0c8d65958c3e0b511e";
+const bytes=s=>Uint8Array.from(s.match(/../g)||[],x=>parseInt(x,16));
+const toHex=b=>Array.from(b,x=>x.toString(16).padStart(2,"0")).join("");
+const eq=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
+const cat=(...xs)=>{const a=new Uint8Array(xs.reduce((n,x)=>n+x.length,0));let o=0;for(const x of xs){a.set(x,o);o+=x.length;}return a;};
+const ascii=s=>new TextEncoder().encode(s);
+const le16=n=>{const b=new Uint8Array(2);new DataView(b.buffer).setUint16(0,n,true);return b;};
+const domain=s=>ascii(s+"\0");
+async function worldOf(manifest){return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256",cat(domain("STRATA/world/C1"),manifest))));}
+const sizes={1:164,2:32,3:64,4:141,6:8,7:8};
+function frame(s,p,kind,payload){
+  if(sizes[kind]!==payload.length)throw Error("unsupported C1 kind/length");
+  const b=new Uint8Array(104+payload.length),d=new DataView(b.buffer);
+  b.set(ascii("STRF"));d.setUint16(4,1,true);d.setUint16(8,kind,true);d.setUint32(12,payload.length,true);
+  b.set(bytes(s.world),16);b.set(s.key,48);b.set(bytes(s.id),80);
+  const channel=kind===4?"txPose":"txControl";
+  d.setBigUint64(96,++p[channel],true);b.set(payload,104);return b;
+}
+function decode(s,p,raw,pose){
+  if(!(raw instanceof ArrayBuffer)||raw.byteLength<104||raw.byteLength>104+65536)throw Error("bad frame size");
+  const b=new Uint8Array(raw),d=new DataView(raw),kind=d.getUint16(8,true),length=d.getUint32(12,true);
+  if(!eq(b.subarray(0,4),ascii("STRF"))||d.getUint16(4,true)!==1||d.getUint16(6,true)!==0||d.getUint16(10,true)!==0||sizes[kind]!==length||b.length!==104+length||(kind===4)!==pose)throw Error("bad C1 header");
+  if(!eq(b.subarray(16,48),bytes(s.world))||!eq(b.subarray(80,96),bytes(p.id)))throw Error("world/session mismatch");
+  const key=b.slice(48,80);
+  if(p.key&&!eq(p.key,key))throw Error("peer key changed");
+  const seq=d.getBigUint64(96,true),space=pose?"rxPose":"rxControl";
+  if(seq<=p[space])return null;
+  return {kind,key,seq,space,payload:b.slice(104)};
+}
+function proofBody(s,p,challenge,local){
+  const first=local?s.key:p.key,second=local?p.key:s.key;
+  return cat(domain("STRATA/session-proof/C1"),bytes(s.world),le16(1),le16(0),first,second,bytes(local?s.id:p.id),bytes(local?p.id:s.id),challenge);
+}
+function poseRecord(s,p){
+  const b=new Uint8Array(141),d=new DataView(b.buffer);
+  d.setUint16(0,1,true);b.set(bytes(s.world),2);b.set(s.key,34);b.set(bytes(s.id),66);
+  d.setBigUint64(82,p.txPose+1n,true);d.setBigUint64(90,BigInt(Math.floor((performance.now()-s.started)*.06)),true);
+  d.setBigInt64(98,BigInt(pos[0])*100n,true);d.setBigInt64(114,BigInt(pos[1])*100n,true);
+  return b; // diagnostic map: y=0, angles=0, velocity=0, stand.
+}
+function readPose(s,p,m){
+  const b=m.payload,d=new DataView(b.buffer);
+  if(d.getUint16(0,true)!==1||!eq(b.subarray(2,34),bytes(s.world))||!eq(b.subarray(34,66),p.key)||!eq(b.subarray(66,82),bytes(p.id))||d.getBigUint64(82,true)!==m.seq||d.getUint16(139,true)!==0||b[138]>2)throw Error("pose binding");
+  const yaw=d.getInt16(122,true),pitch=d.getInt16(124,true);
+  if(yaw< -18000||yaw>=18000||pitch< -9000||pitch>9000||[126,130,134].some(o=>Math.abs(d.getInt32(o,true))>3000))throw Error("pose range");
+  const x=d.getBigInt64(98,true),y=d.getBigInt64(106,true),z=d.getBigInt64(114,true);
+  const md=new DataView(s.manifest.buffer),L=md.getBigInt64(128,true),V=md.getBigInt64(136,true);
+  if(x< -L||x>=L||z< -L||z>=L||y< -V||y>=V)throw Error("world bounds");
+  return [Number(x)/100,Number(z)/100];
+}
+
+let run=null, pos=[0,0], generation=0;
 const metrics=()=>({sent:0,received:0,poses:0,rejected:0,rtt:null});
 function closePeer(s,id){const p=s.peers.get(id);if(!p)return;s.peers.delete(id);p.pc.close();}
-function stop(){if(!run)return;const s=run;run=null;s.abort.abort();for(const id of s.peers.keys())closePeer(s,id);}
-function start(){
-  stop();
+function stop(){generation++;if(!run)return;const s=run;run=null;s.abort.abort();for(const id of s.peers.keys())closePeer(s,id);}
+async function start(){
+  stop(); const g=generation;
   try{
-    const world=$("world").value.trim();if(!valid(world,64))throw Error("World must be 64 hex digits");
+    const world=$("world").value.trim(),manifest=bytes(C1_MANIFEST);
+    if(world!==C1_WORLD||await worldOf(manifest)!==world)throw Error("C1 lab requires exact A01 fixture world");
+    const keys=await crypto.subtle.generateKey("Ed25519",false,["sign","verify"]);
+    const key=new Uint8Array(await crypto.subtle.exportKey("raw",keys.publicKey));
+    if(g!==generation)return;
     const endpoints=[...new Set(["a","b"].map(k=>new URL($(k).value).origin))];
     if(endpoints.length!==2)throw Error("Two distinct bootstrap origins required");
     const iceServers=JSON.parse($("ice").value);if(!Array.isArray(iceServers)||iceServers.length>8)throw Error("Invalid ICE array");
     const relay=$("relay").checked;if(relay&&!iceServers.some(x=>[x.urls].flat().some(u=>typeof u==="string"&&/^turns?:/.test(u))))throw Error("TURN-only requires TURN configuration");
     // Session identifiers are deliberately not production identities.
-    run={world,id:hex(16),token:hex(32),endpoints,ice:{iceServers,iceTransportPolicy:relay?"relay":"all"},abort:new AbortController(),peers:new Map(),desired:new Set(),online:new Map(),stats:metrics(),lastLease:0,error:"",started:performance.now()};
+    run={world,manifest,keys,key,id:hex(16),token:hex(32),endpoints,ice:{iceServers,iceTransportPolicy:relay?"relay":"all"},abort:new AbortController(),peers:new Map(),desired:new Set(),online:new Map(),stats:metrics(),lastLease:0,error:"",started:performance.now()};
     tick(run);
   }catch(e){$("status").textContent=String(e);}
 }
@@ -49,41 +107,61 @@ function gather(pc){
     pc.addEventListener("icegatheringstatechange",change);change();
   });
 }
-function send(s,ch,msg){
+function send(s,p,ch,kind,payload){
   if(!ch||ch.readyState!=="open"||ch.bufferedAmount>4096)return false;
-  const frame=JSON.stringify(msg);if(frame.length>FRAME)return false;
-  try{ch.send(frame);s.stats.sent+=frame.length;return true;}catch{return false;}
+  try{const b=frame(s,p,kind,payload);ch.send(b);s.stats.sent+=b.length;return true;}catch{return false;}
+}
+function authenticated(p){p.hello=Boolean(p.verified&&p.proofSent);}
+async function receive(s,p,ch,pose,raw){
+  if(run!==s||s.peers.get(p.id)!==p)return;
+  const now=performance.now();
+  if(now-p.rateAt>=1000){p.rateAt=now;p.rate=0;p.poseRate=0;}
+  if(++p.rate>40||(pose&&++p.poseRate>20))throw Error("rate exceeded");
+  const m=decode(s,p,raw,pose);if(!m)return;
+  s.stats.received+=raw.byteLength;
+  if(m.kind===1){
+    if(p.key||!eq(m.payload.subarray(0,160),s.manifest)||!eq(m.payload.subarray(160),new Uint8Array(4)))throw Error("invalid hello");
+    p.key=m.key;p.publicKey=await crypto.subtle.importKey("raw",p.key,"Ed25519",false,["verify"]);
+    p.challenge=crypto.getRandomValues(new Uint8Array(32));p.challengeAt=now;
+    if(!send(s,p,ch,2,p.challenge))throw Error("challenge send");
+  }else if(m.kind===2){
+    if(!p.key||p.proofSent)throw Error("unexpected challenge");
+    const sig=new Uint8Array(await crypto.subtle.sign("Ed25519",s.keys.privateKey,proofBody(s,p,m.payload,true)));
+    if(!send(s,p,ch,3,sig))throw Error("proof send");
+    p.proofSent=true;authenticated(p);
+  }else if(m.kind===3){
+    if(!p.challenge||now-p.challengeAt>30000||p.verified)throw Error("expired/replayed challenge");
+    const challenge=p.challenge;p.challenge=null;
+    if(!await crypto.subtle.verify("Ed25519",p.publicKey,m.payload,proofBody(s,p,challenge,false)))throw Error("bad signature");
+    p.verified=true;authenticated(p);
+  }else{
+    if(!p.hello){if(pose)return;throw Error("not authenticated");}
+    if(m.kind===6)send(s,p,ch,7,m.payload);
+    else if(m.kind===7&&p.ping&&eq(m.payload,p.ping.nonce)){s.stats.rtt=Math.round(now-p.ping.at);p.ping=null;}
+    else if(m.kind===4){
+      const xy=readPose(s,p,m);p.prev=p.latest||xy;p.latest=xy;p.last=now;s.stats.poses++;
+    }
+  }
+  p[m.space]=m.seq;
 }
 function wire(s,p,ch){
   const pose=ch.label==="pose",control=ch.label==="control";
   if((!pose&&!control)||(pose&&(ch.ordered||ch.maxRetransmits!==0))||(control&&(!ch.ordered||ch.maxRetransmits!==null||ch.maxPacketLifeTime!==null))||p[ch.label]){ch.close();return;}
-  p[ch.label]=ch;
-  ch.onopen=()=>{if(control)send(s,ch,{v:1,type:"hello",world:s.world,from:s.id});};
+  p[ch.label]=ch;ch.binaryType="arraybuffer";
+  ch.onopen=()=>{if(control&&!send(s,p,ch,1,cat(s.manifest,new Uint8Array(4))))closePeer(s,p.id);};
   ch.onmessage=e=>{
     if(run!==s||s.peers.get(p.id)!==p)return;
-    const now=performance.now();
-    if(now-p.rateAt>=1000){p.rateAt=now;p.rate=0;}
-    if(++p.rate>40||typeof e.data!=="string"||e.data.length>FRAME){s.stats.rejected++;closePeer(s,p.id);return;}
-    s.stats.received+=e.data.length;
-    try{
-      const m=JSON.parse(e.data);if(m.v!==1||m.world!==s.world||m.from!==p.id)throw Error("handshake");
-      if(control&&m.type==="hello"){p.hello=true;return;}
-      if(!p.hello)throw Error("no hello");
-      if(control&&m.type==="ping"&&valid(m.nonce,16)){send(s,ch,{v:1,type:"pong",world:s.world,from:s.id,nonce:m.nonce});return;}
-      if(control&&m.type==="pong"&&p.ping&&m.nonce===p.ping.nonce){s.stats.rtt=Math.round(now-p.ping.at);p.ping=null;return;}
-      if(pose&&m.type==="pose"&&bounded(m.x)&&bounded(m.z)&&Number.isSafeInteger(m.seq)&&m.seq>=0){
-        if(m.seq<=p.seq)return;
-        p.seq=m.seq;p.prev=p.latest||[m.x,m.z];p.latest=[m.x,m.z];p.last=now;s.stats.poses++;return;
-      }
-      throw Error("invalid message");
-    }catch{s.stats.rejected++;}
+    const reject=err=>{s.stats.rejected++;s.error=String(err);if(s.peers.get(p.id)===p)closePeer(s,p.id);};
+    if(pose){void receive(s,p,ch,true,e.data).catch(reject);return;}
+    if(++p.pending>16){reject(Error("control queue cap"));return;}
+    p.chain=p.chain.then(()=>receive(s,p,ch,false,e.data)).catch(reject).finally(()=>p.pending--);
   };
   ch.onclose=()=>{if(run===s&&s.peers.get(p.id)===p)closePeer(s,p.id);};
 }
 function peer(s,id,tx,initiator){
   if(s.peers.size>=MAX||s.peers.has(id)||!s.desired.has(id))return null;
   const pc=new RTCPeerConnection(s.ice);
-  const p={id,tx,pc,created:performance.now(),hello:false,seq:-1,last:0,rateAt:performance.now(),rate:0,ping:null,prev:null,latest:null};
+  const p={id,tx,pc,created:performance.now(),hello:false,verified:false,proofSent:false,txControl:0n,txPose:0n,rxControl:-1n,rxPose:-1n,pending:0,chain:Promise.resolve(),last:0,rateAt:performance.now(),rate:0,poseRate:0,ping:null,prev:null,latest:null};
   s.peers.set(id,p);
   pc.onconnectionstatechange=()=>{if(s.peers.get(id)===p&&["failed","closed"].includes(pc.connectionState))closePeer(s,id);};
   pc.ondatachannel=e=>wire(s,p,e.channel);
@@ -137,7 +215,7 @@ async function tick(s){
     for(const r of results)if(r.status==="fulfilled")await incoming(s,r.value);
     const now=performance.now();
     for(const [id,p] of s.peers){
-      if((!p.hello&&now-p.created>20000)||(p.hello&&now-(p.last||p.created)>5000)||p.pc.connectionState==="failed")closePeer(s,id);
+      if((!p.hello&&now-p.created>35000)||(p.hello&&now-(p.last||p.created)>5000)||p.pc.connectionState==="failed")closePeer(s,id);
     }
     for(const id of s.desired)if(s.id<id&&!s.peers.has(id)){
       const p=peer(s,id,hex(16),true);if(p)void negotiate(s,p,"offer");
@@ -149,10 +227,10 @@ setInterval(()=>{
   const s=run;if(!s)return;
   for(const p of s.peers.values()){
     if(!p.hello)continue;
-    send(s,p.pose,{v:1,type:"pose",world:s.world,from:s.id,seq:++seq,x:pos[0],z:pos[1]});
+    send(s,p,p.pose,4,poseRecord(s,p));
     const now=performance.now();
     if(!p.ping||now-p.ping.at>3000){
-      const nonce=hex(8);if(send(s,p.control,{v:1,type:"ping",world:s.world,from:s.id,nonce}))p.ping={nonce,at:now};
+      const nonce=crypto.getRandomValues(new Uint8Array(8));if(send(s,p,p.control,6,nonce))p.ping={nonce,at:now};
     }
   }
 },200);
@@ -174,7 +252,7 @@ function render(){
     if(!p.hello||!p.latest||now-p.last>5000)continue;
     const t=Math.min(1,(now-p.last)/200);dot(p.prev[0]+(p.latest[0]-p.prev[0])*t,p.prev[1]+(p.latest[1]-p.prev[1])*t,"#77bb99");active++;
   }
-  $("status").textContent=s?JSON.stringify({id:s.id,world:s.world,pos,bootstrap:Object.fromEntries(s.online),neighbors:s.desired.size,connections:s.peers.size,active,metrics:s.stats,error:s.error},null,2):"Disconnected";
+  $("status").textContent=s?JSON.stringify({id:s.id,world:s.world,pos,bootstrap:Object.fromEntries(s.online),neighbors:s.desired.size,connections:s.peers.size,active,authenticated:[...s.peers.values()].filter(p=>p.hello).length,protocol:"C1 binary RTC / experimental HTTP discovery",metrics:s.stats,error:s.error},null,2):"Disconnected";
   requestAnimationFrame(render);
 }
 render();
