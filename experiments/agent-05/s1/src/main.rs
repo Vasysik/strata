@@ -446,7 +446,7 @@ fn walk(m:&Manifest,s:&Scene,o:&Output,catalog:&Catalog,phases:&[Phase],dir:&Pat
     for (&key,t) in &s.engineered{
         let hash=t.hash(m).map_err(err)?;
         let render_hash=*catalog.tiles.get(&key).ok_or("missing A02 actual terrain batch")?;
-        tiles.push(sim::TileInput{world:world_id,render_hash,tile:physics::TerrainTile{origin:cm(t.origin),source_hash:hash,step_cm:t.step_cm,heights:t.heights.clone().try_into().map_err(|_|"tile samples")?,material:t.material as u16,layer:t.layer,epoch:t.epoch}});
+        tiles.push(sim::TileInput{world:world_id,render_hash,tile:physics::TerrainTile{chunk:[key.0,key.1],origin:cm(t.origin),source_hash:hash,step_cm:t.step_cm,heights:t.heights.clone().try_into().map_err(|_|"tile samples")?,material:t.material as u16,layer:t.layer,epoch:t.epoch}});
     }
     let origin=cm(o.plan.origin);
     let components=o.plan.components.iter().map(|c|sim::Component{id:c.id,material:c.material as u16,min:cm(c.bounds.min),max:cm(c.bounds.max)}).collect();
