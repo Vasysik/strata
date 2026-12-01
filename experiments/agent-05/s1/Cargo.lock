@@ -86,8 +86,8 @@ name = "strata-a05-s1"
 version = "0.1.0"
 dependencies = [
  "strata-a02",
- "strata-a05-panel",
  "strata-a07-controller",
+ "strata-architecture",
  "strata-core",
  "strata-math",
  "strata-world",
@@ -96,6 +96,16 @@ dependencies = [
 [[package]]
 name = "strata-a07-controller"
 version = "0.1.0"
+
+[[package]]
+name = "strata-architecture"
+version = "0.1.0"
+dependencies = [
+ "strata-a05-panel",
+ "strata-core",
+ "strata-math",
+ "strata-world",
+]
 
 [[package]]
 name = "strata-core"
