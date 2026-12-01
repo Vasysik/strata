@@ -10,7 +10,7 @@ permissions:
   contents: read
 concurrency:
   group: a08-review-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   browser:
     if: github.head_ref == 'work/a08-discovery' && github.event.pull_request.head.repo.full_name == github.repository
