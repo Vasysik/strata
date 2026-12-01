@@ -7,7 +7,7 @@ publish = false
 [workspace]
 
 [dependencies]
-strata-a05-panel = { path = ".." }
+strata-architecture = { path = "../../../crates/strata-architecture" }
 strata-core = { path = "../../../crates/strata-core" }
 strata-math = { path = "../../../crates/strata-math" }
 strata-world = { path = "../../../crates/strata-world" }
