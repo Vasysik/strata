@@ -375,6 +375,24 @@
       "keep strict history FAIL and source receipt unchanged, no history/genesis rerun"
     ],
     "actual_result": "pending actual Cargo 1.85.1 run; no engineering or S1 acceptance inferred",
-    "review_notes": "initial 704b140 A/B control lacked lib target before first metadata; corrected e19abfa copies original shared.rs before both metadata commands. Exact lock bytes and names/version/source/edges and local manifest paths checked; explicit MSRV field comparison and registry checksum reporting requested for evidence; no claim of actual graph success until artifact."
+    "review_notes": "initial 704b140 A/B control lacked lib target before first metadata; corrected e19abfa copies original shared.rs before both metadata commands. Exact lock bytes and names/version/source/edges and local manifest paths checked; explicit MSRV field comparison and registry checksum reporting requested for evidence; no claim of actual graph success until artifact.",
+    "receipt_comparison_successor": {
+      "approval_status": "approved_diagnostic_execution_only",
+      "commit": "6a802793bc8a2a28e705161524609e36ff71d2ee",
+      "run": 46765808070,
+      "changed_file": {
+        "path": "tools/qa/s1_continue_004.py",
+        "git_blob": "d1204eb0ff3c2bf39a55132f8ed94613935f399b",
+        "sha256": "de832a860a240a02c624835b408f6ae5a6cb1fa1051673f7eea92c084402e103"
+      },
+      "other_engineering_files_unchanged": true,
+      "control_run": 46765087724,
+      "control_artifact": 15550027179,
+      "control_zip_sha256": "063ffc7e069bec92d0f0b52695ec9ceffcbcb64d04805c9dacab0d9f3ee8a3e0",
+      "control_finalized_hashes": 125,
+      "control_failure": "pre-engineering raw record-hashes.tsv byte assertion; independent comparison 17/17 unique filename/digest rows equal, order alone differs",
+      "required": "strict 17 unique digest rows, exact map equality, report raw order difference, parity gate before engineering",
+      "actual_result": "pending exact run; no Cargo or engineering PASS inferred"
+    }
   }
 }
