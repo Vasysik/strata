@@ -5,7 +5,7 @@ const $=id=>document.getElementById(id),menu=$('menu'),canvas=$('view'),input=in
 const kind=['','Поселение','Промышленность','Магистраль','Улица','Участок','Строительство','Реконструкция','Закрытие','Упадок'];
 const causes=['','Пригодность территории','Спрос','Ресурсы','Доступность','Обслуживание','Истощение','Замещение'];
 const objectives=['Ожидание появления','Исследуйте улицу и найдите вход','Войдите на лестницу','Поднимитесь к комнате','Изучите историческую находку','Запишите наблюдение в блокнот','Вернитесь через проход','Спуститесь по лестнице','Выйдите наружу','Маршрут завершён'];
-let runtime,bound,run=M.newRun(),playing=false,entered=false,last=0,locked=false,drag=null,sound=false,lastFoot=null,walk=0,storageBlocked=false,stored=[],cellSet=new Set();
+let runtime,bound,run=M.newRun(),playing=false,entered=false,last=0,locked=false,drag=null,sound=false,lastFoot=null,walk=0,storageBlocked=false,stored=[],cellSet=new Set(),lastSample=null;
 let settings={fov:72,quality:320,volume:.35,contrast:false,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,subtitles:true,keys:['KeyW','KeyA','KeyS','KeyD']};
 function add(list,text){const li=document.createElement('li');li.textContent=text;list.append(li);}
 function status(text){$('status').textContent=text;}
@@ -65,7 +65,7 @@ $('export').onclick=()=>{if(!bound)return;const url=URL.createObjectURL(new Blob
 function frame(now){
  if(playing){
   try{const sample=input.sample(last?Math.round((now-last)*1e6):0);last=now;
-   const snapshot=runtime.advance(sample);run=M.observe(bound,run,snapshot);
+   const snapshot=runtime.advance(sample);run=M.observe(bound,run,snapshot);lastSample={yaw:sample.yaw,pitch:sample.pitch};
    runtime.draw({snapshot,yaw:sample.yaw,pitch:sample.pitch,fov:settings.fov,reducedMotion:settings.reduced});
    const k=cell(run.feet);if(cellSet.size<4096)cellSet.add(k);
    $('objective').textContent=objectives[run.phase];$('discover').hidden=!(run.phase===4&&run.room===bound.route.room);
@@ -87,9 +87,12 @@ async function boot(){
   // metadata() must be derived from loaded A01/A02/A07/A06 data, not echoed from scene.json.
   const actual=await runtime.metadata();bound=M.bind(actual,graph);
   const expected=M.bind(scene,graph);
-  if(actual.world!==scene.world||bound.planHash!==expected.planHash||bound.parcel!==expected.parcel||bound.building!==expected.building||JSON.stringify(bound.route)!==JSON.stringify(expected.route))throw Error('Loaded producer scene differs from packaged scene');
+  const sameHashes=(a,b)=>a.length===b.length&&a.every(v=>b.includes(v));
+  if(actual.world!==scene.world||bound.planHash!==expected.planHash||bound.parcel!==expected.parcel||bound.building!==expected.building||actual.materials.atlasHash!==scene.materials.atlasHash||!sameHashes(actual.render.terrainHashes,scene.render.terrainHashes)||['entryPortal','stairPortal','roomPortal','room'].some(k=>bound.route[k]!==expected.route[k])||bound.route.spawnFeet.some((v,i)=>v!==expected.route.spawnFeet[i]))throw Error('Loaded producer scene differs from packaged scene');
   runtime.pause();loadLocal();showSettings();$('play').disabled=false;status('Общий offline-клиент. Сеть не подключена.');$('storage').textContent=storageBlocked?$('storage').textContent:'Локальный блокнот; A09 не подключён.';
  }catch(e){runtime?.pause?.();bound=null;status('S1 недоступен: отсутствует или несовместима обязательная подсистема.');error(e.message);$('play').disabled=true;}
  requestAnimationFrame(frame);
 }
+// Read-only evidence probe, enabled only for QA. It cannot change inputs, pose or route.
+if(new URLSearchParams(location.search).get('qa')==='1')window.STRATA_S1_QA=()=>({ready:!!bound,playing,world:bound?.world??null,planHash:bound?.planHash??null,phase:run.phase,feet:run.feet?[...run.feet]:null,tick:run.lastTick,view:lastSample?{...lastSample}:null,trace:run.trace.map(t=>({...t,feet:[...t.feet]})),notes:stored.length});
 boot();
