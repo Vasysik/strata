@@ -311,12 +311,12 @@ fn offline_queue_restart_and_durable_receipt() {
         r.durable_ingest(&log, &frame).unwrap();
     }
     assert_eq!(q.batch().len(), 1);
-    assert!(q.acknowledge_durable(&path, a.id()).unwrap());
-    assert!(!q.acknowledge_durable(&path, a.id()).unwrap());
-    assert!(Outbox::load(&path, world(), R, &manifest())
-        .unwrap()
-        .batch()
-        .is_empty());
+    // A storage commit is not an authenticated network receipt. Retain the
+    // signed author history even after a local or remote commit.
+    let restored = Outbox::load(&path, world(), R, &manifest()).unwrap();
+    assert_eq!(restored.batch(), vec![a.bytes().to_vec()]);
+    let entry = restored.inventory(None, None).unwrap().entries[0];
+    assert_eq!(restored.exact_frame(entry).unwrap(), a.bytes());
     assert_eq!(
         Replica::load(&log, world(), R, &manifest())
             .unwrap()
@@ -463,4 +463,78 @@ fn session_proof_crypto_for_a08() {
     let other = strata_world::fixture::dev_manifest([0; 32]);
     assert!(verify_session_proof(&other, author, &proof, signature).is_err());
     assert!(verify_session_proof(&m, author, &proof[..187], signature).is_err());
+}
+
+#[test]
+fn three_disk_replicas_equal_evidence_after_partition() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = [
+        dir.path().join("replica-a"),
+        dir.path().join("replica-b"),
+        dir.path().join("replica-c"),
+    ];
+    let k = key(1);
+    let a = create(&k, 1, ZERO, Kind::Note, "before");
+    let b = mutate(&k, 2, a.id(), a.id(), a.id(), Some("branch one"));
+    let c = mutate(&k, 2, a.id(), a.id(), a.id(), Some("branch two"));
+    let mut left = replica();
+    let mut middle = replica();
+    let mut right = replica();
+
+    fn admit(target: &mut Replica, path: &std::path::Path, e: &SignedEvent) -> Evidence {
+        let entry = InventoryEntry {
+            id: e.id(),
+            digest: strata_core::commitment(e.bytes()),
+        };
+        target
+            .durable_batch(path, &[(entry, e.bytes().to_vec())])
+            .unwrap()[0]
+            .evidence
+    }
+
+    assert_eq!(
+        admit(&mut left, &paths[0], &a),
+        Evidence::Persisted(Status::Applied)
+    );
+    assert_eq!(
+        admit(&mut left, &paths[0], &b),
+        Evidence::Persisted(Status::Applied)
+    );
+    assert_eq!(
+        admit(&mut middle, &paths[1], &c),
+        Evidence::Persisted(Status::Pending)
+    );
+    assert_eq!(
+        admit(&mut right, &paths[2], &b),
+        Evidence::Persisted(Status::Pending)
+    );
+    assert_eq!(
+        admit(&mut left, &paths[0], &c),
+        Evidence::Persisted(Status::Quarantined)
+    );
+    assert_eq!(left.view().status[&b.id()], Status::Quarantined);
+
+    // Independent files, not independent network operators. Exchange the
+    // exact inventory-requested frames, then reopen each committed snapshot.
+    for (target, path) in [(&mut middle, &paths[1]), (&mut right, &paths[2])] {
+        let page = left.inventory(None, None).unwrap();
+        let wanted = target.wants(&page.entries).unwrap();
+        let batch: Vec<_> = wanted
+            .iter()
+            .map(|entry| (*entry, left.exact_frame(*entry).unwrap()))
+            .collect();
+        target.durable_batch(path, &batch).unwrap();
+        assert_eq!(
+            admit(target, path, &b),
+            Evidence::Persisted(Status::Quarantined)
+        );
+    }
+    for path in paths {
+        let restored = Replica::load(&path, world(), R, &manifest()).unwrap();
+        assert_eq!(left.content_hash(), restored.content_hash());
+        assert_eq!(left.view(), restored.view());
+        assert_eq!(restored.view().status[&a.id()], Status::Applied);
+        assert_eq!(restored.view().status[&b.id()], Status::Quarantined);
+        assert_eq!(restored.view().status[&c.id()], Status::Quarantined);
+    }
 }
