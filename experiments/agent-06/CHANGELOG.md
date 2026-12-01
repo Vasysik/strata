@@ -9,3 +9,8 @@
 - C1 scalar registry, improved runoff/fading and bounded render-only environment metadata.
 - Pinned A04 history + A05 OBJ comparative gallery and Chromium capture script. No canonical parcel join or structural mutation; screenshot execution pending A11.
 - No production gate closed.
+
+## Iteration 3
+- Pin Rust 1.85.1, apply remaining fmt diff and remove as_chunks dependency.
+- Visual v3 localized damp concrete and roughness; actual shared C1 records, MaterialId and visual_seed bridge.
+- Package selected S1 A04/A03/A05 inputs, A10 acoustic hints and real A02 renderer review harness. Node loader/neutral-baseline tests passed against verified Git blobs. Rust/GPU exact-SHA and integrated S1 inputs still pending A11; no screenshots or Pages release claimed.
