@@ -129,5 +129,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         rx + 1, ry, m.samples().len(), elapsed.as_micros(), m.retained_sample_bytes());
     fs::write(dir.join("metrics.txt"), &metrics)?;
     print!("{metrics}");
+    strata_a03_terrain::atlas::write_fixture(seed, mx, my, &dir.join("web"))?;
     Ok(())
 }

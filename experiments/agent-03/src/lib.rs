@@ -4,6 +4,7 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
 
+pub mod atlas;
 pub mod c1;
 
 pub const REGION_STEPS: usize = 16;
@@ -105,6 +106,22 @@ fn elevation(sample: &impl Fn(i64, i64, i64, u64) -> i64, x: i64, y: i64) -> i32
     let detail = field(sample, x, y, 6, 5);
     // Centimeters. Large-scale coast/uplift plus coherent shorter variation.
     (continent * 70 + uplift * ridge / 1000 * 100 + rolling * 13 + detail * 3 + 10_000) as i32
+}
+
+// Pairwise conservative talus relaxation. Each edge transfers the same
+// amount out of the higher sample and into the lower one, capped at 2 m.
+fn transfer(a: i32, b: i32) -> i32 {
+    let diff = a - b;
+    diff.signum() * ((diff.abs() - 3_000).max(0) / 8).min(200)
+}
+
+fn eroded(base: &[i32], n: usize, i: usize) -> i32 {
+    let h = base[i];
+    h - neighbors(i, n)
+        .into_iter()
+        .flatten()
+        .map(|j| transfer(h, base[j]))
+        .sum::<i32>()
 }
 
 fn score(v: i64) -> u16 {
@@ -211,11 +228,30 @@ fn generate_samples(
 ) -> Vec<Sample> {
     let len = n * n;
     let coord = |i: usize| (ox + (i % n) as i64, oy + (i / n) as i64);
+    // Two global halo samples: one for erosion, one for post-erosion slope.
+    let halo = n + 4;
+    let base: Vec<_> = (0..halo * halo)
+        .map(|i| {
+            let x = ox + (i % halo) as i64 - 2;
+            let z = oy + (i / halo) as i64 - 2;
+            elevation(sample, x, z)
+        })
+        .collect();
     let mut h = Vec::with_capacity(len);
+    let mut slopes = Vec::with_capacity(len);
     let mut rain = Vec::with_capacity(len);
     for i in 0..len {
         let (x, y) = coord(i);
-        h.push(elevation(sample, x, y));
+        let center = (i / n + 2) * halo + i % n + 2;
+        let height = eroded(&base, halo, center);
+        h.push(height);
+        let dz = neighbors(center, halo)
+            .into_iter()
+            .flatten()
+            .map(|j| (height - eroded(&base, halo, j)).abs())
+            .max()
+            .unwrap_or(0);
+        slopes.push((i64::from(dz) * 1000 / STEP_CM) as u16);
         let moisture = score(500 + field(sample, x, y, 160, 6) / 2);
         rain.push(1 + u32::from(moisture) * 15 / 1000);
     }
@@ -226,13 +262,7 @@ fn generate_samples(
     for i in 0..len {
         let (x, y) = coord(i);
         let z = h[i];
-        // One-sample global halo for slope, including macro edges.
-        let dz = [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
-            .into_iter()
-            .map(|(a, b)| (i64::from(z) - i64::from(elevation(sample, a, b))).abs())
-            .max()
-            .unwrap_or(0);
-        let slope = (dz * 1000 / STEP_CM).min(i64::from(u16::MAX)) as u16;
+        let slope = slopes[i];
         let moisture = score(500 + field(sample, x, y, 160, 6) / 2);
         let temperature =
             score(650 + field(sample, x, y, 256, 7) / 4 - i64::from(z.max(0)) / 500);
@@ -473,6 +503,17 @@ mod tests {
         h[2] = -1;
         h[7] = -1;
         assert!(coastal_ocean(&h, 5)[12]);
+    }
+
+    #[test]
+    fn thermal_transfer_conserves_closed_fixture() {
+        let base = [0, 0, 0, 0, 20_000, 0, 0, 0, 0];
+        let result: Vec<_> = (0..9).map(|i| eroded(&base, 3, i)).collect();
+        assert_eq!(base.iter().sum::<i32>(), result.iter().sum::<i32>());
+        assert_eq!(result[4], 19_200);
+        assert_eq!(result[1], 200);
+        assert_eq!(transfer(100, 0), 0);
+        assert_eq!(transfer(0, 20_000), -200);
     }
 
     #[test]

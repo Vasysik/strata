@@ -198,9 +198,11 @@ impl BasinTerrain {
         let tx = x.rem_euclid(STEP_CM);
         let tz = z.rem_euclid(STEP_CM);
         let a = self.at(gx, gz)?;
-        let b = self.at(gx + i64::from(tx != 0), gz)?;
-        let c = self.at(gx, gz + i64::from(tz != 0))?;
-        let d = self.at(gx + i64::from(tx != 0), gz + i64::from(tz != 0))?;
+        let nx = gx + if tx == 0 { 0 } else { 1 };
+        let nz = gz + if tz == 0 { 0 } else { 1 };
+        let b = self.at(nx, gz)?;
+        let c = self.at(gx, nz)?;
+        let d = self.at(nx, nz)?;
         let mix = |l: i64, r: i64, t: i64| {
             let delta = (i128::from(r) - i128::from(l)) * i128::from(t);
             (i128::from(l) + delta.div_euclid(i128::from(STEP_CM))) as i64
@@ -214,16 +216,13 @@ impl BasinTerrain {
         if !(-vertical..vertical).contains(&natural_y) {
             return Err(QueryError::OutOfBounds);
         }
-        let biome = match a.water {
-            Water::Ocean => 2,
-            Water::Lake | Water::River => 3,
-            Water::Land => 1,
-        };
-        let water_y = match a.water {
-            Water::Ocean => Some(0),
-            Water::Lake => Some(i64::from(a.drainage_cm).max(natural_y)),
-            Water::River => Some(natural_y),
-            Water::Land => None,
+        let (biome, water_y) = match a.water {
+            Water::Ocean if natural_y <= 0 => (2, Some(0)),
+            Water::Lake if natural_y < i64::from(a.drainage_cm) => {
+                (3, Some(i64::from(a.drainage_cm)))
+            }
+            Water::River => (3, Some(natural_y)),
+            _ => (1, None),
         };
         if water_y.is_some_and(|height| !(-vertical..vertical).contains(&height)) {
             return Err(QueryError::OutOfBounds);
