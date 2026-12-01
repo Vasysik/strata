@@ -510,7 +510,85 @@
     },
     "policy": "No radius, SKIN, guard, waypoint tolerance, recovery, teleport, collider or canonical geometry changes to bypass failure. Full-scene instrument first. Prefer same-anchor grounded initialization; check full 3D <=0.5m and actual route start <=0.10m horizontal/<=0.20m vertical. Runtime change separate from frozen semantic source approval; require exact strict native/WASM and actual scene proof before successor approval.",
     "approved_runtime": null,
-    "approved_gate_revision": null
+    "approved_gate_revision": null,
+    "full_scene_cause": {
+      "run": 46770377856,
+      "job": 143082019521,
+      "executor": "3701ab3aa03799ac7c2acf5a3c6230750d5fb8d1",
+      "artifact": 15552735013,
+      "zip_sha256": "2a2b9b68227f307f00339c3e07cf47dc857c8b619803a6c1278a05c0d83ff843",
+      "verified_hashes": 19,
+      "solid_count": 1996,
+      "anchor": [
+        -242,
+        1.7,
+        -7
+      ],
+      "landed": [
+        -242,
+        1.7001,
+        -7.5
+      ],
+      "distance_m": 0.5000000099999999,
+      "branch": "spawn_displacement_guard",
+      "control": "Bounds",
+      "instrumented": "Bounds",
+      "diagnostic_gate_counts": {
+        "pass": 58,
+        "fail": 2,
+        "blocked": 11
+      }
+    },
+    "candidate": {
+      "pr": 32,
+      "commit": "4ac9fbedb9dda0d44d030525a0b390267f3db0e2",
+      "files": [
+        {
+          "path": ".github/workflows/a07-actual-004-spawn.yml",
+          "git_blob": "253b8bdf376c226a5248cceefe85e68566cd596b",
+          "sha256": "131fe0f904716e78f75ac9b280aff1fb0fa4ba8bfd8d9ade3dd234a26fcbdd2a"
+        },
+        {
+          "path": "experiments/agent-07/examples/actual_004.rs",
+          "git_blob": "1dc218f4cc51a037d03827a8ccfcf13b5c59de1a",
+          "sha256": "63dcd6c99dfb5bf763823d84991f26fcfab583cc77c302b9ed193edfb64603c1"
+        },
+        {
+          "path": "experiments/agent-07/integration/actual-004.mjs",
+          "git_blob": "9cfbd5fcc7ba1d3fd3903b1bc5a77307198a671b",
+          "sha256": "3c67257c627bb6cc600d0883625c12a1d463d60a50a7aa366692c16bb7bdd9ac"
+        },
+        {
+          "path": "experiments/agent-07/src/lib.rs",
+          "git_blob": "8b854ca74f33663c77e2a756d911c7c979ba2689",
+          "sha256": "f8222e0ecfac603c754763bd04e24c0504ca2df489f48d857a246a151ff4d1d1"
+        },
+        {
+          "path": "experiments/agent-07/src/scene.rs",
+          "git_blob": "5686a118b622e7923cc2ac8d2a7c2c50e9ddb228",
+          "sha256": "9536dba97befe102bbc0290314aa169a06054ff3b6a820408651e6dba768c776"
+        }
+      ],
+      "semantic_overlap": [],
+      "a07_lock_unchanged": true,
+      "scope_review": "acceptable for test only; bounded landed candidate <=0.5 including SKIN; anchor column first, original guard, legacy spawn/recovery unchanged",
+      "approval_status": "pending_strict_native_wasm_and_actual_scene_evidence",
+      "first_attempt": {
+        "commit": "c8825a289c080d44d08f7f4005611bf5b20086cc",
+        "run": 46770460609,
+        "job": 143082294308,
+        "conclusion": "failure before strict build: harness rustfmt"
+      }
+    },
+    "independent_checker": {
+      "commit": "77abb2dcd6c05b50652de3b0a93bf184e0d58f1b",
+      "path": "experiments/agent-00/review_physics_004.mjs",
+      "sha256": "1c2a99562be0cf759f367f4a159f0690cca8937bd59270eec1399ae150c54132",
+      "git_blob": "1474f4c479d45970adf9750a1383b1527ea7dcfd",
+      "local_node_syntax": "pass",
+      "local_actual_baseline": "pass: expected exact error2",
+      "successor": "pending"
+    }
   },
   "network_experiment": {
     "pr": 23,
