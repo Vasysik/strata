@@ -17,3 +17,13 @@ cp "$here/Cargo.lock.in" "$work/Cargo.lock"
 cp "$here/lib.rs" "$work/src/lib.rs"
 cargo +1.85.1 test --locked --manifest-path "$work/Cargo.toml"
 cargo +1.85.1 clippy --locked --manifest-path "$work/Cargo.toml" --all-targets -- -D warnings
+# Optional real S1 export. No fixture substitution if inputs are absent.
+if [ "$#" -ne 1 ]; then
+    test "$#" -eq 6 || { echo "usage: check.sh A01_ROOT MANIFEST GENERATOR PARAMS A04_HANDOFF_JSON OUTPUT" >&2; exit 2; }
+    cp "$here/export.rs" "$work/src/main.rs"
+    python3 "$here/handoff.py" prepare "$2" "$5" "$work/grade.csv"
+    cargo +1.85.1 clippy --locked --manifest-path "$work/Cargo.toml" --all-targets -- -D warnings
+    mkdir -p "$6"
+    cargo +1.85.1 run --locked --release --manifest-path "$work/Cargo.toml" -- "$2" "$3" "$4" "$work/grade.csv" "$6"
+    python3 "$here/handoff.py" verify "$2" "$5" "$6"
+fi

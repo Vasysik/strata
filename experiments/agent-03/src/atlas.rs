@@ -11,7 +11,17 @@ pub fn write_fixture(seed: u64, mx: i32, mz: i32, dir: &Path) -> io::Result<()> 
     let start = Instant::now();
     let basin =
         BasinTerrain::fixture(seed, mx, mz).map_err(|e| io::Error::other(format!("{e:?}")))?;
-    let elapsed = start.elapsed();
+    write_basin(&basin, seed, start.elapsed().as_micros(), dir)
+}
+
+/// Export an already generated basin without recreating its natural fields.
+/// seed_tag is a display tag only; S1 exports replace it with full WorldId.
+pub fn write_basin(
+    basin: &BasinTerrain,
+    seed_tag: u64,
+    generation_us: u128,
+    dir: &Path,
+) -> io::Result<()> {
     let (ox, oz) = basin.origin();
     fs::create_dir_all(dir)?;
     let mut f = BufWriter::new(File::create(dir.join("terrain.bin"))?);
@@ -19,7 +29,7 @@ pub fn write_fixture(seed: u64, mx: i32, mz: i32, dir: &Path) -> io::Result<()> 
     f.write_all(&(BASIN_SIDE as u32).to_le_bytes())?;
     f.write_all(&ox.to_le_bytes())?;
     f.write_all(&oz.to_le_bytes())?;
-    f.write_all(&seed.to_le_bytes())?;
+    f.write_all(&seed_tag.to_le_bytes())?;
     // 24 bytes per sample, little endian, no native padding.
     for s in basin.samples() {
         f.write_all(&s.natural_cm.to_le_bytes())?;
@@ -78,9 +88,9 @@ pub fn write_fixture(seed: u64, mx: i32, mz: i32, dir: &Path) -> io::Result<()> 
     fs::write(
         dir.join("basin-metrics.txt"),
         format!(
-            "fixture_seed={seed}\norigin_lattice={ox},{oz}\nsamples={}\ngeneration_us={}\nquality=0\n",
+            "fixture_seed={seed_tag}\norigin_lattice={ox},{oz}\nsamples={}\ngeneration_us={}\nquality=0\n",
             basin.samples().len(),
-            elapsed.as_micros()
+            generation_us
         ),
     )
 }
