@@ -1,0 +1,49 @@
+name: A03 actual 004 world preview
+on:
+  push:
+    branches: [work/a03-world-preview]
+  pull_request:
+    paths:
+      - experiments/agent-03/world-preview/**
+      - .github/workflows/a03-world-preview.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch immutable actual producer archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/Vasysik/strata/actions/artifacts/15549667377/zip > producer.zip
+          echo '18c8ee70a47a4157d58a4aad0f99053408b01315e8b8328c5ddecfe82dc37c1f  producer.zip' | sha256sum -c -
+      - name: Verify and package actual Rust bytes
+        run: python3 experiments/agent-03/world-preview/stage.py producer.zip site
+      - name: Install browser test dependencies
+        run: |
+          python3 -m pip install playwright==1.55.0
+          python3 -m playwright install --with-deps chromium firefox
+      - name: Chromium and Firefox actual preview
+        run: |
+          mkdir -p evidence
+          python3 -m http.server 8765 --directory site > evidence/http.log 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          for i in {1..20}; do curl -fsS http://127.0.0.1:8765/preview-receipt.json && break; sleep 1; done
+          python3 experiments/agent-03/world-preview/smoke.py http://127.0.0.1:8765/index.html evidence
+          git rev-parse HEAD > evidence/source.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a03-004-world-preview-evidence
+          path: evidence
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a03-004-world-preview-site
+          path: site
+          if-no-files-found: error
