@@ -333,17 +333,26 @@ impl BasinTerrain {
         epoch: u32,
         grade: Option<&GradeOverlay>,
     ) -> Result<i64, QueryError> {
-        let x0 = x.div_euclid(TILE_STEP_CM).checked_mul(TILE_STEP_CM)
+        let x0 = x
+            .div_euclid(TILE_STEP_CM)
+            .checked_mul(TILE_STEP_CM)
             .ok_or(QueryError::OutOfBounds)?;
-        let z0 = z.div_euclid(TILE_STEP_CM).checked_mul(TILE_STEP_CM)
+        let z0 = z
+            .div_euclid(TILE_STEP_CM)
+            .checked_mul(TILE_STEP_CM)
             .ok_or(QueryError::OutOfBounds)?;
-        let x1 = x0.checked_add(TILE_STEP_CM).ok_or(QueryError::OutOfBounds)?;
-        let z1 = z0.checked_add(TILE_STEP_CM).ok_or(QueryError::OutOfBounds)?;
+        let x1 = x0
+            .checked_add(TILE_STEP_CM)
+            .ok_or(QueryError::OutOfBounds)?;
+        let z1 = z0
+            .checked_add(TILE_STEP_CM)
+            .ok_or(QueryError::OutOfBounds)?;
         let height = |px, pz| {
             match grade {
                 Some(g) => self.query_with_grade(world, px, pz, epoch, 1, g),
                 None => self.query(world, px, pz, epoch, 0),
-            }.map(|s| i128::from(s.surface_y))
+            }
+            .map(|s| i128::from(s.surface_y))
         };
         let tx = i128::from(x.rem_euclid(TILE_STEP_CM));
         let tz = i128::from(z.rem_euclid(TILE_STEP_CM));
@@ -591,8 +600,14 @@ mod tests {
         let west = a.tile_with_grade(world.id, (-1, 0), 6, &grade).unwrap();
         let east = a.tile_with_grade(world.id, (0, 0), 6, &grade).unwrap();
         let b = build();
-        assert_eq!(b.tile_with_grade(world.id, (0, 0), 6, &grade).unwrap(), east);
-        assert_eq!(b.tile_with_grade(world.id, (-1, 0), 6, &grade).unwrap(), west);
+        assert_eq!(
+            b.tile_with_grade(world.id, (0, 0), 6, &grade).unwrap(),
+            east
+        );
+        assert_eq!(
+            b.tile_with_grade(world.id, (-1, 0), 6, &grade).unwrap(),
+            west
+        );
         for z in 0..11 {
             assert_eq!(west.heights[z * 11 + 10], east.heights[z * 11]);
         }
@@ -600,7 +615,11 @@ mod tests {
             let natural = a.query(world.id, x, 0, 6, 0).unwrap();
             let graded = a.query_with_grade(world.id, x, 0, 6, 1, &grade).unwrap();
             assert_eq!(graded.natural_y, natural.natural_y);
-            let delta = if (-2_000..2_000).contains(&x) { -300 } else { 0 };
+            let delta = if (-2_000..2_000).contains(&x) {
+                -300
+            } else {
+                0
+            };
             assert_eq!(graded.surface_y, natural.natural_y + delta);
             let early = a.query_with_grade(world.id, x, 0, 1, 1, &grade).unwrap();
             assert_eq!(early.surface_y, natural.natural_y);
@@ -613,7 +632,8 @@ mod tests {
         assert_eq!(revisions.delta_at(0, 0, 3), -300);
         assert_eq!(revisions.delta_at(0, 0, 4), 120);
         assert_eq!(
-            a.mesh_surface_y(world.id, 0, 1_000, 6, Some(&grade)).unwrap(),
+            a.mesh_surface_y(world.id, 0, 1_000, 6, Some(&grade))
+                .unwrap(),
             east.heights[11]
         );
         let mut overlapping = patch;
