@@ -1,3 +1,5 @@
+> **Archived C0 fixture:** do not use for C1 or production compatibility. C1 golden vectors and actual canonical implementation are owned by A01/A09, verified by A11.
+
 # A00 C0 conformance fixture (experimental)
 
 Run from repository root: `python3 experiments/agent-00/conformance.py -v`.
