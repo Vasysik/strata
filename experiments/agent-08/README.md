@@ -2,7 +2,7 @@
 
 No production protocol, no dependency on A09 durable messages, no deployment.
 Rust 1.70+ native node (standard library only); JS browser glue for real WebRTC.
-The 64-hex world string is a **fixture**, not a canonical genesis hash.
+The C1 world is the exact A01 golden development manifest, not a released world.
 Two independent processes hold ephemeral leases; clients register at both.
 There is no node-to-node federation yet: discovery works when peers share at
 least one bootstrap. No compulsory external STUN, TURN or account.
@@ -12,7 +12,7 @@ From this directory:
 ```sh
 cargo test --locked
 cargo build --locked
-WORLD=$(printf 'ab%.0s' $(seq 1 32))
+WORLD=921b08694aaaacf31288944d6e87a3c14b167a9d0f361b0c8d65958c3e0b511e
 ./target/debug/strata-a08-spike 8081 "$WORLD"
 # another terminal, same WORLD definition:
 ./target/debug/strata-a08-spike 8082 "$WORLD"
