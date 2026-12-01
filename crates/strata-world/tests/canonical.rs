@@ -88,7 +88,12 @@ fn arithmetic_and_bounds() {
         Err(Error::Coordinate)
     );
     assert_eq!(
-        grid_at(Grid::Region, &m, Coord::new(10).unwrap(), Coord::new(0).unwrap()),
+        grid_at(
+            Grid::Region,
+            &m,
+            Coord::new(10).unwrap(),
+            Coord::new(0).unwrap()
+        ),
         Err(Error::Coordinate)
     );
 }
@@ -122,7 +127,10 @@ fn grid_properties() {
         );
         assert_eq!(edge_id(&m, grid, (0, 0), (1, 1)), Err(Error::Edge));
     }
-    assert_eq!(grid_id(Grid::Region, &m, i64::MAX, 0), Err(Error::Coordinate));
+    assert_eq!(
+        grid_id(Grid::Region, &m, i64::MAX, 0),
+        Err(Error::Coordinate)
+    );
 }
 #[test]
 fn ordering_and_separation() {
