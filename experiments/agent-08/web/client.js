@@ -61,6 +61,13 @@ function readPose(s,p,m){
 let run=null, pos=[0,0], generation=0;
 const metrics=()=>({sent:0,received:0,poses:0,rejected:0,rtt:null,rtc:[]});
 function closePeer(s,id){const p=s.peers.get(id);if(!p)return;s.peers.delete(id);p.pc.close();}
+function failPeer(s,p,reason){
+  if(run!==s||s.peers.get(p.id)!==p)return;
+  const attempts=Math.min(6,(s.retry.get(p.id)?.attempts||0)+1);
+  if(!s.retry.has(p.id)&&s.retry.size>=128)s.retry.delete(s.retry.keys().next().value);
+  s.retry.set(p.id,{attempts,until:performance.now()+Math.min(8000,500*2**attempts)});
+  s.error=String(reason);closePeer(s,p.id);
+}
 function stop(){generation++;if(!run)return;const s=run;run=null;s.abort.abort();for(const id of s.peers.keys())closePeer(s,id);}
 async function start(){
   stop(); const g=generation;
@@ -75,7 +82,7 @@ async function start(){
     const iceServers=JSON.parse($("ice").value);if(!Array.isArray(iceServers)||iceServers.length>8)throw Error("Invalid ICE array");
     const relay=$("relay").checked;if(relay&&!iceServers.some(x=>[x.urls].flat().some(u=>typeof u==="string"&&/^turns?:/.test(u))))throw Error("TURN-only requires TURN configuration");
     // Session identifiers are deliberately not production identities.
-    run={world,manifest,keys,key,txControl:0n,txPose:0n,id:hex(16),token:hex(32),endpoints,ice:{iceServers,iceTransportPolicy:relay?"relay":"all"},abort:new AbortController(),peers:new Map(),desired:new Set(),online:new Map(),stats:metrics(),lastLease:0,error:"",started:performance.now()};
+    run={world,manifest,keys,key,txControl:0n,txPose:0n,retry:new Map(),id:hex(16),token:hex(32),endpoints,ice:{iceServers,iceTransportPolicy:relay?"relay":"all"},abort:new AbortController(),peers:new Map(),desired:new Set(),online:new Map(),stats:metrics(),lastLease:0,error:"",started:performance.now()};
     tick(run);
   }catch(e){$("status").textContent=String(e);}
 }
@@ -160,10 +167,13 @@ function wire(s,p,ch){
 }
 function peer(s,id,tx,initiator){
   if(s.peers.size>=MAX||s.peers.has(id)||!s.desired.has(id))return null;
-  const pc=new RTCPeerConnection(s.ice);
-  const p={id,tx,pc,created:performance.now(),hello:false,verified:false,proofSent:false,rxControl:-1n,rxPose:-1n,pending:0,chain:Promise.resolve(),last:0,rateAt:performance.now(),rate:0,poseRate:0,ping:null,prev:null,latest:null};
+  const retry=s.retry.get(id);
+  const turn=s.ice.iceServers.some(x=>[x.urls].flat().some(u=>typeof u==="string"&&/^turns?:/.test(u)));
+  const policy=s.ice.iceTransportPolicy==="relay"||(retry?.attempts&&turn)?"relay":"all";
+  const pc=new RTCPeerConnection({...s.ice,iceTransportPolicy:policy});
+  const p={id,tx,pc,policy,created:performance.now(),hello:false,verified:false,proofSent:false,rxControl:-1n,rxPose:-1n,pending:0,chain:Promise.resolve(),last:0,rateAt:performance.now(),rate:0,poseRate:0,ping:null,prev:null,latest:null};
   s.peers.set(id,p);
-  pc.onconnectionstatechange=()=>{if(s.peers.get(id)===p&&["failed","closed"].includes(pc.connectionState))closePeer(s,id);};
+  pc.onconnectionstatechange=()=>{if(s.peers.get(id)===p&&pc.connectionState==="failed")failPeer(s,p,"ICE failed");};
   pc.ondatachannel=e=>wire(s,p,e.channel);
   if(initiator){wire(s,p,pc.createDataChannel("control",{ordered:true}));wire(s,p,pc.createDataChannel("pose",{ordered:false,maxRetransmits:0}));}
   return p;
@@ -175,7 +185,7 @@ async function negotiate(s,p,kind,sdp){
     await gather(p.pc);
     if(run!==s||s.peers.get(p.id)!==p)return;
     await sendSignal(s,p,kind);
-  }catch(e){s.error=String(e);if(s.peers.get(p.id)===p)closePeer(s,p.id);}
+  }catch(e){failPeer(s,p,e);}
 }
 async function incoming(s,t){
   if(!t)return;
@@ -215,9 +225,9 @@ async function tick(s){
     for(const r of results)if(r.status==="fulfilled")await incoming(s,r.value);
     const now=performance.now();
     for(const [id,p] of s.peers){
-      if((!p.hello&&now-p.created>35000)||(p.hello&&now-(p.last||p.created)>5000)||p.pc.connectionState==="failed")closePeer(s,id);
+      if((!p.hello&&now-p.created>35000)||(p.hello&&now-(p.last||p.created)>5000)||p.pc.connectionState==="failed")failPeer(s,p,"peer expired or ICE failed");
     }
-    for(const id of s.desired)if(s.id<id&&!s.peers.has(id)){
+    for(const id of s.desired)if(s.id<id&&!s.peers.has(id)&&now>=(s.retry.get(id)?.until||0)){
       const p=peer(s,id,hex(16),true);if(p)void negotiate(s,p,"offer");
     }
   }catch(e){s.error=String(e);}
@@ -247,7 +257,7 @@ setInterval(async()=>{
         let pair=null;
         for(const v of stats.values())if(v.type==="transport"&&v.selectedCandidatePairId)pair=stats.get(v.selectedCandidatePairId);
         if(!pair)continue;
-        rows.push({peer:p.id,localType:stats.get(pair.localCandidateId)?.candidateType||null,remoteType:stats.get(pair.remoteCandidateId)?.candidateType||null,
+        rows.push({peer:p.id,policy:p.policy,localType:stats.get(pair.localCandidateId)?.candidateType||null,remoteType:stats.get(pair.remoteCandidateId)?.candidateType||null,
           bytesSent:pair.bytesSent??null,bytesReceived:pair.bytesReceived??null,rttMs:typeof pair.currentRoundTripTime==="number"?Math.round(pair.currentRoundTripTime*1000):null});
       }catch{}
     }
@@ -272,7 +282,7 @@ function render(){
     if(!p.hello||!p.latest||now-p.last>5000)continue;
     const t=Math.min(1,(now-p.last)/200);dot(p.prev[0]+(p.latest[0]-p.prev[0])*t,p.prev[1]+(p.latest[1]-p.prev[1])*t,"#77bb99");active++;
   }
-  $("status").textContent=s?JSON.stringify({id:s.id,world:s.world,pos,bootstrap:Object.fromEntries(s.online),neighbors:s.desired.size,connections:s.peers.size,active,authenticated:[...s.peers.values()].filter(p=>p.hello).length,protocol:"C1 binary RTC / experimental HTTP discovery",metrics:s.stats,error:s.error},null,2):"Disconnected";
+  $("status").textContent=s?JSON.stringify({id:s.id,world:s.world,pos,bootstrap:Object.fromEntries(s.online),neighbors:s.desired.size,connections:s.peers.size,active,authenticated:[...s.peers.values()].filter(p=>p.hello).length,retries:s.retry.size,protocol:"C1 binary RTC / experimental HTTP discovery",metrics:s.stats,error:s.error},null,2):"Disconnected";
   requestAnimationFrame(render);
 }
 render();
