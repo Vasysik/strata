@@ -1,5 +1,6 @@
 """Local integration test. Run cargo build --locked first; install playwright.
 Does not simulate different networks, TURN or packet loss."""
+import argparse
 import json
 import os
 import secrets
@@ -179,6 +180,77 @@ def federation():
             if proxy is not None:
                 proxy.close()
 
+def turn_only():
+    """Requires externally started local Compose; real selected relay pairs."""
+    user = os.environ["TURN_USER"]
+    password = os.environ["TURN_PASSWORD"]
+    ice = json.dumps([{"urls": ["turn:127.0.0.1:3478?transport=udp"],
+                       "username": user, "credential": password}])
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        pages = [browser.new_context().new_page() for _ in range(3)]
+        for page in pages:
+            page.on("pageerror", lambda e: print("PAGE ERROR", e, flush=True))
+            page.goto("http://127.0.0.1:8081")
+            page.fill("#ice", ice)
+            page.check("#relay")
+            page.click("#start")
+        states = [wait(page, lambda s: s["authenticated"] == 2 and
+                       s["active"] == 2 and len(s["metrics"]["rtc"]) == 2 and
+                       all(p["localType"] == "relay" and p["remoteType"] == "relay"
+                           for p in s["metrics"]["rtc"]), timeout=60)
+                  for page in pages]
+        print("TURN-only verified selected pairs", json.dumps(states), flush=True)
+        evidence = Path(os.environ.get("A08_EVIDENCE_DIR", str(ROOT / "evidence")))
+        evidence.mkdir(parents=True, exist_ok=True)
+        # Do not capture the credential textarea or retain credential values.
+        for page in pages:
+            page.fill("#ice", "[]")
+        pages[0].screenshot(path=str(evidence / "a08-turn.png"))
+        (evidence / "a08-turn.json").write_text(json.dumps(states, indent=2))
+        browser.close()
+
+
+def reject_bad_proof():
+    """A real WebRTC peer signs the wrong challenge in a separate test context."""
+    a = b = None
+    try:
+        a = launch(8081)
+        b = launch(8082)
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            good = browser.new_context().new_page()
+            bad_context = browser.new_context()
+            bad_context.add_init_script("""(() => {
+              const sign = SubtleCrypto.prototype.sign;
+              SubtleCrypto.prototype.sign = function(algorithm, key, data) {
+                if (algorithm === "Ed25519") return Promise.resolve(new Uint8Array(64).buffer);
+                return sign.call(this, algorithm, key, data);
+              };
+            })()""")
+            bad = bad_context.new_page()
+            for page in (good, bad):
+                page.goto("http://127.0.0.1:8081")
+                page.click("#start")
+            state = wait(good, lambda s: s["metrics"]["rejected"] > 0 and
+                         "bad signature" in s["error"], timeout=45)
+            assert state["authenticated"] == 0 and state["active"] == 0
+            print("invalid Ed25519 proof rejected", state, flush=True)
+            browser.close()
+    finally:
+        for p in (a, b):
+            if p is not None:
+                p.terminate()
+                p.wait()
+
+
 if __name__ == "__main__":
-    dual_bootstrap()
-    federation()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--turn", action="store_true")
+    args = parser.parse_args()
+    if args.turn:
+        turn_only()
+    else:
+        dual_bootstrap()
+        federation()
+        reject_bad_proof()
