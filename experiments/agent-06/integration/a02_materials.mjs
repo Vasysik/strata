@@ -97,11 +97,13 @@ export async function neutralAtlas(atlas) {
       roughness[i]=avg[3];
     }
   }
-  return {albedo,roughness,row:2,albedoSha256:await digest(albedo),
+  return {worldId:atlas.meta.world,sourceHash:atlas.meta.source_hash,
+    albedo,roughness,row:2,albedoSha256:await digest(albedo),
     roughnessSha256:await digest(roughness)};
 }
 
 export function texturedAtlas(atlas) {
-  return {albedo:atlas.albedo,roughness:atlas.roughness,row:atlas.meta.final_row,
+  return {worldId:atlas.meta.world,sourceHash:atlas.meta.source_hash,
+    albedo:atlas.albedo,roughness:atlas.roughness,row:atlas.meta.final_row,
     albedoSha256:atlas.meta.albedo.sha256,roughnessSha256:atlas.meta.roughness.sha256};
 }
