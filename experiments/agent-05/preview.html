@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STRATA A05 / generated building atlas</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#191c1e;color:#eee;font:16px system-ui}
+main{max-width:1100px;margin:auto;padding:20px}h1{font-size:24px}label{display:inline-block;margin:8px}
+select,a{font:inherit;color:#ddd;background:#292e30;padding:8px;border:1px solid #687174}
+img{display:block;width:100%;height:min(68vh,750px);object-fit:contain;background:#222}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+</style>
+<main><h1>STRATA / A05 generated architectural atlas</h1>
+<p>Actual Rust exports. Diagnostic floor plans, not a playable 3D client.</p>
+<label>Parcel <select id="parcel"><option>101</option><option>102</option><option>103</option></select></label>
+<label>View <select id="view"><option value="floor-0">Ground floor</option><option value="floor--1">Basement</option><option value="floor-1">Floor 2</option><option value="floor-2">Floor 3</option><option value="floor-3">Floor 4</option><option value="floor-4">Floor 5</option><option value="floor-5">Floor 6</option><option value="floor-6">Floor 7</option><option value="floor-7">Floor 8</option><option value="floor-8">Floor 9</option><option value="floor-9">Roof</option><option value="route-elevation">Stair route</option><option value="terrain-terrace">Terrain fixture</option></select></label>
+<nav><a id="obj">OBJ geometry</a><a id="colliders">Colliders CSV</a><a id="route">Route CSV</a><a id="portals">Portals CSV</a></nav>
+<p id="status" role="status">Loading generated artifact…</p>
+<img id="diagram" alt="Generated building plan">
+</main><script>
+"use strict";
+const el=id=>document.getElementById(id);
+function update(){
+ const base="parcel-"+el("parcel").value+"/",view=el("view").value;
+ el("status").textContent="Loading generated artifact…";
+ el("diagram").src=(view==="terrain-terrace"?"":base)+view+".svg";
+ for(const [id,file] of [["obj","building.obj"],["colliders","colliders.csv"],["route","route.csv"],["portals","portals.csv"]])el(id).href=base+file;
+}
+el("diagram").onload=()=>{el("status").textContent="Generated artifact loaded";};
+el("diagram").onerror=()=>{el("status").textContent="Missing export: run the Rust generator first";};
+el("parcel").onchange=el("view").onchange=update;update();
+</script></html>
