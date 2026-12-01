@@ -41,6 +41,7 @@ with sync_playwright() as pw:
         assert audit["albedoSha256"]==meta["albedoSha256"]
         assert audit["roughnessSha256"]==meta["roughnessSha256"]
         (args.output/"gpu-audit.json").write_text(json.dumps(audit,indent=2)+"\n")
+        (args.output/"renderer-sources.json").write_text(json.dumps(audit["sourceCatalog"],indent=2)+"\n")
     page.screenshot(path=str(args.output/"combined-approach.png"))
     page.locator("canvas").screenshot(path=str(args.output/"culled.png"))
     baseline=browser.new_page(viewport={"width":1312,"height":920},device_scale_factor=1)

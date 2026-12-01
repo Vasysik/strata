@@ -461,6 +461,7 @@ const api={
   const target=backend, revision=state.sceneRevision??0;
   const snapshot=chunks.slice(), worldId=manifest.worldId;
   const raw=target.readback();
+  const expectedAtlas=atlas, expectedVerts=verts;
   const batches=[];
   for(const c of snapshot){
    const bytes=raw.data.subarray(c.first*28,(c.first+c.count)*28);
@@ -475,10 +476,23 @@ const api={
    batches.push({kind:c.kind,sourceHash:c.sourceHash,origin:c.origin.map(String),count:c.count,sha256:hash,materials});
   }
   const albedoSha256=await sha(raw.albedo),roughnessSha256=await sha(raw.roughness);
+  if(albedoSha256!==await sha(expectedAtlas.albedo)||roughnessSha256!==await sha(expectedAtlas.roughness)||
+     await sha(raw.data)!==await sha(new Uint8Array(expectedVerts.buffer)))throw Error("GPU readback differs from upload");
   if(disposed||updating||backend!==target||(state.sceneRevision??0)!==revision)throw Error("Stale GPU audit");
-  if(albedoSha256!==await sha(atlas.albedo)||roughnessSha256!==await sha(atlas.roughness)||
-     await sha(raw.data)!==await sha(new Uint8Array(verts.buffer)))throw Error("GPU readback differs from upload");
-  return {worldId,backend:target.name,revision,meshBytes:raw.data.length,batches,albedoSha256,roughnessSha256};
+  const planHashes=new Set(batches.filter(b=>b.kind===4).map(b=>b.sourceHash));
+  if(planHashes.size!==1)throw Error("S1 GPU audit requires exactly one BuildingPlan");
+  const tileHashes={};
+  for(const b of batches.filter(b=>b.kind===10)){
+   const [x,y,z]=b.origin.map(BigInt);
+   if(y!==0n||x%10000n||z%10000n)throw Error("GPU terrain origin");
+   const key=(x/10000n)+","+(z/10000n);
+   if(key in tileHashes)throw Error("Duplicate GPU terrain tile");
+   tileHashes[key]=b.sourceHash;
+  }
+  if(!Object.keys(tileHashes).length)throw Error("GPU terrain missing");
+  return {worldId,backend:target.name,revision,meshBytes:raw.data.length,batches,albedoSha256,roughnessSha256,
+          sourceCatalog:{worldId,planHash:[...planHashes][0],tileHashes}};
+
  },
  setCamera,
  setQuality(width){

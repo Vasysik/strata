@@ -115,7 +115,7 @@ export async function projectScene(w, spec) {
             for(let i=0;i<data.length;i+=7)for(let k=0;k<3;k++){
                 min[k]=Math.min(min[k],data[i+k]);max[k]=Math.max(max[k],data[i+k]);
             }
-            chunks.push({slot:chunks.length,first:floats/7,count:data.length/7,origin,min,max,kind:entry.kind,sourceHash:entry.sourceHash});
+            chunks.push({slot:chunks.length,first:floats/7,count:data.length/7,origin,min,max,kind:entry.kind===6?entry.source.kind:entry.kind,sourceHash:entry.sourceHash});
             parts.push(data);floats+=data.length;
         }
     }
