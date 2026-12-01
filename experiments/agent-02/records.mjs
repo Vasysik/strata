@@ -71,6 +71,10 @@ function readGPU(w, length) {
     if(offset!==length)throw Error("Trailing projected bytes");
     return out;
 }
+// Tile-local 1m repeat phase: integer modulo before conversion to float.
+export function worldUvPhase(origin) {
+    return origin.map(v=>Number((v%100n+100n)%100n)*.01);
+}
 export async function projectScene(w, spec) {
     if(!spec||!Array.isArray(spec.records)||spec.records.length<1||spec.records.length>64)throw Error("Invalid scene records");
     const manifest=await verifyManifest(spec.manifest,spec.worldId);
@@ -111,7 +115,7 @@ export async function projectScene(w, spec) {
             for(let i=0;i<data.length;i+=7)for(let k=0;k<3;k++){
                 min[k]=Math.min(min[k],data[i+k]);max[k]=Math.max(max[k],data[i+k]);
             }
-            chunks.push({slot:chunks.length,first:floats/7,count:data.length/7,origin,min,max});
+            chunks.push({slot:chunks.length,first:floats/7,count:data.length/7,origin,min,max,kind:entry.kind,sourceHash:entry.sourceHash});
             parts.push(data);floats+=data.length;
         }
     }

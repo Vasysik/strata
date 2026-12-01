@@ -82,7 +82,7 @@ fn terrain(r: &mut Reader<'_>, source: Id, id: Id, limits: Limits) -> Result<Mes
         heights,
         material,
     }
-    .mesh(source, id, 1, limits)
+    .mesh(source, id, 0, limits)
 }
 
 fn mesh(r: &mut Reader<'_>, source: Id, limits: Limits) -> Result<MeshBatch, Error> {
