@@ -5,28 +5,18 @@ const $=id=>document.getElementById(id),menu=$('menu'),canvas=$('view'),input=in
 const kind=['','Поселение','Промышленность','Магистраль','Улица','Участок','Строительство','Реконструкция','Закрытие','Упадок'];
 const causes=['','Пригодность территории','Спрос','Ресурсы','Доступность','Обслуживание','Истощение','Замещение'];
 const objectives=['Ожидание появления','Исследуйте улицу и найдите вход','Войдите на лестницу','Поднимитесь к комнате','Изучите историческую находку','Запишите наблюдение в блокнот','Вернитесь через проход','Спуститесь по лестнице','Выйдите наружу','Вернитесь на улицу','Маршрут завершён'];
-let runtime,bound,run=M.newRun(),playing=false,entered=false,last=0,locked=false,drag=null,sound=false,lastFoot=null,walk=0,storageBlocked=false,stored=[],cellSet=new Set(),lastSample=null,qaTrace=[],qaOverflow=false;
+let runtime,bound,run=M.newRun(),playing=false,entered=false,last=0,locked=false,drag=null,sound=false,lastFoot=null,walk=0,storageBlocked=false,saving=false,notebook=null,stored=[],cellSet=new Set(),lastSample=null,qaTrace=[],qaOverflow=false;
 let settings={fov:60,quality:320,volume:.35,contrast:false,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,subtitles:true,keys:['KeyW','KeyA','KeyS','KeyD']};
 function add(list,text){const li=document.createElement('li');li.textContent=text;list.append(li);}
 function status(text){$('status').textContent=text;}
 function error(text){$('error').textContent=text;}
-function localKey(){return 'strata:a10:s1:drafts:'+bound.world;}
-function loadLocal(){
- try{const raw=localStorage.getItem(localKey());if(raw!==null){if(raw.length>250000)throw Error('Storage limit');const v=JSON.parse(raw);
- if(!Array.isArray(v)||v.length>128||v.some(n=>!n||n.world!==bound.world||n.parcel!==bound.parcel||n.history!==bound.history.at(-1).id||n.status!=='unsigned-local-draft'||!Array.isArray(n.feet)||n.feet.length!==3||!n.feet.every(Number.isSafeInteger)||typeof n.text!=='string'||!n.text.trim()||new TextEncoder().encode(n.text).length>998||/[\u0000-\u001f\u007f-\u009f]/.test(n.text)))throw Error('Invalid drafts');stored=v.map(n=>({world:n.world,parcel:n.parcel,history:n.history,feet:[...n.feet],text:n.text,status:n.status}));}}
- catch{storageBlocked=true;$('storage').textContent='Локальные данные повреждены или недоступны; исходная запись сохранена без изменений.';}
-}
-function persist(){
- if(!bound||storageBlocked)return false;
- try{localStorage.setItem(localKey(),JSON.stringify(stored));$('storage').textContent='Черновики сохранены локально. Подписанных событий: 0.';return true;}
- catch{$('storage').textContent='Запись не подтверждена. Экспортируйте блокнот.';return false;}
-}
+function storageStatus(){ $('storage').textContent='Подписано и сохранено локально: '+stored.length+'. Реплицировано: 0. Сеть отключена.'; }
 const cell=p=>Math.floor(p[0]/10000)+','+Math.floor(p[2]/10000);
 function showMap(){const p=run.feet,grid=$('map');grid.replaceChildren();if(!p){$('map-info').textContent='Сначала войдите в мир.';return;}
  const [cx,cz]=cell(p).split(',').map(Number),marked=new Set(stored.map(n=>cell(n.feet)));$('map-info').textContent='Посещено '+cellSet.size+' клеток · X '+p[0]+' / Z '+p[2]+' см';
  for(let z=cz-5;z<=cz+5;z++)for(let x=cx-5;x<=cx+5;x++){const k=x+','+z,e=document.createElement('span');if(cellSet.has(k))e.classList.add('seen');if(marked.has(k)){e.classList.add('marker');e.textContent='•';}if(x===cx&&z===cz){e.classList.add('here');e.textContent='@';}grid.append(e);}
 }
-function showNotes(){const list=$('notes');list.replaceChildren();for(const n of stored)add(list,'['+n.feet.join(', ')+' см] '+n.text+' · локальный черновик');$('save-note').disabled=!bound||!run.discovered||run.phase<5||stored.length>=128;}
+function showNotes(){const list=$('notes');list.replaceChildren();for(const n of stored)add(list,'['+n.feet.join(', ')+' см] '+n.text+' · подписано локально · реплик 0');$('save-note').disabled=!bound||!notebook||storageBlocked||saving||!run.discovered||run.room!==bound.route.room||run.phase<5||run.notes.length>=128;}
 function showHistory(){const list=$('history');list.replaceChildren();if(!run.discovered){add(list,'Свидетельства открываются при посещении комнаты.');return;}for(const e of bound.history)add(list,e.era+' ('+e.year+') · '+kind[e.kind]+' · '+causes[e.cause]+' · '+e.id);}
 function showSettings(){for(const k of ['fov','quality','volume'])$(k).value=settings[k];for(const k of ['contrast','reduced','subtitles'])$(k).checked=settings[k];settings.keys.forEach((v,i)=>$('key'+i).value=v);}
 function tab(name){for(const x of menu.querySelectorAll('section'))x.hidden=x.id!=='tab-'+name;if(name==='atlas')showMap();if(name==='notebook')showNotes();if(name==='history')showHistory();if(name==='settings')showSettings();$('route-status').textContent=objectives[run.phase];}
@@ -36,7 +26,7 @@ function safePause(name='home'){
  audio.updateS1(settings,true,null);if(!menu.open)menu.showModal();$('play').textContent=entered?'ПРОДОЛЖИТЬ':'ВОЙТИ В МИР';tab(name);
 }
 function play(){
- if(!bound||!runtime||$('play').disabled)return;
+ if(!bound||!runtime||saving||$('play').disabled)return;
  try{runtime.setQuality(settings.quality);input.enable();runtime.resume();entered=true;playing=true;last=0;lastFoot=null;walk=0;if(menu.open)menu.close();$('hud').hidden=false;$('touch').hidden=false;canvas.focus();if(!matchMedia('(pointer:coarse)').matches){try{canvas.requestPointerLock?.()?.catch?.(()=>{});}catch{}}}
  catch(e){safePause();error(e.message);}
 }
@@ -60,8 +50,19 @@ canvas.addEventListener('pointermove',e=>{if(drag?.id===e.pointerId&&playing){in
 for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,e=>{if(drag?.id===e.pointerId)drag=null;});
 for(const b of document.querySelectorAll('[data-action]')){b.addEventListener('pointerdown',e=>{if(!playing)return;e.preventDefault();b.setPointerCapture(e.pointerId);input.pointer(e.pointerId,b.dataset.action);});for(const type of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(type,e=>input.release(e.pointerId));}
 $('discover').onclick=()=>{try{run=M.discover(bound,run);safePause('history');}catch(e){safePause();error(e.message);}};
-$('note-form').onsubmit=e=>{e.preventDefault();try{if(stored.length>=128)throw Error('Блокнот заполнен');run=M.note(bound,run,$('note').value);stored.push(run.notes.at(-1));persist();$('note').value='';showNotes();error('');}catch(e){error(e.message);}};
-$('export').onclick=()=>{if(!bound)return;const url=URL.createObjectURL(new Blob([JSON.stringify({world:bound.world,notes:stored},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='strata-s1-drafts.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+$('note-form').onsubmit=async e=>{
+ e.preventDefault();if(saving||storageBlocked||!notebook||playing||run.room!==bound?.route.room)return;
+ let next;try{next=M.note(bound,run,$('note').value);}catch(e){error(e.message);return;}
+ const draft=next.notes.at(-1);saving=true;showNotes();$('play').disabled=true;
+ try{
+  const committed=await notebook.append(draft.feet,draft.text);
+  // Only successful A09 IDB transaction completion advances the route. No unsigned fallback.
+  stored.push(committed);run={...next,notes:[...next.notes.slice(0,-1),committed]};
+  $('note').value='';storageStatus();error('');
+ }catch(e){storageBlocked=true;$('storage').textContent='Подписанное сохранение не подтверждено. Перезагрузите, чтобы проверить локальную историю.';error(e.message);}
+ finally{saving=false;$('play').disabled=false;showNotes();$('route-status').textContent=objectives[run.phase];}
+};
+$('export').onclick=()=>{if(!bound||saving)return;const url=URL.createObjectURL(new Blob([JSON.stringify({world:bound.world,replicated:0,notes:stored},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='strata-s1-signed-notebook.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 function frame(now){
  if(playing){
   try{const sample=input.sample(last?Math.round((now-last)*1e6):0);last=now;
@@ -89,11 +90,11 @@ async function boot(){
   const expected=M.bind(scene,graph);
   const sameHashes=(a,b)=>a.length===b.length&&a.every(v=>b.includes(v));
   if(actual.world!==scene.world||bound.planHash!==expected.planHash||bound.parcel!==expected.parcel||bound.building!==expected.building||actual.materials.atlasHash!==scene.materials.atlasHash||!sameHashes(actual.render.terrainHashes,scene.render.terrainHashes)||['entryPortal','stairPortal','roomPortal','room'].some(k=>bound.route[k]!==expected.route[k])||bound.route.spawnFeet.some((v,i)=>v!==expected.route.spawnFeet[i]))throw Error('Loaded producer scene differs from packaged scene');
-  const v=runtime.initialView?.();if(v)input.orient(v.yaw,v.pitch);runtime.pause();loadLocal();showSettings();$('play').disabled=false;status('Rust/WASM · WebGL2 · offline. Сеть не подключена.');$('storage').textContent=storageBlocked?$('storage').textContent:'Локальный блокнот; A09 не подключён.';
- }catch(e){try{runtime?.pause?.();}catch{}bound=null;status('S1 недоступен: отсутствует или несовместима обязательная подсистема.');error(e.message);$('play').disabled=true;}
+  const v=runtime.initialView?.();if(v)input.orient(v.yaw,v.pitch);runtime.pause();notebook=await runtime.openNotebook();stored=await notebook.pending();showSettings();$('play').disabled=false;status('Rust/WASM · WebGL2 · offline. Сеть не подключена.');storageStatus();
+ }catch(e){try{notebook?.close();runtime?.dispose?.();}catch{}bound=null;status('S1 недоступен: отсутствует или несовместима обязательная подсистема.');error(e.message);$('play').disabled=true;}
  requestAnimationFrame(frame);
 }
 // Read-only evidence probe, enabled only for QA. It cannot change inputs, pose or route.
 const qaEnabled=new URLSearchParams(location.search).get('qa')==='1';
-if(qaEnabled){window.STRATA_S1_TRACE=()=>({overflow:qaOverflow,samples:qaTrace.map(s=>({...s,feet:[...s.feet],crossings:s.crossings.map(e=>({...e}))}))});window.STRATA_S1_QA=()=>({ready:!!bound,playing,world:bound?.world??null,planHash:bound?.planHash??null,phase:run.phase,feet:run.feet?[...run.feet]:null,tick:run.lastTick,view:lastSample?{...lastSample}:null,room:run.room,engine:runtime?.evidence?.()??null,notes:stored.length});}
+if(qaEnabled){window.STRATA_S1_TRACE=()=>({overflow:qaOverflow,samples:qaTrace.map(s=>({...s,feet:[...s.feet],crossings:s.crossings.map(e=>({...e}))}))});window.STRATA_S1_QA=()=>({ready:!!bound&&!!notebook,playing,world:bound?.world??null,planHash:bound?.planHash??null,phase:run.phase,feet:run.feet?[...run.feet]:null,tick:run.lastTick,view:lastSample?{...lastSample}:null,room:run.room,engine:runtime?.evidence?.()??null,notes:stored.length,signed:stored.map(n=>({id:n.id,counter:n.counter,frameHex:n.frameHex,replicated:n.replicated})),replicated:0});window.STRATA_S1_GPU_AUDIT=()=>runtime.auditGpu();}
 boot();

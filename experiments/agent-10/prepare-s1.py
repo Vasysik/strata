@@ -6,6 +6,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+import struct
 from collections import deque
 from pathlib import Path
 from s1_provenance import require_exact_terrain
@@ -117,6 +118,15 @@ def prepare(args):
     plan_hash=projection["plan"]["sourceHash"]
     need(world==rm["worldId"] and plan_hash==plans[0]["sourceHash"],"A01/A02 source mismatch")
     need(sorted(t["sourceHash"] for t in projection["tiles"])==sorted(t["sourceHash"] for t in tiles),"A01/A02 tile mismatch")
+    # A01's external official manifest artifact, never A09's diagnostic genesis.
+    genesis=args.manifest.resolve().parent
+    receipt=document(genesis/"build.json")
+    need(manifest[16:32]==b"STRATA-S1-DEV001" and receipt["stage"]=="s1-dev-candidate" and receipt["world_id"]==world and
+         receipt["generator_digest"]==sha(read(args.generator)) and receipt["parameter_digest"]==sha(read(args.parameters)) and
+         read(genesis/"world-id.txt")==bytes(world+"\n","ascii"),"A01 official genesis receipt mismatch")
+    checks={name:sha(read(genesis/name)) for name in ("build.json","generator.txt","manifest.bin","params.txt","world-id.txt")}
+    need((genesis/"SHA256SUMS").read_text()=="".join(h+"  "+name+"\n" for name,h in checks.items()),"A01 genesis checksum list mismatch")
+    need(read(genesis/"generator.txt")==read(args.generator) and read(genesis/"params.txt")==read(args.parameters),"A01 external commitment bytes mismatch")
     history=document(args.history)
     handoff=document(args.handoff)
     need(history["schema"]=="a04-s1-v2" and history["world"]==world and history["manifest"]==manifest.hex() and handoff["world"]==world and handoff["manifest"]==manifest.hex() and handoff["parcel"]==projection["parcel"] and handoff["history"]==projection["history"],"A04 canonical handoff mismatch")
@@ -142,6 +152,31 @@ def prepare(args):
     for k in ("worldId","sourceHash","origin","components","portals"):
         need(native["plan"][k]==projection["plan"][k],"A05 native plan mismatch: "+k)
     catalog=require_exact_terrain(projection,native,document(b/"renderer-sources-native.json"),handoff)
+    # Independently hash actual A05 native GPU material streams, not A02 declarations.
+    expected=[]
+    seen=set()
+    for row in csv.DictReader((b/"mesh-batches.csv").read_text().splitlines()):
+        kind={"building":4,"terrain":10}[row["kind"]]
+        key=(kind,int(row["chunk_x"]),int(row["chunk_z"]))
+        need(key not in seen and len(seen)<64,"duplicate/oversized native mesh catalog")
+        seen.add(key)
+        name=row["gpu_material"]
+        need(Path(name).name==name,"unsafe A05 stream path")
+        raw=read(b/name,8_000_000)
+        count=int(row["indices"])
+        need(count>0 and count%3==0 and len(raw)==count*28,"A05 GPU stream shape")
+        source=row["source_hash"]
+        need(source==(plan_hash if kind==4 else catalog.get(f"{key[1]},{key[2]}")),"A05 GPU stream source")
+        materials={}
+        for i in range(24,len(raw),28):
+            v=struct.unpack_from("<f",raw,i)[0]
+            need(v in (1,2,3,4,5,6),"A05 GPU material")
+            k=str(int(v)); materials[k]=materials.get(k,0)+1
+        expected.append(dict(kind=kind,sourceHash=source,origin=[row["origin_"+k] for k in "xyz"],count=count,sha256=sha(raw),materials=materials))
+    def batch_key(e):
+        return (e["kind"],e["sourceHash"],tuple(e["origin"]),e["count"],e["sha256"])
+    need(expected and sorted(map(batch_key,expected))==sorted(map(batch_key,rm["expectedBatches"])),"A05/A02 independent GPU batch metadata mismatch")
+    need({f"{x},{z}" for k,x,z in seen if k==10}==set(catalog) and any(k==4 for k,_,_ in seen),"incomplete A05 GPU streams")
     sources=sorted(catalog.values())
     side=dict(world=world,planHash=plan_hash,terrainHashes=sources)
     scene=dict(stage="s1-offline",world=world,manifestVerified=True,planHash=plan_hash,parcel=projection["parcel"],history=projection["history"],building=projection["building"],render=side,physics=side,
@@ -170,6 +205,9 @@ def prepare(args):
     shutil.copyfile(args.physics_wasm,out/"physics"/"strata_a07_controller.wasm")
     for src,dst in [(args.manifest,"manifest.bin"),(args.generator,"generator.txt"),(args.parameters,"params.txt"),(args.materials/"acoustics.json","acoustics.json"),(HERE/"runtime.mjs","runtime.mjs"),(HERE/"s1-route-tracker.mjs","s1-route-tracker.mjs")]:
         shutil.copyfile(src,out/dst)
+    (out/"genesis.json").write_text(json.dumps(receipt))
+    (out/"gpu-expected.json").write_text(json.dumps(expected))
+    shutil.copyfile(HERE/"s1-gpu-audit.mjs",out/"s1-gpu-audit.mjs")
     (out/"history.json").write_text(json.dumps(history,ensure_ascii=False))
     (out/"scene.json").write_text(json.dumps(scene,ensure_ascii=False,indent=2))
     (out/"physics.json").write_text(json.dumps(projection,ensure_ascii=False))

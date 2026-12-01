@@ -6,6 +6,8 @@ import {cameraFromA07} from './render/camera.mjs';
 import {verifyManifest,sha} from './render/records.mjs';
 import {createScenePhysics} from './physics/scene.mjs';
 import {createRouteTracker} from './s1-route-tracker.mjs';
+import {checkGpuAudit} from './s1-gpu-audit.mjs';
+import {openNotebook} from './s1-notebook.mjs';
 
 const need=(ok,message)=>{if(!ok)throw Error(message);};
 const sameSet=(a,b)=>a.length===b.length&&new Set(a).size===a.length&&a.every(v=>b.includes(v));
@@ -22,9 +24,9 @@ const cd=a=>{need(Number.isFinite(a),'Invalid angle');const v=a*18000/Math.PI,f=
 const yawCd=a=>(cd(a)+18000+36000)%36000-18000;
 const pitchCd=a=>Math.max(-9000,Math.min(9000,cd(a)));
 export async function openS1({canvas,scene}){
- const [{scene:renderScene,camera},physics,acoustic]=await Promise.all([
+ const [{scene:renderScene,camera},physics,acoustic,expectedBatches,genesis]=await Promise.all([
   loadScene(new URL('./render/scene.json',import.meta.url)),
-  json('./physics.json',32*1024*1024),json('./acoustics.json',2*1024*1024)
+  json('./physics.json',32*1024*1024),json('./acoustics.json',2*1024*1024),json('./gpu-expected.json',1000000),json('./genesis.json',100000)
  ]);
  need(physics.worldId===renderScene.worldId&&physics.worldId===scene.world,'Producer WorldId mismatch');
  const read=async(path,max)=>{const r=await fetch(new URL(path,import.meta.url),{redirect:'error'});need(r.ok&&r.body,'Missing '+path);
@@ -32,6 +34,7 @@ export async function openS1({canvas,scene}){
   const b=new Uint8Array(n);let off=0;for(const p of parts){b.set(p,off);off+=p.length;}return b;};
  const [manifest,generator,parameters]=await Promise.all([read('./manifest.bin',160),read('./generator.txt',2*1024*1024),read('./params.txt',2*1024*1024)]);
  await verifyManifest(manifest,scene.world);
+ need(genesis.stage==='s1-dev-candidate'&&genesis.world_id===scene.world&&genesis.generator_digest===await sha(generator)&&genesis.parameter_digest===await sha(parameters)&&new TextDecoder().decode(manifest.subarray(16,32))==='STRATA-S1-DEV001','Official external S1 genesis required');
  need(await sha(manifest)===await sha(renderScene.manifest),'A02 manifest bytes differ');
  const hex=b=>Array.from(b,v=>v.toString(16).padStart(2,'0')).join('');
  need(await sha(generator)===hex(manifest.subarray(64,96))&&await sha(parameters)===hex(manifest.subarray(96,128)),'Manifest commitments differ');
@@ -43,19 +46,11 @@ export async function openS1({canvas,scene}){
  // A02 current camera API fixes vertical FOV at 60 degrees; never fake adjustment.
  const renderer=await createRenderer(canvas,{wasmUrl:new URL('./render/strata_a02.wasm',import.meta.url),scene:renderScene,camera,backend:'webgl'});
  try{
-  // Wait for A02 to report actual projected/uploaded source hashes after drawing.
-  const expected=[physics.plan.sourceHash,...physics.tiles.map(t=>t.sourceHash)];
-  let stats;
-  for(let i=0;i<180;i++){
-   await new Promise(resolve=>requestAnimationFrame(resolve));stats=renderer.getStats();
-   if(stats.ready&&stats.frames>0&&Array.isArray(stats.sourceHashes))break;
-  }
-  need(stats?.ready&&stats.worldId===physics.worldId&&stats.frames>0&&stats.drawCalls>0&&stats.triangles>0&&stats.gpuMeshBytes>0&&sameSet(stats.sourceHashes,expected)&&stats.gpuAtlasBytes===416160,'A02 actual source/atlas mismatch');
-  const actualTiles=physics.tiles.filter(t=>stats.sourceHashes.includes(t.sourceHash));
-  const tileHashes=Object.fromEntries(actualTiles.map(t=>[t.chunk.join(','),t.sourceHash]));
-  need(Object.keys(tileHashes).length===physics.tiles.length,'Missing rendered terrain');
+  // A02 reads actual uploaded vertex/texture bytes. A05 streams are independent evidence.
+  const audit=async()=>{const a=await renderer.auditGpu();checkGpuAudit(a,expectedBatches,physics,renderScene.atlas);return a;};
+  let gpu=await audit();
   const sim=await createScenePhysics(new URL('./physics/strata_a07_controller.wasm',import.meta.url));
-  const initial=sim.load(physics,{worldId:stats.worldId,planHash:physics.plan.sourceHash,tileHashes});
+  const initial=sim.load(physics,gpu.sourceCatalog);
   need(initial.recoveries===0n&&initial.droppedEvents===0n,'A07 invalid initial scene');
   const recovery=initial.recoveries,dropped=initial.droppedEvents,tracker=createRouteTracker(physics.plan,scene.route);
   let pose=initial,last=null,paused=true,lastInput={yaw:camera.yawCd,pitch:camera.pitchCd};
@@ -79,10 +74,12 @@ export async function openS1({canvas,scene}){
          grounded:s.grounded,material:s.material,acoustic:audio};return last;
   }
   return {
-   metadata(){const side={world:stats.worldId,planHash:physics.plan.sourceHash,terrainHashes:actualTiles.map(t=>t.sourceHash)};
+   metadata(){const side={world:gpu.sourceCatalog.worldId,planHash:gpu.sourceCatalog.planHash,terrainHashes:Object.values(gpu.sourceCatalog.tileHashes)};
     return {stage:'s1-offline',world:physics.worldId,manifestVerified:true,planHash:physics.plan.sourceHash,
      building:physics.building,parcel:physics.parcel,history:physics.history,render:side,physics:{...side},
-     materials:{world:acoustic.world,planHash:acoustic.source_hash,atlasHash:renderScene.atlas.albedoSha256},route:scene.route};},
+     materials:{world:acoustic.world,planHash:acoustic.source_hash,atlasHash:gpu.albedoSha256},route:scene.route};},
+   openNotebook(){return openNotebook(manifest,physics.worldId,physics,scene.route.room);},
+   async auditGpu(){gpu=await audit();return structuredClone(gpu);},
    initialView(){return {yaw:camera.yawCd*Math.PI/18000,pitch:camera.pitchCd*Math.PI/18000};},
    advance(sample){
     need(!paused,'Controller paused');
@@ -92,7 +89,7 @@ export async function openS1({canvas,scene}){
     return convert(pose);
    },
    draw(){const s=renderer.getStats();need(s.ready,'A02 renderer unavailable');setEye(pose);},
-   evidence(){const s=renderer.getStats();return {backend:s.backend,frames:s.frames,triangles:s.triangles,gpuMeshBytes:s.gpuMeshBytes,gpuAtlasBytes:s.gpuAtlasBytes,sourceHashes:s.sourceHashes,eyeCm:cameraFromA07(physics.worldId,physics.origin,pose,lastInput.yaw,lastInput.pitch).eyeCm.map(String),grounded:pose.grounded,recoveries:String(pose.recoveries),droppedEvents:String(pose.droppedEvents)};},
+   evidence(){const s=renderer.getStats();return {backend:s.backend,frames:s.frames,triangles:s.triangles,gpuMeshBytes:s.gpuMeshBytes,gpuAtlasBytes:s.gpuAtlasBytes,sourceHashes:[gpu.sourceCatalog.planHash,...Object.values(gpu.sourceCatalog.tileHashes)],gpuAuditRevision:gpu.revision,eyeCm:cameraFromA07(physics.worldId,physics.origin,pose,lastInput.yaw,lastInput.pitch).eyeCm.map(String),grounded:pose.grounded,recoveries:String(pose.recoveries),droppedEvents:String(pose.droppedEvents)};},
    pause(){paused=true;sim.advance(0,{focused:false,yaw:lastInput.yaw,pitch:lastInput.pitch});renderer.pause(true);},
    resume(){paused=false;renderer.pause(false);},
    setQuality(width){renderer.setQuality(width);},

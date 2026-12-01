@@ -6,8 +6,8 @@ import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {s1} from './s1-state.mjs';
 const here=dirname(fileURLToPath(import.meta.url)),repo=resolve(here,'../..');
-const [sourceArg,outputArg,legacyArg]=process.argv.slice(2);
-if(!sourceArg||!outputArg||!legacyArg)throw Error('Usage: node stage-s1.mjs PRODUCER_BUNDLE NEW_OUTPUT_DIRECTORY VERIFIED_LEGACY_SITE');
+const [sourceArg,outputArg,legacyArg,a09Arg]=process.argv.slice(2);
+if(!sourceArg||!outputArg||!legacyArg||!a09Arg)throw Error('Usage: node stage-s1.mjs PRODUCER_BUNDLE NEW_OUTPUT_DIRECTORY VERIFIED_LEGACY_SITE VERIFIED_A09_SITE');
 const source=await realpath(sourceArg),out=resolve(outputArg);
 if(out===source||out.startsWith(source+sep)||source.startsWith(out+sep))throw Error('Bundle and output must be separate');
 const digest=b=>createHash('sha256').update(b).digest('hex');
@@ -22,10 +22,10 @@ async function bytes(path,limit){
 const receipt=JSON.parse((await bytes('bundle.json',1000000)).toString('utf8'));
 if(receipt.stage!=='s1-offline-candidate'||!receipt.producers||!receipt.files||typeof receipt.files!=='object')throw Error('Expected producer bundle receipt');
 for(const agent of ['A01','A02','A03','A04','A05','A06','A07'])if(!/^[a-f0-9]{40}$/.test(receipt.producers[agent]||''))throw Error('Missing producer SHA '+agent);
-for(const p of ['scene.json','history.json','manifest.bin','generator.txt','params.txt','runtime.mjs'])if(!Object.hasOwn(receipt.files,p))throw Error('Missing S1 producer output '+p);
+for(const p of ['scene.json','history.json','manifest.bin','generator.txt','params.txt','runtime.mjs','genesis.json','gpu-expected.json','s1-gpu-audit.mjs'])if(!Object.hasOwn(receipt.files,p))throw Error('Missing S1 producer output '+p);
 const files=Object.entries(receipt.files);
 if(files.length>256||!['render/strata_a02.wasm','physics/strata_a07_controller.wasm','render/camera.mjs','physics.json','acoustics.json','s1-route-tracker.mjs'].every(p=>Object.hasOwn(receipt.files,p)))throw Error('Missing actual WASM payload or excess assets');
-const reserved=new Set(['index.html','build.json','bundle.json','s1-app.mjs','s1-state.mjs','s1-input.mjs','audio.mjs','legacy']);
+const reserved=new Set(['index.html','build.json','bundle.json','s1-app.mjs','s1-state.mjs','s1-input.mjs','audio.mjs','legacy','storage','s1-notebook.mjs']);
 let total=0;const loaded=new Map();
 for(const [p,hash] of files){
  if(!isHash(hash)||!allowed(p)||reserved.has(p.split('/')[0]))throw Error('Invalid/reserved producer asset '+p);
@@ -67,11 +67,22 @@ for(const [p,h] of Object.entries(legacyHashes)){
  const f=join(legacy,p),st=await lstat(f);if(!st.isFile()||st.size>2*1024*1024||await realpath(f)!==f)throw Error('Invalid frozen legacy asset '+p);
  const b=await readFile(f);if(digest(b)!==h)throw Error('Frozen legacy artifact mismatch '+p);legacyBytes.set(p,b);
 }
+// Only the two exact verified A09 assets. Never copy A09's diagnostic manifest or demo.
+const a09=await realpath(a09Arg);
+const a09Hashes={'outbox.mjs':'521c1e60d6f95c7c3bab4a59bc291e5d2527170fb05f65d2dba8b5df5385162d','strata_a09_signed_log.wasm':'3d9a6540f0800a42fa3b2215d875f7d570eb281ad9995a14a89d30199fb9ee84'};
+const a09Bytes=new Map();
+for(const [p,h] of Object.entries(a09Hashes)){
+ const f=join(a09,p),st=await lstat(f);if(!st.isFile()||st.size>2*1024*1024||await realpath(f)!==f)throw Error('Invalid verified A09 asset '+p);
+ const b=await readFile(f);if(digest(b)!==h)throw Error('A09 exact artifact mismatch '+p);a09Bytes.set(p,b);
+}
+const genesis=JSON.parse(loaded.get('genesis.json').toString('utf8'));
+if(genesis.stage!=='s1-dev-candidate'||genesis.world_id!==bound.world||genesis.generator_digest!==digest(loaded.get('generator.txt'))||genesis.parameter_digest!==digest(loaded.get('params.txt'))||manifest.subarray(16,32).toString('ascii')!=='STRATA-S1-DEV001')throw Error('Official external S1 genesis receipt required');
 // No output on failed validation; directory must be new.
 await mkdir(out);
 for(const [p,b] of loaded){await mkdir(dirname(join(out,p)),{recursive:true});await writeFile(join(out,p),b);}
-for(const [src,dest] of [['s1.html','index.html'],['s1-app.mjs','s1-app.mjs'],['s1-state.mjs','s1-state.mjs'],['s1-input.mjs','s1-input.mjs'],['audio.mjs','audio.mjs']])await copyFile(join(here,src),join(out,dest));
+for(const [src,dest] of [['s1.html','index.html'],['s1-app.mjs','s1-app.mjs'],['s1-state.mjs','s1-state.mjs'],['s1-input.mjs','s1-input.mjs'],['audio.mjs','audio.mjs'],['s1-notebook.mjs','s1-notebook.mjs']])await copyFile(join(here,src),join(out,dest));
 for(const [p,b] of legacyBytes){const f=join(out,'legacy',p);await mkdir(dirname(f),{recursive:true});await writeFile(f,b);}
+await mkdir(join(out,'storage'));for(const [p,b] of a09Bytes)await writeFile(join(out,'storage',p),b);
 await writeFile(join(out,'bundle.json'),JSON.stringify(receipt,null,2));
-await writeFile(join(out,'build.json'),JSON.stringify({stage:'s1-offline-candidate',commit:sha,world_id:bound.world,plan_hash:bound.planHash,producers:receipt.producers,network:'offline',sourceCatalog:catalog,legacy:{sha:'7a5521580a9bd46827551979e8a97fdab707c2a1',artifact:15535019624,files:legacyHashes},acceptance:'pending-browser-CI',assets:{...receipt.files,...Object.fromEntries(await Promise.all(['index.html','s1-app.mjs','s1-state.mjs','s1-input.mjs','audio.mjs'].map(async p=>[p,digest(await readFile(join(out,p)))])))}},null,2));
+await writeFile(join(out,'build.json'),JSON.stringify({stage:'s1-offline-candidate',commit:sha,world_id:bound.world,plan_hash:bound.planHash,producers:receipt.producers,network:'offline',storage:{sha:'eb5dce26048a5244f3135b7b0ac47738c75f62ea',artifact:15542580370,replicated:0,files:a09Hashes},sourceCatalog:catalog,legacy:{sha:'7a5521580a9bd46827551979e8a97fdab707c2a1',artifact:15535019624,files:legacyHashes},acceptance:'pending-browser-CI',assets:{...receipt.files,...Object.fromEntries(Object.entries(a09Hashes).map(([p,h])=>['storage/'+p,h])),...Object.fromEntries(await Promise.all(['index.html','s1-app.mjs','s1-state.mjs','s1-input.mjs','audio.mjs','s1-notebook.mjs'].map(async p=>[p,digest(await readFile(join(out,p)))])))}},null,2));
 console.log('S1 candidate staged; requires real browser acceptance:',out);

@@ -64,7 +64,8 @@ def drive_route(page, checkpoints, snapshot, capture, evidence):
             text="S1 historical field note <img src=x onerror=alert(1)>"
             page.locator("#note").fill(text)
             page.locator("#save-note").click()
-            assert snapshot()["phase"]==6 and snapshot()["notes"]==1
+            page.wait_for_function("STRATA_S1_QA().phase===6 && STRATA_S1_QA().notes===1")
+            assert snapshot()["signed"][0]["replicated"]==0
             assert text in page.locator("#notes").inner_text() and page.locator("#notes img").count()==0
             capture("notebook")
             page.locator("#play").click()
@@ -98,6 +99,9 @@ def run(root, actions_path, out, engine):
             try:
                 page.goto(base + "?qa=1")
                 page.wait_for_function("window.STRATA_S1_QA && STRATA_S1_QA().ready", timeout=30000)
+                gpu_start=page.evaluate("STRATA_S1_GPU_AUDIT()")
+                (out/"gpu-audit-start.json").write_text(json.dumps(gpu_start,indent=2))
+                assert gpu_start["backend"]=="WebGL2"
                 page.screenshot(path=str(out / "menu.png"))
                 page.locator("#play").click()
                 page.wait_for_function("STRATA_S1_QA().phase===1")
@@ -151,7 +155,8 @@ def run(root, actions_path, out, engine):
                         text = "S1 historical field note <img src=x onerror=alert(1)>"
                         page.locator("#note").fill(text)
                         page.locator("#save-note").click()
-                        assert snapshot()["phase"] == 6 and snapshot()["notes"] == 1
+                        page.wait_for_function("STRATA_S1_QA().phase===6 && STRATA_S1_QA().notes===1")
+                        assert snapshot()["signed"][0]["replicated"]==0
                         assert text in page.locator("#notes").inner_text() and page.locator("#notes img").count() == 0
                         page.screenshot(path=str(out / "notebook.png"))
                         page.locator("#play").click()
@@ -173,16 +178,25 @@ def run(root, actions_path, out, engine):
                 with (out/"route-trace.csv").open("w") as f:
                     writer=csv.writer(f);writer.writerow(["tick","x_cm","y_cm","z_cm","phase","grounded","room"])
                     writer.writerows([s["tick"],*s["feet"],s["phase"],s["grounded"],s["room"]] for s in trace["samples"])
+                gpu_end=page.evaluate("STRATA_S1_GPU_AUDIT()")
+                assert gpu_end==gpu_start
+                (out/"gpu-audit-end.json").write_text(json.dumps(gpu_end,indent=2))
+                (out/"renderer-sources.json").write_text(json.dumps(gpu_end["sourceCatalog"],indent=2))
+                assert final["signed"] and final["replicated"]==0
                 page.keyboard.press("n")
                 with page.expect_download() as dl:
                     page.locator("#export").click()
-                dl.value.save_as(str(out / "drafts.json"))
-                assert json.loads((out / "drafts.json").read_text())["world"] == start["world"]
+                dl.value.save_as(str(out / "signed-notebook.json"))
+                exported=json.loads((out/"signed-notebook.json").read_text())
+                assert exported["world"]==start["world"] and exported["replicated"]==0
+                assert exported["notes"][0]["frameHex"]==final["signed"][0]["frameHex"]
                 page.reload()
                 page.wait_for_function("STRATA_S1_QA().ready")
                 page.locator('[data-tab="notebook"]').click()
                 assert "S1 historical field note" in page.locator("#notes").inner_text()
-                assert snapshot()["notes"] == 1
+                assert snapshot()["notes"] == 1 and snapshot()["signed"]==final["signed"] and snapshot()["replicated"]==0
+                assert page.evaluate("STRATA_S1_GPU_AUDIT()")==gpu_start
+                page.screenshot(path=str(out/"notebook-reloaded.png"))
                 assert not errors, errors
                 assert not external, external
                 (out / "result.json").write_text(json.dumps({"build":build,"browser":engine,"start":start,"end":final,"actions":evidence,"errors":errors,"external":external}, indent=2))
