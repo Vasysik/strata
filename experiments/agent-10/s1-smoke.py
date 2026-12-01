@@ -66,7 +66,7 @@ def run(root, actions_path, out, engine):
                             page.mouse.move(640+dx, 360+dy, steps=4)
                     elif kind == "checkpoint":
                         phase = a["phase"]
-                        assert type(phase) is int and 1 <= phase <= 9
+                        assert type(phase) is int and 1 <= phase <= 10
                         page.wait_for_function("(p)=>STRATA_S1_QA().phase===p", arg=phase, timeout=5000)
                         page.screenshot(path=str(out / f"phase-{phase}.png"))
                     elif kind == "discover":
@@ -91,7 +91,7 @@ def run(root, actions_path, out, engine):
                     s = snapshot()
                     assert s["ready"] and s["world"] == start["world"] and s["planHash"] == start["planHash"]
                     evidence.append({k: s[k] for k in ("phase","feet","tick","view","notes")})
-                page.wait_for_function("STRATA_S1_QA().phase===9", timeout=5000)
+                page.wait_for_function("STRATA_S1_QA().phase===10", timeout=5000)
                 final = snapshot()
                 assert final["tick"] > start["tick"] and final["notes"] == 1
                 assert max(s["feet"][1] for s in evidence if s["feet"]) > start["feet"][1] + 100
