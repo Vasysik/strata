@@ -12,7 +12,7 @@
     },
     "11": {
       "pr": 21,
-      "sha": "76664034cb65c8b98312f43915fb9736845ccc76"
+      "sha": "63a61f61f80613c1e4c11205396d30f8efa097d7"
     },
     "00": {
       "pr": 22,
@@ -102,12 +102,12 @@
   "source_policy": {
     "inventory": "S1-004-INVENTORY.tsv",
     "inventory_count": 194,
-    "inventory_sha256": "49d8b983c80a0bc72144425e2173a34e9c857fb73748d176f57eb29278bf1db7",
+    "inventory_sha256": "2b4a19bdfaac41dae3cf45eaf819768e8186b9bd80b5563bcbe62cad7e6861e4",
     "semantic_list": "S1-004-SEMANTIC.txt",
     "semantic_list_sha256": "c04f2fbfd95a842c993556778f99c79b25c6639309f71ac0921392e034e5ee8e",
     "gate_inventory": "S1-004-GATES.tsv",
     "gate_inventory_count": 145,
-    "gate_inventory_sha256": "071f36bae5523a018787e48521583526829e9753911b6ab1d272cef89b8d5fd5",
+    "gate_inventory_sha256": "da1c57239c0297dc1607207861a4b4cb1b9002c5fa773066fb622c35bfb77d85",
     "root_lock_sha256": "24580e0f43f039ba10cd194e3dc51977fd8848ad919b9cab0abbdc40d18cfeef",
     "required_roles": [
       "terrain",
@@ -160,5 +160,21 @@
     "commit": "ff932535c94c63f111bc59fea7786659140a027b",
     "inventory_sha256": "6c7d7c38febff1daefa5ae1732e6b871098d434686def44a1ff6302085a472b4",
     "unchanged": true
+  },
+  "visual_review": {
+    "exposure": 850,
+    "scope": "visual material review only; not canonical climate, history or terrain",
+    "approved": true
+  },
+  "preflight_previous": {
+    "review_ref": "e097755a9f81c4d32e49eadd1f077dc42d772ff2",
+    "runs": [
+      46754661555,
+      46755190002
+    ],
+    "artifacts": [
+      15545471221,
+      15543868110
+    ]
   }
 }
