@@ -12,7 +12,7 @@ function checks(M){
  s=visit(3,id(9));ok(s.phase===2);bad(()=>M.discover(b,s));s=visit(4,id(10));ok(s.phase===3);s=visit(5,id(11));ok(s.phase===4);
  bad(()=>M.observe(b,s,snap(4,[0,100,0])));bad(()=>M.observe(b,s,snap(5,[0,100,0],[{portal:id(11),direction:"in"}],room)));
  s=M.discover(b,s);ok(s.phase===5);bad(()=>M.note(b,s,"x".repeat(999)));bad(()=>M.note(b,s,"я".repeat(500)));bad(()=>M.note(b,s,"bad\\u0000".replace("\\u0000","\u0000")));s=M.note(b,s,"история");ok(s.phase===6&&s.notes[0].status==="unsigned-local-draft");
- s=visit(6,id(9),"out",null);ok(s.phase===6);s=visit(7,id(11),"out",null);ok(s.phase===7);s=visit(8,id(10),"out",null);ok(s.phase===8);s=visit(9,id(9),"out",null);ok(s.phase===9);ok(s.trace.length===9);
+ s=visit(6,id(9),"out",null);ok(s.phase===6);s=visit(7,id(11),"out",null);ok(s.phase===7);s=visit(8,id(10),"out",null);ok(s.phase===8);s=M.observe(b,s,snap(9,[200,100,0],[{portal:id(9),direction:"out"}],null));ok(s.phase===9);s=M.observe(b,s,snap(10,[0,0,0]));ok(s.phase===10);ok(s.trace.length===10);
  return count;
 }
 console.log('PASS '+checks(s1)+' assertions');
