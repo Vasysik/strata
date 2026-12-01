@@ -423,7 +423,9 @@ impl Controller {
         true
     }
     pub fn tick(&mut self, world: &World, input: Input) -> bool {
-        if (!world.free(self.pos, self.height) || self.pos.1 < world.fall_limit) && !self.recover(world) {
+        if (!world.free(self.pos, self.height) || self.pos.1 < world.fall_limit)
+            && !self.recover(world)
+        {
             return false;
         }
         if input.crouch {

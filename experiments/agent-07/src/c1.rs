@@ -145,6 +145,7 @@ pub struct Portal {
 }
 
 pub struct TerrainTile {
+    pub chunk: [i64; 2],
     pub origin: Cm,
     pub source_hash: Id,
     pub step_cm: u32,
@@ -222,8 +223,8 @@ pub fn world(
             || !matches!(tile.material, 1 | 3)
             || tile.layer > 1
             || tile.origin[1] != 0
-            || tile.origin[0].rem_euclid(10_000) != 0
-            || tile.origin[2].rem_euclid(10_000) != 0
+            || tile.chunk[0].checked_mul(10_000) != Some(tile.origin[0])
+            || tile.chunk[1].checked_mul(10_000) != Some(tile.origin[2])
         {
             return Err(Error::Bounds);
         }
@@ -309,6 +310,7 @@ mod tests {
         };
         assert_eq!(odd.global(V(0.125, -0.125, 0.125)), Ok([12, -12, 14]));
         let tile = TerrainTile {
+            chunk: [-90_000_000, 0],
             origin: frame.origin,
             source_hash: [2; 32],
             step_cm: 1000,
