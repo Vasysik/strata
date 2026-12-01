@@ -41,3 +41,25 @@ jobs:
           name: a11-pages-pr25-evidence
           path: evidence/
           if-no-files-found: warn
+
+  live:
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'work/a11-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium firefox
+      - run: python tools/qa/pages_live.py 202e42ebb6d316a8dd2879b2d46fdbaac43646af live-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a11-live-pages-evidence
+          path: live-evidence/
+          if-no-files-found: warn

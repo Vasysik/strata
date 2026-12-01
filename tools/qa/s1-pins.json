@@ -1,18 +1,21 @@
 {
   "repository": "Vasysik/strata",
+  "candidate": "s1-stabilization-001",
+  "base": "202e42ebb6d316a8dd2879b2d46fdbaac43646af",
+  "qa_parent": "c469b63884e9d80f72abeb5a7ee7f50a0ad14c55",
   "toolchain": "1.85.1",
   "agents": {
     "10": {
       "pr": 15,
-      "sha": "93bfc8f5a922c57f07261d46cc7377f3131688f5"
+      "sha": "6503e4b58615b3b828d02b2f7f49cf2e6fdaf656"
     },
     "00": {
       "pr": 22,
-      "sha": "3024c66d56161ab57adfdcfc61d0576a7909c7a7"
+      "sha": "d920a67b498fb1613d20b530f76f1da9a3f83876"
     },
     "01": {
       "pr": 14,
-      "sha": "875df567183d35fef6fdacb1dc9ece63d767fa8a"
+      "sha": "b10d1cf283fc936ee3e3c2b36e004a495b2fd455"
     },
     "02": {
       "pr": 16,
@@ -20,31 +23,31 @@
     },
     "03": {
       "pr": 17,
-      "sha": "151a6c8c0252f0b0eadafd01c7de8d782d9a4148"
+      "sha": "f1d1df6d419653b60ca388faa5d7f00377dfc355"
     },
     "04": {
       "pr": 13,
-      "sha": "eb853ceb5e6af4ace88e9dc839d79583f2a05b49"
+      "sha": "b01cba1a642ad7851dd348f4bee08bcbf966878a"
     },
     "05": {
       "pr": 24,
-      "sha": "22240fab3804cc5d9e9d0adc33d4b0830edd6f7b"
+      "sha": "c5de35d2ae98b1977ba167a86ef3b878385135dc"
     },
     "06": {
       "pr": 18,
-      "sha": "821434ce102dcdc50c4ce868dc8ec7e2f682516f"
+      "sha": "e255a8d972c0489aa69e8edafb41bdda08b0c590"
     },
     "07": {
       "pr": 20,
-      "sha": "92ffee4baee692fcfee72c29849fc3b5d74c2a27"
+      "sha": "f8aee56bf7686a0b277de67567821b6c39860531"
     },
     "08": {
       "pr": 23,
-      "sha": "cf5c0aacc8d47e3d55160d4467ce926841b52721"
+      "sha": "bd0c426ce3040e0c04b1fc69226ce3ee1bda6ef6"
     },
     "09": {
       "pr": 19,
-      "sha": "76a8e77c91f74a052843085644dd73d96909164b"
+      "sha": "92636dbbe40ee022cccda6b4904728f276c3f982"
     }
   }
 }

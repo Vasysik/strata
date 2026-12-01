@@ -91,6 +91,7 @@ case "$id" in
     run export cargo run --locked -- "$out/buildings"
     run geometry python3 "$qa/experiment_browser.py" geometry "$out/buildings" "$out" ;;
   06)
+    run materials-js node integration/materials-test.mjs
     run gallery-tests python3 -m unittest -v test_c1_gallery.py
     run atlas cargo run --locked --release -- "$out/atlas" 42
     run repeat cargo run --locked --release -- "$RUNNER_TEMP/a06-repeat" 42
@@ -100,7 +101,8 @@ case "$id" in
     run wasm-target rustup target add wasm32-unknown-unknown
     run wasm-build cargo build --locked --lib --target wasm32-unknown-unknown
     run atlas-browser python3 "$qa/experiment_browser.py" preview "$out/atlas/preview.html" "$out" ;;
-  07) run wasm-target rustup target add wasm32-unknown-unknown
+  07) run scene-js node --check web/scene.mjs
+      run wasm-target rustup target add wasm32-unknown-unknown
       run wasm-build cargo build --locked --lib --target wasm32-unknown-unknown
       capture trace "$out/trace.csv" cargo run --locked -- --trace
       run physics-release cargo build --locked --release --lib --target wasm32-unknown-unknown
@@ -110,6 +112,7 @@ case "$id" in
       server=$!; trap 'kill "$server" 2>/dev/null || true' EXIT
       run physics-http bash -c 'for i in {1..20}; do curl -fsS http://127.0.0.1:8087/ >/dev/null && exit 0; sleep 1; done; exit 1'
       run physics-browser python3 web/smoke.py http://127.0.0.1:8087/ "$out/physics.png"
+      run scene-smoke node web/scene-smoke.mjs "$out/physics-site/strata_a07_controller.wasm"
       run trace-check python3 -c 'import csv,sys; rows=list(csv.reader(open(sys.argv[1]))); assert len(rows)>2 and len(rows[0])>1' "$out/trace.csv" ;;
   08) run js node --check web/client.js
       run network-smoke python3 smoke.py ;;
@@ -119,7 +122,13 @@ case "$id" in
         run diagnostic-lock cargo generate-lockfile
         if [[ -f Cargo.lock ]]; then cp Cargo.lock "$out/diagnostic-Cargo.lock"; fi
       fi ;;
-  10) run js-app node --check app.mjs
+  10) run s1-model node s1-test.mjs
+      run s1-input node s1-input-test.mjs
+      run s1-tracker node s1-route-tracker-test.mjs
+      run s1-runtime node --check runtime.mjs
+      run s1-app node --check s1-app.mjs
+      run s1-stage node --check stage-s1.mjs
+      run js-app node --check app.mjs
       run js-stage node --check stage-3d.mjs
       run js-preview node preview-test.mjs
       run js-3d node --check preview.mjs

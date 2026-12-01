@@ -19,6 +19,9 @@ qa=Path(__file__).resolve().parent
 evidence.mkdir(parents=True,exist_ok=True)
 work.mkdir(parents=True,exist_ok=False)
 shutil.copyfile(pins_file,evidence/"pins.json")
+assert pins["candidate"]=="s1-stabilization-001"
+(evidence/"candidate-id.txt").write_text(pins["candidate"]+" "+hashlib.sha256(pins_file.read_bytes()).hexdigest()+"\n")
+(evidence/"qa-execution.json").write_text(json.dumps({k:os.environ.get(k) for k in ("GITHUB_SHA","GITHUB_RUN_ID","GITHUB_RUN_ATTEMPT","GITHUB_WORKFLOW_SHA")},indent=2))
 state={}
 def save():
     (evidence/"gates.json").write_text(json.dumps(state,indent=2))
@@ -56,6 +59,8 @@ for agent,entry in sorted(pins["agents"].items()):
         paths=["Cargo.toml","Cargo.lock","rust-toolchain.toml","crates","experiments/agent-01"]
     elif agent=="00":
         paths=["docs/coordination","experiments/agent-00"]
+    elif agent=="04":
+        paths=["experiments/agent-04","crates/strata-history"]
     else:
         paths=["experiments/agent-"+agent]
     listing=subprocess.check_output(["git","-C",str(repo),"ls-tree","-r",sha,"--",*paths],text=True)
@@ -65,6 +70,13 @@ for agent,entry in sorted(pins["agents"].items()):
     subprocess.run(["tar","-xf","-","-C",str(src)],stdin=p.stdout,check=True)
     p.stdout.close();assert p.wait()==0
 assert not any(p.is_symlink() for p in src.rglob("*")), "symlink in subject"
+# Base legacy sources are separate from semantic generator closure.
+base=pins["base"]
+subprocess.run(["git","-C",str(repo),"fetch","--no-tags","--depth=1","origin",base],check=True)
+assert subprocess.check_output(["git","-C",str(repo),"rev-parse","FETCH_HEAD"],text=True).strip()==base
+p=subprocess.Popen(["git","-C",str(repo),"archive",base,"prototype"],stdout=subprocess.PIPE)
+subprocess.run(["tar","-xf","-","-C",str(src)],stdin=p.stdout,check=True)
+p.stdout.close();assert p.wait()==0
 target=work/"target";target.mkdir()
 env=dict(os.environ,CARGO_TARGET_DIR=str(target),RUSTUP_TOOLCHAIN="1.85.1",CARGO_TERM_COLOR="never")
 def cargo(*args):return ["cargo","+1.85.1",*args]
@@ -74,34 +86,56 @@ gate("core-fmt",cargo("fmt","--all","--","--check"),src,env=env)
 gate("core-clippy",cargo("clippy","--locked","--workspace","--all-targets","--","-D","warnings"),src,env=env)
 gate("nature-tests",cargo("test","--locked","--manifest-path","experiments/agent-03/Cargo.toml"),src,env=env)
 gate("nature-lib",cargo("build","--locked","--lib","--manifest-path","experiments/agent-03/Cargo.toml"),src,env=env)
-# The previous QA-only genesis is no longer an acceptance input.
-# A00 owns the source snapshot; A01 alone creates and verifies the genesis.
+# Compute an exact proposal from real pinned blobs. This is NOT A00 approval.
 snapshot=src/"docs/coordination/S1-SOURCES-snapshot-v1.txt"
 reviewed=evidence/"reviewed-source-list.txt"
 shutil.copyfile(snapshot,evidence/snapshot.name)
-lines=snapshot.read_text().splitlines()
-assert lines[0]=="STRATA-S1-SOURCE-SNAPSHOT-v1"
-paths=[]; mismatches=[]
+def owner(path):
+    parts=Path(path).parts
+    if parts[0]=="docs":return "00"
+    if parts[0]=="experiments":return parts[1][-2:]
+    if parts[:2]==("crates","strata-history"):return "04"
+    return "01"
+def semantic(path):
+    p=Path(path);parts=p.parts
+    if path in ("Cargo.toml","Cargo.lock","rust-toolchain.toml","docs/coordination/C1.md","docs/coordination/S1-PARAMS-v1.txt"):return True
+    if parts[0]=="crates":return p.suffix==".rs" or p.name in ("Cargo.toml","Cargo.lock")
+    if parts[0]!="experiments" or owner(path) not in ("02","03","04","05","06","07"):return False
+    return p.suffix==".rs" or p.name in ("Cargo.toml","Cargo.lock","Cargo.toml.in","Cargo.lock.in","rust-toolchain.toml") or path.endswith("/s1/from_a04.py")
+proposal={}
+for f in sorted(src.rglob("*")):
+    if not f.is_file():continue
+    path=f.relative_to(src).as_posix()
+    if not semantic(path):continue
+    sha=pins["agents"][owner(path)]["sha"]
+    blob=subprocess.check_output(["git","-C",str(repo),"rev-parse",sha+":"+path],text=True).strip()
+    assert subprocess.check_output(["git","-C",str(repo),"cat-file","blob",blob])==f.read_bytes()
+    proposal[path]=(hashlib.sha256(f.read_bytes()).hexdigest(),sha,blob)
+ledger=evidence/"proposed-source-snapshot.txt"
+ledger.write_text("STRATA-S1-SOURCE-SNAPSHOT-v1\n"+"".join(" ".join((*proposal[path],path))+"\n" for path in sorted(proposal)))
+(evidence/"proposed-source-list.txt").write_text("".join(p+"\n" for p in sorted(proposal)))
+lines=snapshot.read_text().splitlines();assert lines[0]=="STRATA-S1-SOURCE-SNAPSHOT-v1"
+actual={}
 for line in lines[1:]:
     digest,sha,blob,path=line.split(" ",3)
     assert re.fullmatch(r"[a-f0-9]{64}",digest)
     assert re.fullmatch(r"[a-f0-9]{40}",sha) and re.fullmatch(r"[a-f0-9]{40}",blob)
-    rel=Path(path)
-    assert not rel.is_absolute() and ".." not in rel.parts
-    paths.append(path)
-    owner=rel.parts[1][-2:] if rel.parts[0]=="experiments" else ("00" if rel.parts[0]=="docs" else "01")
-    f=src/rel
-    if not f.is_file() or hashlib.sha256(f.read_bytes()).hexdigest()!=digest or pins["agents"].get(owner,{}).get("sha")!=sha:
-        mismatches.append({"path":path,"reviewed_sha":sha,"staged_sha":pins["agents"].get(owner,{}).get("sha")})
-assert len(set(paths))==len(paths)
-reviewed.write_text("".join(p+"\n" for p in sorted(paths)))
+    rel=Path(path);assert not rel.is_absolute() and ".." not in rel.parts and path not in actual
+    actual[path]=(digest,sha,blob)
+mismatches=[{"path":path,"reviewed":actual.get(path),"proposed":proposal.get(path)} for path in sorted(set(actual)|set(proposal)) if actual.get(path)!=proposal.get(path)]
+reviewed.write_text("".join(p+"\n" for p in sorted(actual)))
 (evidence/"source-review-mismatches.json").write_text(json.dumps(mismatches,indent=2))
-state["source-review"]={"status":"fail" if mismatches else "pass","mismatches":len(mismatches)}
+state["source-review"]={"status":"fail" if mismatches else "pass","mismatches":len(mismatches),"proposal_sha256":hashlib.sha256(ledger.read_bytes()).hexdigest()}
+missing=[]
+for role in ("terrain","history","architecture","decay"):
+    prefix="crates/strata-"+role+"/"
+    if prefix+"Cargo.toml" not in proposal or not any(p.startswith(prefix+"src/") and p.endswith(".rs") for p in proposal):missing.append(role)
+state["source-closure"]={"status":"fail" if missing else "pass","missing_roles":missing}
 save()
 # Local disposable commit records exactly the assembled bytes; never pushed.
 subprocess.run(["git","init","-q",str(src)],check=True)
 subprocess.run(["git","-C",str(src),"add","-f","--all"],check=True)
-subprocess.run(["git","-C",str(src),"-c","user.name=A11 QA","-c","user.email=qa@invalid","-c","commit.gpgsign=false","-c","core.hooksPath=/dev/null","commit","-qm","Immutable staged source snapshot"],check=True)
+subprocess.run(["git","-C",str(src),"-c","user.name=A11 QA","-c","user.email=qa@invalid","-c","commit.gpgsign=false","-c","core.hooksPath=/dev/null","commit","-qm","Immutable staged source snapshot"],check=True,env=dict(os.environ,GIT_AUTHOR_DATE="2026-12-01T00:00:00Z",GIT_COMMITTER_DATE="2026-12-01T00:00:00Z"))
 assembled=subprocess.check_output(["git","-C",str(src),"rev-parse","HEAD"],text=True).strip()
 (evidence/"assembled-local-sha.txt").write_text(assembled+"\n")
 genesis=evidence/"genesis"
@@ -109,94 +143,96 @@ generator=genesis/"generator.txt";params=genesis/"params.txt";manifest=genesis/"
 def rust(source,output,libs,extra=()):
     return ["rustc","+1.85.1","--edition=2021","-L","dependency="+str(target/"debug/deps"),*[f"--extern={lib}={target}/debug/lib{lib}.rlib" for lib in libs],*extra,str(source),"-o",str(output)]
 gate("manifest-build",cargo("build","--locked","-p","strata-world","--bin","s1_manifest"),src,requires=("core-locked",),env=env)
-# Run the official CLI even with a stale review to obtain its real rejection.
-gate("manifest-cli", [str(target/"debug/s1_manifest"),"build",str(src),str(reviewed),str(genesis)],requires=("manifest-build",))
-gate("manifest", [str(target/"debug/s1_manifest"),"verify",str(src),str(reviewed),str(genesis)],requires=("manifest-cli","source-review"))
-history=src/"experiments/agent-04/s1/main.rs"
-libs=["strata_core","strata_math","strata_world","strata_a03_terrain"]
-gate("history-fmt",["rustfmt","+1.85.1","--edition","2021","--check",str(history)])
-gate("natural-probe-build",rust(qa/"s1_nature.rs",work/"natural-probe",libs,("-C","opt-level=2")),requires=("manifest","nature-lib"))
-gate("natural-seam",["/usr/bin/time","-v",str(work/"natural-probe"),str(manifest),str(evidence)],requires=("natural-probe-build",))
-gate("history-build",rust(history,work/"history",libs,("-D","warnings","-C","opt-level=2")),requires=("manifest","nature-lib"))
-gate("history-test-build",rust(history,work/"history-tests",libs,("--test","-C","opt-level=2")),requires=("manifest","nature-lib"))
-henv=dict(env,S1_MANIFEST=str(manifest),S1_GENERATOR=str(generator),S1_PARAMS=str(params))
-gate("history-tests",[str(work/"history-tests")],requires=("history-test-build",),env=henv)
-graph=evidence/"history.json"
-records=evidence/"records"
-gate("history-run",["/usr/bin/time","-v",str(work/"history"),str(manifest),str(generator),str(params),str(records)],requires=("history-build",),stdout=graph)
-gate("history-invariants",[sys.executable,str(history.parent/"verify.py"),str(graph)],requires=("history-run",))
-gate("records-probe-build",rust(qa/"s1_records.rs",work/"records-probe",["strata_core","strata_world"]),requires=("core-locked",))
-gate("canonical-records",[str(work/"records-probe"),"history",str(manifest),str(records)],requires=("history-run","records-probe-build"),stdout=evidence/"record-hashes.tsv")
-# The actual graph contains A03 queried natural samples, no authored replacement.
-def checked_graph():
-    g=json.loads(graph.read_text())
-    assert bytes.fromhex(g["manifest"])==manifest.read_bytes()
-    assert g["world"]==(genesis/"world-id.txt").read_text().strip()
-    assert [f["epoch"] for f in g["epochs"]]==list(range(7))
-    assert any(p[0]==0 for p in g["trunk"]["cells"])
-    candidates=sorted((p for p in g["epochs"][-1]["parcels"] if p["c1_typology"]==1),key=lambda p:p["id"])
-    assert candidates,"no actual panel parcel"
-    h=json.loads((records/"handoff.json").read_text())
-    assert h["world"]==g["world"] and bytes.fromhex(h["manifest"])==manifest.read_bytes()
-    assert (records/"manifest.bin").read_bytes()==manifest.read_bytes()
-    p=next(p for p in candidates if p["id"]==h["parcel"])
-    assert p["history"]==h["history"] and p["road"]==h["road"] and p["entrance"]==h["entrance"]
-    assert h["approach"] and abs(h["approach"][-1][1]-p["entrance"][1])<=5
-    assert h["engineered_tiles"] and all(len(t["natural"])==len(t["surface"])==121 and t["step_cm"]==1000 for t in h["engineered_tiles"])
-    return g,p
-if state["history-run"]["status"]=="pass" and state["canonical-records"]["status"]=="pass":
-    try:
-        g,p=checked_graph()
-        (evidence/"parcel.json").write_text(json.dumps(p,indent=2))
-        state["parcel"]={"status":"pass","id":p["id"],"world":g["world"]}
-        html=(history.parent/"atlas.template.html").read_text()
-        assert "__GRAPH__" in html
-        atlas=evidence/"history-atlas";atlas.mkdir()
-        (atlas/"index.html").write_text(html.replace("__GRAPH__",json.dumps(g,ensure_ascii=True,separators=(",",":")).replace("<","\\u003c")))
-        shutil.copyfile(graph,atlas/"history.json")
-    except Exception as e:
-        state["parcel"]={"status":"fail","error":str(e)}
-else:
-    state["parcel"]={"status":"blocked","requires":["history-invariants"]}
-save()
-gate("history-browser",[sys.executable,str(history.parent/"browser_smoke.py"),str(evidence/"history-atlas")],requires=("parcel",))
+gate("manifest-cli", [str(target/"debug/s1_manifest"),"build",str(src),str(reviewed),str(genesis)],requires=("manifest-build","source-review","source-closure","core-fmt","core-clippy"))
+gate("manifest", [str(target/"debug/s1_manifest"),"verify",str(src),str(reviewed),str(genesis)],requires=("manifest-cli",))
+# Call producer-owned APIs, preserving upstream errors and exact same-world files.
+a03=src/"experiments/agent-03"
+a04=src/"experiments/agent-04"
 a05=src/"experiments/agent-05/s1"
-gate("building-build",cargo("build","--locked","--manifest-path",str(a05/"Cargo.toml")),src,requires=("core-locked",),env=env)
-building=evidence/"building"
-if state["parcel"]["status"]=="pass" and state["building-build"]["status"]=="pass":
-    try:
-        spec=importlib.util.spec_from_file_location("from_a04",a05/"from_a04.py")
-        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
-        fields=next(f for f in module.choose(g) if f[1]==p["id"])
-        building.mkdir()
-        gate("building-route",cargo("run","--locked","--manifest-path",str(a05/"Cargo.toml"),"--",manifest.read_bytes().hex(),*fields),src,env=dict(env,A05_OUT=str(building)))
-    except Exception as e:
-        state["building-route"]={"status":"fail","error":str(e)};save()
-else:
-    gate("building-route",requires=("parcel","building-build"))
-# Validate source hash equality on actual producer exports even if physical route failed.
-try:
-    meta=dict(line.split("=",1) for line in (building/"metadata.txt").read_text().splitlines() if "=" in line)
-    source=meta["source_hash"];assert re.fullmatch("[0-9a-f]{64}",source)
-    for name in ("colliders-c1.csv","mesh-batches.csv"):
-        rows=list(csv.DictReader((building/name).open()));assert rows and all(row["source_hash"]==source for row in rows)
-    state["shared-building-source"]={"status":"pass","source_hash":source,"terrain":meta.get("terrain")}
-except Exception as e:
-    state["shared-building-source"]={"status":"blocked" if not building.exists() else "fail","error":str(e)}
-save()
-gate("building-canonical",[str(work/"records-probe"),"building",str(manifest),str(records),str(building)],requires=("shared-building-source","parcel","records-probe-build"),stdout=evidence/"building-hash.tsv")
 a06=src/"experiments/agent-06"
-if state["building-canonical"]["status"]=="pass":
-    seed=(evidence/"building-hash.tsv").read_text().splitlines()[-1].split("\t")[-1]
-    gate("matched-material-review",[sys.executable,"gallery.py",str(graph),str(building),str(evidence/"materials"),"--c1","--moisture","750","--exposure","850","--seed",seed],a06,requires=("building-canonical",),env=env)
-else:
-    gate("matched-material-review",requires=("building-canonical",))
-gate("material-browser",[sys.executable,"capture_gallery.py",str(evidence/"materials/index.html"),str(evidence/"materials/screens")],a06,requires=("matched-material-review",))
-# No fixture promotion: explicit missing real engineered terrain export, same tiles in renderer/physics,
-# approved visual seed, continuous return/seam route and composed A10 package are hard blockers.
-for name in ("engineered-terrain-consumed-by-both","actual-climate-and-acoustic-mapping","renderer-physics-terrain-match","continuous-roundtrip-route","s1-browser-package"):
-    gate(name)
-state["scope"]={"status":"blocked","reason":"No full shared S1 route or publishable game; official manifest and reviewed source required"}
+a02=src/"experiments/agent-02"
+a07=src/"experiments/agent-07"
+a10=src/"experiments/agent-10"
+adapter=target/"debug/libstrata_a03_c1.rlib"
+libs=["strata_core","strata_math","strata_world","strata_a03_terrain"]
+gate("nature-adapter",rust(a03/"integration/lib.rs",adapter,libs,("--crate-type","rlib","--crate-name","strata_a03_c1","-D","warnings")),requires=("core-locked","nature-lib"))
+gate("nature-probe-build",rust(qa/"s1_nature.rs",work/"natural-probe",libs+["strata_a03_c1"],("-C","opt-level=2")),requires=("nature-adapter",))
+gate("natural-seam",["/usr/bin/time","-v",str(work/"natural-probe"),str(manifest),str(evidence)],requires=("manifest","nature-probe-build"))
+# A04 needs A01 membership and committed lock. Check actual package independently.
+gate("history-crate",cargo("test","--locked","-p","strata-history"),src,requires=("core-locked",),env=env)
+records=evidence/"history"
+gate("history",["bash",str(a04/"s1/build.sh"),str(records),str(genesis),str(src),str(reviewed)],src,requires=("manifest","natural-seam","history-crate"),env=env)
+graph=records/"history.json"
+gate("history-browser",[sys.executable,str(a04/"s1/browser_smoke.py"),str(records)],requires=("history",))
+gate("records-probe-build",rust(qa/"s1_records.rs",work/"records-probe",["strata_core","strata_world"]),requires=("core-locked",))
+gate("parcel",[str(work/"records-probe"),"history",str(manifest),str(records)],requires=("history","records-probe-build"),stdout=evidence/"record-hashes.tsv")
+# A03's check.sh currently insists on an exact A01 checkout, not a local assembly.
+# Preserve that check. No rewrites of the producer script or its expected SHA.
+a01_checkout=work/"a01-checkout"
+gate("a01-checkout",["git","-C",str(repo),"worktree","add","--detach",str(a01_checkout),pins["agents"]["01"]["sha"]])
+terrain=evidence/"terrain"
+gate("engineered-terrain",["bash",str(a03/"integration/check.sh"),str(a01_checkout),str(manifest),str(generator),str(params),str(records/"handoff.json"),str(terrain)],requires=("parcel","a01-checkout"),env=dict(env,S1_ASSEMBLED_ROOT=str(src),S1_REVIEWED_LIST=str(reviewed)))
+# Validate exact source build separately from generation (still red on missing types).
+gate("building-build",cargo("build","--locked","--manifest-path",str(a05/"Cargo.toml")),src,requires=("core-locked",),env=env)
+gate("building-fmt",cargo("fmt","--manifest-path",str(a05/"Cargo.toml"),"--","--check"),src,env=env)
+gate("building-clippy",cargo("clippy","--locked","--manifest-path",str(a05/"Cargo.toml"),"--all-targets","--","-D","warnings"),src,env=env)
+gate("building-tests",cargo("test","--locked","--manifest-path",str(a05/"Cargo.toml")),src,env=env)
+building=evidence/"building"
+# A05 currently reads the legacy artifact names. Aliases must be identical bytes,
+# outside the committed source tree, verified against official commitments.
+if state["manifest"]["status"]=="pass":
+    for old,new in (("S1-GENERATOR-v1.txt",generator),("S1-PARAMS-v1.txt",params)):
+        shutil.copyfile(new,genesis/old);assert (genesis/old).read_bytes()==new.read_bytes()
+gate("building-route",[sys.executable,str(a05/"from_a04.py"),str(records),"--manifest-dir",str(genesis),"--terrain",str(terrain),"--out",str(building)],src,requires=("engineered-terrain","building-build","building-fmt","building-clippy","building-tests"),env=env)
+gate("building-canonical",[str(work/"records-probe"),"building",str(manifest),str(records),str(building)],requires=("building-route","records-probe-build"),stdout=evidence/"building-hash.tsv")
+gate("material-bridge",["bash",str(a06/"integration/build-seed.sh"),str(src),str(work/"a06-bridge")],requires=("core-locked",),env=env)
+gate("material-query-build",rust(qa/"s1_material_query.rs",work/"material-query",libs+["strata_a03_c1"],("-C","opt-level=2")),requires=("nature-adapter",))
+gate("material-query",[str(work/"material-query"),str(manifest),str(records/"selected-parcel.bin"),str(evidence/"selected-terrain-query.bin")],requires=("parcel","material-query-build"))
+materials=evidence/"materials"
+# Resolve graph and tiles from actual producer catalog, not filename assumptions.
+if all(state[k]["status"]=="pass" for k in ("parcel","building-canonical","material-bridge","material-query")):
+    try:
+        index=json.loads((records/"records.json").read_text())
+        doc=json.loads(graph.read_text())
+        selected=next(p for p in doc["epochs"][-1]["parcels"] if p["id"]==index["selected_parcel"])
+        history_record=records/next(x["file"] for x in index["graphs"] if x["region"]==selected["region"])
+        handoff=json.loads((records/"handoff.json").read_text())
+        tiles=[records/f'tile-{x["chunk"][0]}-{x["chunk"][1]}-1.bin' for x in handoff["engineered_tiles"]]
+        gate("materials",[sys.executable,str(a06/"integration/build_package.py"),str(graph),str(records/"handoff.json"),str(building/"building.c1"),str(evidence/"selected-terrain-query.bin"),str(records/"selected-parcel.bin"),str(history_record),str(manifest),str(generator),str(params),str(work/"a06-bridge/visual-seed"),str(materials),"--exposure","850","--tiles",*map(str,tiles)],a06,env=env)
+    except Exception as e:
+        state["materials"]={"status":"fail","error":str(e)};save()
+else:gate("materials",requires=("parcel","building-canonical","material-bridge","material-query"))
+render=evidence/"renderer"
+gate("renderer-package",[sys.executable,str(a02/"stage_s1.py"),str(manifest),str(generator),str(params),str(records/"handoff.json"),str(terrain),str(building),str(materials),str(render)],a02,requires=("materials","engineered-terrain"),env=env)
+# Run real HTTP renderer smoke with screenshots and metrics.
+if state["renderer-package"]["status"]=="pass":
+    with (evidence/"renderer-http.log").open("w") as log:
+        server=subprocess.Popen([sys.executable,"-m","http.server","8082","--bind","127.0.0.1","--directory",str(render)],stdout=log,stderr=log)
+        try:
+            gate("renderer-http",["bash","-c","for i in {1..20}; do curl -fsS http://127.0.0.1:8082/ >/dev/null && exit 0; sleep 1; done; exit 1"])
+            gate("renderer-browser",[sys.executable,str(a02/"s1_smoke.py"),"http://127.0.0.1:8082/",str(evidence/"renderer-browser")],requires=("renderer-http",))
+        finally:server.terminate();server.wait()
+else:gate("renderer-browser",requires=("renderer-package",))
+gate("physics-wasm",cargo("build","--locked","--release","--lib","--target","wasm32-unknown-unknown","--manifest-path",str(a07/"Cargo.toml")),src,env=env)
+wasm=target/"wasm32-unknown-unknown/release/strata_a07_controller.wasm"
+# A07 Node route uses A05's real scene and native source catalog. This does
+# not prove actual GPU upload equality; keep that separate in A10 smoke.
+gate("continuous-route",["node",str(a07/"web/s1-route.mjs"),str(wasm),str(building/"physics-scene.json"),str(building/"renderer-sources-native.json"),str(building/"route.json"),str(evidence/"physics-route")],requires=("building-route","physics-wasm"))
+gate("a10-projector",rust(a10/"s1-project.rs",work/"s1-project",["strata_core","strata_math","strata_world"],("-D","warnings",)),requires=("core-locked",))
+producers=evidence/"producers.json"
+producers.write_text(json.dumps({"A"+k:v["sha"] for k,v in pins["agents"].items() if "01"<=k<="07"},indent=2))
+a10producer=work/"a10-producer";site=evidence/"s1-browser"
+if all(state[k]["status"]=="pass" for k in ("renderer-package","materials","parcel","continuous-route","a10-projector")):
+    gate("a10-prepare",[sys.executable,str(a10/"prepare-s1.py"),str(manifest),str(generator),str(params),str(render),str(building),str(records/"selected-parcel.bin"),str(history_record),str(graph),str(records/"handoff.json"),str(materials),str(work/"s1-project"),str(a07/"web/scene.mjs"),str(wasm),str(producers),str(a10producer)],a10,env=env)
+else:gate("a10-prepare",requires=("renderer-package","materials","parcel","continuous-route","a10-projector"))
+gate("browser-package",["node",str(a10/"stage-s1.mjs"),str(a10producer),str(site)],src,requires=("a10-prepare",))
+# A10 requires a measured keyboard/mouse replay for this exact route. A07's
+# controller-waypoint CSV is not a browser input sequence; never fabricate it.
+for browser in ("chromium","firefox"):
+    gate("browser-route-"+browser,requires=("browser-package",))
+    if state["browser-package"]["status"]=="pass":
+        state["browser-route-"+browser]["reason"]="exact physical browser input replay missing; A10/A07 must derive and verify it"
+state["scope"]={"status":"blocked","reason":"offline acceptance requires actual browser route; connected acceptance additionally requires A08/A09"}
 save()
 (evidence/"hashes.json").write_text(json.dumps({p.relative_to(evidence).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in evidence.rglob("*") if p.is_file() and p.name!="hashes.json"},indent=2))
 print(json.dumps(state,indent=2))
