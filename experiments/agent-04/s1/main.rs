@@ -1,50 +1,98 @@
-//! S1 bridge: actual A03 samples and A01 C1 IDs. Experimental, no canonical codec.
+//! S1 bridge: root A01 identity, A03 typed natural queries, external committed manifest.
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 use std::fmt::Write as _;
-use strata_a01_core::{commitment, edge_id, hex, Genesis, Grid, Hash, Manifest, ObjectKey, Stage, Vec3};
-use strata_a03_terrain::{MacroTerrain, Sample, Water, STEP_CM};
+use std::cell::RefCell;
+use strata_core::{hex, Hash, Manifest};
+use strata_math::{Grid, Vec3};
+use strata_world::{edge_id, grid_id, ObjectKey, Stage};
+use strata_a03_terrain::c1::{BasinTerrain, TerrainSample, WorldContext};
+use strata_a03_terrain::STEP_CM;
 
 type Cell = (i64, i64);
 type Region = (i64, i64);
 const YEARS: [u32; 7] = [0, 20, 45, 70, 95, 120, 155];
 const ERAS: [&str; 7] = ["Nature", "Settlement", "Industry", "Rail and panel housing", "Urban expansion", "Megastructure", "Decline"];
-const SEED: u64 = 42;
+const NAMESPACE: [u8; 16] = *b"STRATA-S1-DEV001";
 
-fn manifest(seed: u64) -> Manifest {
-    let mut bytes = [0; 32];
-    bytes[..8].copy_from_slice(&seed.to_le_bytes());
-    Manifest::new(Genesis {
-        namespace: *b"strata-dev-a04\0\0",
-        seed: bytes,
-        generator: commitment(b"A04-s1-v2;A03:b52469cf8f9b8319a07727371f3ce95c3a3ce28e;A01:454139482bb88f7c4cc1cd3904351b191cbd9ea2"),
-        parameters: commitment(b"years=0,20,45,70,95,120,155;macro-z=-1;pair=first-connected;fixture-units"),
-        l: 1_000_000_000_000,
-        v: 10_000_000,
-        final_epoch: 6,
-        revision: 1,
-    }).expect("valid development manifest")
+fn read_manifest(path: &str, generator: &str, params: &str) -> Result<Manifest, String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let m = Manifest::decode(&bytes).map_err(|e| format!("{e:?}"))?;
+    m.verify_generator(&std::fs::read(generator).map_err(|e| e.to_string())?).map_err(|e| format!("{e:?}"))?;
+    m.verify_parameters(&std::fs::read(params).map_err(|e| e.to_string())?).map_err(|e| format!("{e:?}"))?;
+    if m.genesis().namespace != NAMESPACE || m.genesis().final_epoch != 6 || m.genesis().seed != std::array::from_fn(|i| i as u8) {
+        return Err("unsupported S1 development manifest".into());
+    }
+    Ok(m)
+}
+
+#[derive(Clone, Copy)]
+struct Sample {
+    x: i64,
+    y: i64,
+    natural_cm: i64,
+    slope_permille: u32,
+    flood_risk: u16,
+    suitability: u16,
+    minerals: u16,
+    water: bool,
+}
+impl Sample {
+    fn from_query(x: i64, z: i64, s: TerrainSample) -> Self {
+        Self {
+            x, y: z, natural_cm: s.natural_y, slope_permille: s.slope_permille,
+            flood_risk: s.flood_risk, suitability: s.suitability,
+            // Resource enum from A03, not a physical reserve estimate.
+            minerals: if s.resource == 2 { 1000 } else if s.resource == 1 { 250 } else { 0 },
+            water: s.water_y.is_some() || s.biome != 1,
+        }
+    }
+}
+
+fn basin(m: &Manifest, mx: i32) -> Result<BasinTerrain, String> {
+    let g = m.genesis();
+    let world = WorldContext { id: m.world_id().bytes(), horizontal_limit: g.l, vertical_limit: g.v, final_epoch: g.final_epoch };
+    // Same callback as A03 integration/lib.rs at 51facf6, until A03 exposes
+    // a single shared root-workspace constructor. No duplicate noise algorithm.
+    let cache = RefCell::new(BTreeMap::new());
+    BasinTerrain::generate_with(world, mx, 0, |x, z, scale, slot| {
+        let key = (x, z, scale, slot);
+        if let Some(v) = cache.borrow().get(&key).copied() {
+            return v;
+        }
+        let anchor = Vec3 { x: x * scale * STEP_CM, y: 0, z: z * scale * STEP_CM };
+        let value = match (ObjectKey { stage: Stage::Geology, parent: [0; 32], anchor, birth_epoch: 0, slot }).id(m).and_then(|id| id.bounded(0, 2001)) {
+            Ok((v, _)) => v as i64 - 1000,
+            Err(_) => 1001,
+        };
+        cache.borrow_mut().insert(key, value);
+        value
+    }).map_err(|e| format!("{e:?}"))
 }
 fn id(m: &Manifest, stage: Stage, parent: Hash, anchor: Vec3, epoch: u32, slot: u64) -> Hash {
     ObjectKey { stage, parent, anchor, birth_epoch: epoch, slot }.id(m).expect("bounded reference region").bytes()
 }
 fn anchor(s: &Sample) -> Vec3 {
-    Vec3 { x: s.x * STEP_CM, y: i64::from(s.natural_cm), z: s.y * STEP_CM }
+    Vec3 { x: s.x * STEP_CM, y: s.natural_cm, z: s.y * STEP_CM }
 }
 fn region(p: Cell) -> Region {
     (p.0.div_euclid(16), p.1.div_euclid(16))
 }
 fn land(s: &Sample) -> bool {
-    s.water == Water::Land && s.flood_risk < 800 && s.slope_permille <= 160
+    !s.water && s.flood_risk < 800 && s.slope_permille <= 160
 }
 fn neighbors(p: Cell) -> [Cell; 4] {
     [(p.0 - 1, p.1), (p.0, p.1 - 1), (p.0, p.1 + 1), (p.0 + 1, p.1)]
 }
-fn route(map: &BTreeMap<Cell, Sample>, start: Cell, end: Cell, rail: bool) -> Option<Vec<Cell>> {
-    let mut heap = BinaryHeap::from([Reverse((0u64, start))]);
+fn route(m: &Manifest, map: &BTreeMap<Cell, Sample>, start: Cell, end: Cell, rail: bool) -> Option<Vec<Cell>> {
+    let node_id = |p: Cell| {
+        let r = region(p);
+        id(m, Stage::TrunkRoute, grid_id(Grid::Region, m, r.0, r.1).unwrap(), anchor(&map[&p]), 0, 0x100)
+    };
+    let mut heap = BinaryHeap::from([Reverse((0u64, node_id(start), start))]);
     let mut dist = BTreeMap::from([(start, 0u64)]);
     let mut prev = BTreeMap::new();
-    while let Some(Reverse((cost, p))) = heap.pop() {
+    while let Some(Reverse((cost, _, p))) = heap.pop() {
         if dist.get(&p) != Some(&cost) {
             continue;
         }
@@ -58,15 +106,15 @@ fn route(map: &BTreeMap<Cell, Sample>, start: Cell, end: Cell, rail: bool) -> Op
         }
         for q in neighbors(p) {
             let Some(s) = map.get(&q).filter(|s| land(s)) else { continue };
-            let rise = i64::from(s.natural_cm).abs_diff(i64::from(map[&p].natural_cm));
+            let rise = i64::from(s.natural_cm).abs_diff(map[&p].natural_cm);
             if rise > if rail { 1500 } else { 3500 } {
                 continue;
             }
             let next = cost + 100 + rise / if rail { 5 } else { 15 } + u64::from(s.flood_risk) / 10;
-            if dist.get(&q).is_none_or(|&d| next < d || (next == d && prev.get(&q).is_some_and(|&old| p < old))) {
+            if dist.get(&q).is_none_or(|&d| next < d || (next == d && prev.get(&q).is_some_and(|&old| node_id(p) < node_id(old)))) {
                 dist.insert(q, next);
                 prev.insert(q, p);
-                heap.push(Reverse((next, q)));
+                heap.push(Reverse((next, node_id(q), q)));
             }
         }
     }
@@ -77,30 +125,34 @@ struct Landscape {
     sites: [Cell; 2],
     road: Vec<Cell>,
     rail: Option<Vec<Cell>>,
+    west: BasinTerrain,
+    east: BasinTerrain,
 }
-fn landscape(seed: u64) -> Result<Landscape, String> {
-    let west = MacroTerrain::generate(seed, -1, -1).map_err(|e| format!("{e:?}"))?;
-    let east = MacroTerrain::generate(seed, 0, -1).map_err(|e| format!("{e:?}"))?;
-    for rz in -16..0 {
-        let w = west.region(-1, rz).map_err(|e| format!("{e:?}"))?;
-        let e = east.region(0, rz).map_err(|e| format!("{e:?}"))?;
+fn landscape(m: &Manifest) -> Result<Landscape, String> {
+    let west = basin(m, -1)?;
+    let east = basin(m, 0)?;
+    let world = m.world_id().bytes();
+    // Exactly the reference pair (-1,0),(0,0), no search into another region.
+    {
         let mut cells = BTreeMap::new();
-        for s in w.into_iter().chain(e) {
-            let key = (s.x, s.y);
-            if let Some(old) = cells.get(&key) {
-                let old: &Sample = old;
-                if old.natural_cm != s.natural_cm {
-                    return Err("A03 natural seam mismatch".into());
+        for z in 0..16 {
+            for x in -16..16 {
+                let source = if x < 0 { &west } else { &east };
+                let q = source.query(world, x * STEP_CM, z * STEP_CM, 0, 0).map_err(|e| format!("{e:?}"))?;
+                let mut s = Sample::from_query(x, z, q);
+                if x == 0 {
+                    let other = west.query(world, 0, z * STEP_CM, 0, 0).map_err(|e| format!("{e:?}"))?;
+                    if other.natural_y != q.natural_y {
+                        return Err("A03 seam natural height mismatch".into());
+                    }
+                    // Both provisional basins must allow the crossing.
+                    if other.water_y.is_some() || other.biome != 1 || other.flood_risk >= 800 || other.slope_permille > 160 {
+                        s.water = true;
+                    }
                 }
-                // Refuse ambiguous macro-edge water: do not assume reconciliation.
-                if !land(old) {
-                    continue;
-                }
+                cells.insert((x, z), s);
             }
-            cells.insert(key, s);
         }
-        // Far edge samples are read-only halos, never owned route cells.
-        cells.retain(|p, _| p.0 < 16 && p.1 < i64::from(rz + 1) * 16);
         let mut candidates = [Vec::new(), Vec::new()];
         for (&p, s) in &cells {
             if land(s) && s.suitability > 100 && p.0 != 0 && p.0 != 16 && p.1.rem_euclid(16) != 0 {
@@ -113,8 +165,8 @@ fn landscape(seed: u64) -> Result<Landscape, String> {
         }
         for &(_, a) in &candidates[0] {
             for &(_, b) in &candidates[1] {
-                if let Some(road) = route(&cells, a, b, false) {
-                    let rail = route(&cells, a, b, true);
+                if let Some(road) = route(m, &cells, a, b, false) {
+                    let rail = route(m, &cells, a, b, true);
                     if rail.is_none() {
                         continue;
                     }
@@ -127,7 +179,7 @@ fn landscape(seed: u64) -> Result<Landscape, String> {
                             && neighbors(**p).iter().any(|q| road.contains(q))
                     }).count() >= 4);
                     if viable {
-                        return Ok(Landscape { cells, sites: [a, b], road, rail });
+                        return Ok(Landscape { cells, sites: [a, b], road, rail, west, east });
                     }
                 }
             }
@@ -197,9 +249,9 @@ fn simulate(m: &Manifest, l: &Landscape, reverse: bool) -> History {
     let regions = l.sites.map(region);
     let edge = edge_id(m, Grid::Region, regions[0], regions[1]).expect("adjacent pair");
     let site_at = l.sites.map(|p| anchor(&l.cells[&p]));
-    let town = std::array::from_fn::<_, 2, _>(|i| id(m, Stage::Settlement, Grid::Region.id(m, regions[i].0, regions[i].1).unwrap(), site_at[i], 1, 0));
-    let trunk = id(m, Stage::TrunkRoute, edge, site_at[0], 2, 0);
-    let rail = id(m, Stage::TrunkRoute, edge, site_at[0], 3, 1);
+    let town = std::array::from_fn::<_, 2, _>(|i| id(m, Stage::Settlement, grid_id(Grid::Region, m, regions[i].0, regions[i].1).unwrap(), site_at[i], 1, 0));
+    let trunk = id(m, Stage::TrunkRoute, grid_id(Grid::Region, m, regions[0].0, regions[0].1).unwrap(), site_at[0], 2, 0);
+    let rail = id(m, Stage::TrunkRoute, grid_id(Grid::Region, m, regions[0].0, regions[0].1).unwrap(), site_at[0], 3, 1);
     let reserved: BTreeSet<_> = l.road.iter().chain(l.rail.iter().flatten()).copied().collect();
     let mut events = Vec::new();
     let mut parcels: Vec<Parcel> = Vec::new();
@@ -313,8 +365,8 @@ fn vec3(v: Vec3) -> String {
 fn quoted(id: Hash) -> String {
     format!("\"{}\"", hex(&id))
 }
-fn json(l: &Landscape, h: &History) -> String {
-    let mut out = format!(r#"{{"schema":"a04-s1-v2","world":{},"edge":{},"macro_quality":"provisional","terrain":[ "#, quoted(h.world), quoted(h.edge));
+fn json(m: &Manifest, l: &Landscape, h: &History) -> String {
+    let mut out = format!(r#"{{"schema":"a04-s1-v2","manifest":"{}","world":{},"edge":{},"macro_quality":"provisional","terrain":[ "#, hex(&m.encode()), quoted(h.world), quoted(h.edge));
     for (i, (&(x, z), s)) in l.cells.iter().enumerate() {
         if i > 0 { out.push(','); }
         write!(out, "[{x},{z},{},{},{},{}]", s.natural_cm, u8::from(land(s)), s.suitability, s.minerals).unwrap();
@@ -356,9 +408,14 @@ fn json(l: &Landscape, h: &History) -> String {
     out
 }
 fn main() -> Result<(), String> {
-    let seed = std::env::args().nth(1).map(|s| s.parse::<u64>()).transpose().map_err(|e| e.to_string())?.unwrap_or(SEED);
-    let land = landscape(seed)?;
-    println!("{}", json(&land, &simulate(&manifest(seed), &land, false)));
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.len() != 3 {
+        return Err("usage: history MANIFEST.bin GENERATOR.txt PARAMS.txt".into());
+    }
+    let m = read_manifest(&args[0], &args[1], &args[2])?;
+    let l = landscape(&m)?;
+    let h = simulate(&m, &l, false);
+    println!("{}", json(&m, &l, &h));
     Ok(())
 }
 #[cfg(test)]
@@ -366,10 +423,10 @@ mod tests {
     use super::*;
     #[test]
     fn actual_a03_pair_and_causality() {
-        let l = landscape(SEED).unwrap();
-        let m = manifest(SEED);
+        let m = read_manifest(&std::env::var("S1_MANIFEST").unwrap(), &std::env::var("S1_GENERATOR").unwrap(), &std::env::var("S1_PARAMS").unwrap()).unwrap();
+        let l = landscape(&m).unwrap();
         let h = simulate(&m,&l,false);
-        assert_eq!(json(&l,&h),json(&l,&simulate(&m,&l,true)));
+        assert_eq!(json(&m,&l,&h),json(&m,&l,&simulate(&m,&l,true)));
         assert!(l.road.iter().any(|p| p.0 == 0));
         assert!(l.road.iter().all(|p| land(&l.cells[p])));
         assert!(h.parcels[3].iter().any(|p| p.typology == 1));
