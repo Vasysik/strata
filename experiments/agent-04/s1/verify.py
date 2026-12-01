@@ -1,10 +1,35 @@
 """Verify the actual Rust graph before creating a browser artifact."""
+import hashlib
 import json
 import re
 import sys
 from pathlib import Path
 
+root = Path(sys.argv[1]).resolve().parent
 g = json.loads(Path(sys.argv[1]).read_text())
+manifest = (root / "manifest.bin").read_bytes()
+assert len(manifest) == 160 and manifest.hex() == g["manifest"]
+assert hashlib.sha256(b"STRATA/world/C1\0" + manifest).hexdigest() == g["world"]
+records = json.loads((root / "records.json").read_text())
+handoff = json.loads((root / "handoff.json").read_text())
+assert g["world"] == records["world"] == handoff["world"]
+assert g["manifest"] == handoff["manifest"]
+assert g["selected_parcel"] == records["selected_parcel"] == handoff["parcel"]
+assert g["selected_history"] == records["selected_history"] == handoff["history"]
+
+def check_record(file, tag, digest):
+    blob = (root / file).read_bytes()
+    assert blob[:2] == b"\x01\x00" and blob[2:34] == bytes.fromhex(g["world"])
+    assert hashlib.sha256(b"STRATA/record/C1\0" + tag.to_bytes(2, "little") + blob).hexdigest() == digest
+
+for graph in records["graphs"]:
+    check_record(graph["file"], 2, graph["hash"])
+check_record("selected-parcel.bin", 3, records["parcel_hash"])
+for grade in records["grade_bodies"]:
+    blob = (root / grade["file"]).read_bytes()
+    assert len(blob) == 72 and hashlib.sha256(blob).hexdigest() == grade["sha256"]
+for tile in records["tiles"]:
+    check_record(tile["file"], 10, tile["hash"])
 assert g["schema"] == "a04-s1-v2"
 assert re.fullmatch(r"[a-f0-9]{64}", g["world"])
 assert re.fullmatch(r"[a-f0-9]{64}", g["edge"])
@@ -12,7 +37,8 @@ assert len(g["epochs"]) == 7
 events = {}
 for e in g["events"]:
     assert re.fullmatch(r"[a-f0-9]{64}", e["id"]) and e["id"] not in events
-    assert all(events[p]["epoch"] < e["epoch"] for p in e["predecessors"])
+    assert e["predecessors"] == sorted(set(e["predecessors"]))
+    assert all((events[p]["epoch"], events[p]["stage"]) < (e["epoch"], e["stage"]) for p in e["predecessors"])
     events[e["id"]] = e
 terrain = {(x, z): (y, land) for x, z, y, land, *_ in g["terrain"]}
 for name in ("trunk", "rail"):
@@ -30,6 +56,7 @@ for i, frame in enumerate(g["epochs"]):
         assert p["id"] not in seen
         seen.add(p["id"])
         assert p["history"] in events and events[p["history"]]["epoch"] <= i
+        assert events[p["history"]]["parcel"] == p["id"]
         lo, hi = p["footprint"]
         assert all(a < b for a,b in zip(lo,hi))
         x,y,z = p["entrance"]
@@ -59,4 +86,18 @@ for i, frame in enumerate(g["epochs"]):
     prev = econ
 assert any(p["c1_typology"] == 1 for p in g["epochs"][3]["parcels"])
 assert all(p["abandoned"] for p in g["epochs"][-1]["parcels"])
-print("Verified Rust graph: epoch sequence, DAG, crossings, parcel bounds, identity, resource and freight conservation")
+selected = next(p for p in g["epochs"][6]["parcels"] if p["id"] == handoff["parcel"])
+assert selected["c1_typology"] == 1 and selected["history"] == handoff["history"]
+assert selected["entrance"] == handoff["entrance"] and selected["road"] == handoff["road"]
+assert handoff["approach"][0] == selected["road_anchor"]
+end = handoff["approach"][-1]
+assert (end[0], end[2]) == (selected["entrance"][0], selected["entrance"][2])
+assert abs(end[1] - selected["entrance"][1]) <= 5
+for a, b in zip(handoff["approach"], handoff["approach"][1:]):
+    run = abs(a[0]-b[0]) + abs(a[2]-b[2])
+    assert 0 < run <= 100 and abs(a[1]-b[1])*1000 <= run*120
+# Grade body has no record tag: exact manifest/WorldId in records.json binds the bundle.
+assert all(len(t["natural"]) == len(t["surface"]) == 121 for t in handoff["engineered_tiles"])
+for graph in records["graphs"]:
+    assert all(p in events and events[p]["region"] != graph["region"] for p in graph["external_event_ids"])
+print("Verified S1 bundle: exact manifest, common record hashes, DAG, identity joins, resource conservation and sampled approach")
