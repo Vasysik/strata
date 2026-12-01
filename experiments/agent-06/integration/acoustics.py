@@ -1,10 +1,8 @@
-"""Render/audio-only A06 metadata from verified A05 plan; not an acoustic simulation."""
-import struct
-
+"""Render/audio-only A06 metadata from A01-decoded A05 rooms; not a simulation."""
 from c1_gallery import id_text
 
-# Provisional absorption coefficients (permille) at low/mid/high bands,
-# and synthesis hints. Artistic tuning, not measured building materials.
+# Provisional absorption coefficients (permille), low/mid/high bands;
+# synthesis hints only. These are artistic tuning, not measured materials.
 MATERIALS = [
     dict(id=1, name="concrete", absorption=[20, 35, 55], step_hz=350, step_decay_ms=130),
     dict(id=2, name="panel_joint", absorption=[30, 55, 75], step_hz=400, step_decay_ms=120),
@@ -15,22 +13,15 @@ MATERIALS = [
 ]
 
 
-def room_metadata(record, component_count):
-    # A05's sorted room record prefix: id + local AABB (6 i64 cm).
-    # Audit only; A01/A05 own the actual shared codec and validation.
-    pos = 210 + component_count * 84
-    if len(record) < pos + 4:
-        raise ValueError("missing A05 room list")
-    count, = struct.unpack_from("<I", record, pos)
-    pos += 4
-    if not 1 <= count <= 4096 or len(record) < pos + count * 80 + 4:
+def room_metadata(rooms):
+    if not 1 <= len(rooms) <= 4096:
         raise ValueError("invalid A05 room count")
     result, last = [], ""
-    for i in range(count):
-        raw_id, *box = struct.unpack_from("<32s6q", record, pos + i * 80)
-        room = id_text(raw_id.hex())
-        if room <= last:
-            raise ValueError("unsorted room ID")
+    for entry in rooms:
+        room = id_text(entry["id"])
+        box = entry["bounds_cm"]
+        if room <= last or len(box) != 6 or any(type(v) is not int for v in box):
+            raise ValueError("invalid room bounds or ID order")
         last = room
         dimensions = [(box[j+3] - box[j])/100 for j in range(3)]
         if any(not 0 < x <= 1000 for x in dimensions):
@@ -39,8 +30,7 @@ def room_metadata(record, component_count):
         volume = x*y*z
         area = 2*(x*y + x*z + y*z)
         # Empty hard-surface approximation, clamped for game audio.
-        # Openings/occupancy are NOT acoustically measured; A10 owns
-        # portal-based attenuation, actual mixer and transitions.
+        # A10 owns portal attenuation, mixer and transitions.
         rt60 = min(3.0, max(0.15, .161*volume/(area*.035)))
         result.append(dict(id=room, bounds_cm=box, volume_m3=round(volume, 3),
                            surface_m2=round(area, 3),
