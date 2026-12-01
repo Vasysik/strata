@@ -76,8 +76,16 @@ fn field(seed: u64, x: i64, y: i64, scale: i64, stage: u64) -> i64 {
     let iy = y.div_euclid(scale);
     let tx = fade(x.rem_euclid(scale) * 1000 / scale);
     let ty = fade(y.rem_euclid(scale) * 1000 / scale);
-    let a = lerp(lattice(seed, ix, iy, stage), lattice(seed, ix + 1, iy, stage), tx);
-    let b = lerp(lattice(seed, ix, iy + 1, stage), lattice(seed, ix + 1, iy + 1, stage), tx);
+    let a = lerp(
+        lattice(seed, ix, iy, stage),
+        lattice(seed, ix + 1, iy, stage),
+        tx,
+    );
+    let b = lerp(
+        lattice(seed, ix, iy + 1, stage),
+        lattice(seed, ix + 1, iy + 1, stage),
+        tx,
+    );
     lerp(a, b, ty)
 }
 
@@ -96,16 +104,18 @@ fn score(v: i64) -> u16 {
 }
 
 fn neighbors(i: usize, n: usize) -> [Option<usize>; 4] {
+    let column = i % n;
     [
-        (i % n > 0).then(|| i - 1),
-        (i % n + 1 < n).then(|| i + 1),
+        (column > 0).then(|| i - 1),
+        (column + 1 < n).then(|| i + 1),
         (i >= n).then(|| i - n),
         (i / n + 1 < n).then(|| i + n),
     ]
 }
 
 fn boundary(i: usize, n: usize) -> bool {
-    i % n == 0 || i % n == n - 1 || i / n == 0 || i / n == n - 1
+    let column = i % n;
+    column == 0 || column == n - 1 || i / n == 0 || i / n == n - 1
 }
 
 fn coastal_ocean(h: &[i32], n: usize) -> Vec<bool> {
@@ -174,7 +184,13 @@ fn drain(h: &[i32], rain: &[u32], ocean: &[bool], n: usize) -> Drainage {
             flow[p] += flow[i];
         }
     }
-    Drainage { filled, parent, outlet, flow, order }
+    Drainage {
+        filled,
+        parent,
+        outlet,
+        flow,
+        order,
+    }
 }
 
 #[derive(Debug)]
@@ -217,10 +233,12 @@ impl MacroTerrain {
                 .unwrap_or(0);
             let slope = (dz * 1000 / STEP_CM).min(i64::from(u16::MAX)) as u16;
             let moisture = score(500 + field(seed, x, y, 160, 6) / 2);
-            let temperature = score(650 + field(seed, x, y, 256, 7) / 4 - i64::from(z.max(0)) / 500);
+            let temperature =
+                score(650 + field(seed, x, y, 256, 7) / 4 - i64::from(z.max(0)) / 500);
             let rock = score(500 + field(seed, x, y, 96, 8) / 2);
             let minerals = score(500 + field(seed, x, y, 48, 9) / 3 + i64::from(rock) / 5 - 100);
-            let soil = score(700 + i64::from(moisture) / 4 - i64::from(rock) / 3 - i64::from(slope));
+            let soil =
+                score(700 + i64::from(moisture) / 4 - i64::from(rock) / 3 - i64::from(slope));
             let water = if ocean[i] {
                 Water::Ocean
             } else if d.filled[i] > z {
@@ -230,9 +248,10 @@ impl MacroTerrain {
             } else {
                 Water::Land
             };
-            let wet_neighbor = neighbors(i, SIDE).into_iter().flatten().any(|j| {
-                ocean[j] || d.filled[j] > h[j] || d.flow[j] >= RIVER_THRESHOLD
-            });
+            let wet_neighbor = neighbors(i, SIDE)
+                .into_iter()
+                .flatten()
+                .any(|j| ocean[j] || d.filled[j] > h[j] || d.flow[j] >= RIVER_THRESHOLD);
             let risk = if water != Water::Land {
                 1000
             } else if wet_neighbor {
@@ -243,18 +262,40 @@ impl MacroTerrain {
             let suitability = if water != Water::Land {
                 0
             } else {
-                score(400 + i64::from(soil) / 2 + i64::from(minerals) / 6
-                    + if wet_neighbor { 150 } else { 0 }
-                    - i64::from(slope) * 2 - i64::from(risk) / 2)
+                score(
+                    400 + i64::from(soil) / 2
+                        + i64::from(minerals) / 6
+                        + if wet_neighbor { 150 } else { 0 }
+                        - i64::from(slope) * 2
+                        - i64::from(risk) / 2,
+                )
             };
             samples.push(Sample {
-                x, y, natural_cm: z, slope_permille: slope, temperature, moisture, rock,
-                soil, minerals, rainfall: rain[i], drainage_cm: d.filled[i], discharge: d.flow[i],
+                x,
+                y,
+                natural_cm: z,
+                slope_permille: slope,
+                temperature,
+                moisture,
+                rock,
+                soil,
+                minerals,
+                rainfall: rain[i],
+                drainage_cm: d.filled[i],
+                discharge: d.flow[i],
                 downstream: (d.parent[i] != NONE).then(|| coord(d.parent[i])),
-                outlet: coord(d.outlet[i]), water, flood_risk: risk, suitability,
+                outlet: coord(d.outlet[i]),
+                water,
+                flood_risk: risk,
+                suitability,
             });
         }
-        Ok(Self { seed, mx, my, samples })
+        Ok(Self {
+            seed,
+            mx,
+            my,
+            samples,
+        })
     }
 
     pub fn samples(&self) -> &[Sample] {
@@ -272,7 +313,9 @@ impl MacroTerrain {
     // Global region indices, Euclidean negative division. Includes east/south
     // sample edges, which are identical for adjacent regions in this macro.
     pub fn region(&self, rx: i32, ry: i32) -> Result<Vec<Sample>, Error> {
-        if rx.div_euclid(REGIONS_PER_MACRO) != self.mx || ry.div_euclid(REGIONS_PER_MACRO) != self.my {
+        if rx.div_euclid(REGIONS_PER_MACRO) != self.mx
+            || ry.div_euclid(REGIONS_PER_MACRO) != self.my
+        {
             return Err(Error::RegionOutsideMacro);
         }
         let x = rx.rem_euclid(REGIONS_PER_MACRO) as usize * REGION_STEPS;
@@ -320,8 +363,10 @@ mod tests {
         for j in 0..SIDE {
             let l = a.at(MACRO_STEPS, j).unwrap();
             let r = b.at(0, j).unwrap();
-            assert_eq!((l.x, l.y, l.natural_cm, l.slope_permille, l.rock, l.moisture),
-                       (r.x, r.y, r.natural_cm, r.slope_permille, r.rock, r.moisture));
+            assert_eq!(
+                (l.x, l.y, l.natural_cm, l.slope_permille, l.rock, l.moisture),
+                (r.x, r.y, r.natural_cm, r.slope_permille, r.rock, r.moisture)
+            );
         }
         assert_eq!(a.region(-16, -16).unwrap()[0].x, -256);
         assert!(a.region(0, -1).is_err());
@@ -333,7 +378,12 @@ mod tests {
 
     #[test]
     fn mass_conservation_and_routes() {
-        for (seed, mx, my) in [(0, 0, 0), (42, -1, 0), (99, 2, -3), (u64::MAX, MAX_MACRO, -MAX_MACRO)] {
+        for (seed, mx, my) in [
+            (0, 0, 0),
+            (42, -1, 0),
+            (99, 2, -3),
+            (u64::MAX, MAX_MACRO, -MAX_MACRO),
+        ] {
             let m = MacroTerrain::generate(seed, mx, my).unwrap();
             let a = m.samples();
             let mut input = 0u64;
@@ -350,7 +400,15 @@ mod tests {
                 assert!(v.drainage_cm >= v.natural_cm);
                 assert!((1..=16).contains(&v.rainfall));
                 assert!((v.rainfall..=16 * a.len() as u32).contains(&v.discharge));
-                for val in [v.moisture, v.temperature, v.rock, v.soil, v.minerals, v.flood_risk, v.suitability] {
+                for val in [
+                    v.moisture,
+                    v.temperature,
+                    v.rock,
+                    v.soil,
+                    v.minerals,
+                    v.flood_risk,
+                    v.suitability,
+                ] {
                     assert!(val <= 1000);
                 }
                 input += u64::from(v.rainfall);

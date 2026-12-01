@@ -4,7 +4,12 @@ use std::path::Path;
 use std::time::Instant;
 use strata_a03_terrain::{MacroTerrain, Sample, Water, REGIONS_PER_MACRO, REGION_STEPS, SIDE};
 
-fn ppm(path: &Path, samples: &[Sample], side: usize, pixel: impl Fn(&Sample) -> [u8; 3]) -> io::Result<()> {
+fn ppm(
+    path: &Path,
+    samples: &[Sample],
+    side: usize,
+    pixel: impl Fn(&Sample) -> [u8; 3],
+) -> io::Result<()> {
     let mut f = BufWriter::new(File::create(path)?);
     writeln!(f, "P6\n{side} {side}\n255")?;
     for s in samples {
@@ -34,7 +39,12 @@ fn layers(dir: &Path, prefix: &str, a: &[Sample], side: usize) -> io::Result<()>
         let v = byte((i64::from(s.natural_cm) + 100_000) * 255 / 350_000);
         [v, v, v]
     })?;
-    ppm(&dir.join(format!("{prefix}-flow.ppm")), a, side, water_color)?;
+    ppm(
+        &dir.join(format!("{prefix}-flow.ppm")),
+        a,
+        side,
+        water_color,
+    )?;
     ppm(&dir.join(format!("{prefix}-slope.ppm")), a, side, |s| {
         let v = byte(i64::from(s.slope_permille) * 255 / 500);
         [v, v, v]
@@ -42,9 +52,18 @@ fn layers(dir: &Path, prefix: &str, a: &[Sample], side: usize) -> io::Result<()>
     ppm(&dir.join(format!("{prefix}-moisture.ppm")), a, side, |s| {
         [30, byte(i64::from(s.moisture) * 255 / 1000), 90]
     })?;
-    ppm(&dir.join(format!("{prefix}-suitability.ppm")), a, side, |s| {
-        [byte(255 - i64::from(s.suitability) * 255 / 1000), byte(i64::from(s.suitability) * 255 / 1000), 30]
-    })?;
+    ppm(
+        &dir.join(format!("{prefix}-suitability.ppm")),
+        a,
+        side,
+        |s| {
+            [
+                byte(255 - i64::from(s.suitability) * 255 / 1000),
+                byte(i64::from(s.suitability) * 255 / 1000),
+                30,
+            ]
+        },
+    )?;
     Ok(())
 }
 
@@ -52,11 +71,33 @@ fn csv(path: &Path, a: &[Sample]) -> io::Result<()> {
     let mut f = BufWriter::new(File::create(path)?);
     writeln!(f, "x,y,natural_cm,drainage_cm,slope_permille,temperature,moisture,rock,soil,minerals,rainfall,discharge,down_x,down_y,outlet_x,outlet_y,water,flood_risk,suitability")?;
     for s in a {
-        let (dx, dy) = s.downstream.map(|(x,y)| (x.to_string(), y.to_string())).unwrap_or_default();
-        writeln!(f, "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{:?},{},{}",
-            s.x, s.y, s.natural_cm, s.drainage_cm, s.slope_permille, s.temperature, s.moisture,
-            s.rock, s.soil, s.minerals, s.rainfall, s.discharge, dx, dy, s.outlet.0, s.outlet.1,
-            s.water, s.flood_risk, s.suitability)?;
+        let (dx, dy) = s
+            .downstream
+            .map(|(x, y)| (x.to_string(), y.to_string()))
+            .unwrap_or_default();
+        writeln!(
+            f,
+            "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{:?},{},{}",
+            s.x,
+            s.y,
+            s.natural_cm,
+            s.drainage_cm,
+            s.slope_permille,
+            s.temperature,
+            s.moisture,
+            s.rock,
+            s.soil,
+            s.minerals,
+            s.rainfall,
+            s.discharge,
+            dx,
+            dy,
+            s.outlet.0,
+            s.outlet.1,
+            s.water,
+            s.flood_risk,
+            s.suitability
+        )?;
     }
     f.flush()
 }
