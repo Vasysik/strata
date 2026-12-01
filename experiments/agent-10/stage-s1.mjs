@@ -6,8 +6,8 @@ import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {s1} from './s1-state.mjs';
 const here=dirname(fileURLToPath(import.meta.url)),repo=resolve(here,'../..');
-const [sourceArg,outputArg]=process.argv.slice(2);
-if(!sourceArg||!outputArg)throw Error('Usage: node stage-s1.mjs PRODUCER_BUNDLE NEW_OUTPUT_DIRECTORY');
+const [sourceArg,outputArg,legacyArg]=process.argv.slice(2);
+if(!sourceArg||!outputArg||!legacyArg)throw Error('Usage: node stage-s1.mjs PRODUCER_BUNDLE NEW_OUTPUT_DIRECTORY VERIFIED_LEGACY_SITE');
 const source=await realpath(sourceArg),out=resolve(outputArg);
 if(out===source||out.startsWith(source+sep)||source.startsWith(out+sep))throw Error('Bundle and output must be separate');
 const digest=b=>createHash('sha256').update(b).digest('hex');
@@ -41,14 +41,27 @@ const scene=JSON.parse(loaded.get('scene.json').toString('utf8')),graph=JSON.par
 const bound=s1.bind(scene,graph);
 if(receipt.world!==bound.world)throw Error('Receipt WorldId mismatch');
 const sha=execFileSync('git',['-C',repo,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
+const legacy=await realpath(legacyArg);
+const legacyHashes={
+ 'audio.mjs':'807d2d1703adf56525c830fdd03617b439690b1ce1827b9603887e98ae283b7e',
+ 'build.json':'10cd102301aea3b5f5e358bdaa580e557c837ce879526e02051d8bf49029c7d8',
+ 'core/strata_core.wasm':'bd63f37d530f5155cc6a3879de5815a1ea7704cb34c7213fa08d3cdd04fdf2e3',
+ 'game.js':'c2fe32257f519cfc9a0c1c540e2e8fed64a2b98327b17af08728db379844fdbc',
+ 'history.json':'5bdb3cddfa58d26324cb30a40aba34e3b65fdc4a3611c7aaee2aa978cec17cd0',
+ 'index.html':'0f31bdf72d97e5ec2d4f7163e227e5836b2eac86c73aef9bf8a0e5bfae22a5aa',
+ 'preview-state.mjs':'7f92950953e77df1d932e04d92ab0e8acc62cd6d9a45989c09dd936c97b4bfe5',
+ 'preview.mjs':'d3d6be9d583f0e7704255292462b6a31130761650586642a7d2e7ed59d52064d'
+};
+const legacyBytes=new Map();
+for(const [p,h] of Object.entries(legacyHashes)){
+ const f=join(legacy,p),st=await lstat(f);if(!st.isFile()||st.size>2*1024*1024||await realpath(f)!==f)throw Error('Invalid frozen legacy asset '+p);
+ const b=await readFile(f);if(digest(b)!==h)throw Error('Frozen legacy artifact mismatch '+p);legacyBytes.set(p,b);
+}
 // No output on failed validation; directory must be new.
 await mkdir(out);
 for(const [p,b] of loaded){await mkdir(dirname(join(out,p)),{recursive:true});await writeFile(join(out,p),b);}
 for(const [src,dest] of [['s1.html','index.html'],['s1-app.mjs','s1-app.mjs'],['s1-state.mjs','s1-state.mjs'],['s1-input.mjs','s1-input.mjs'],['audio.mjs','audio.mjs']])await copyFile(join(here,src),join(out,dest));
-await mkdir(join(out,'legacy'));await mkdir(join(out,'legacy/core'));
-for(const p of ['index.html','game.js','standalone.html'])await copyFile(join(repo,'prototype',p),join(out,'legacy',p));
-let legacyWasm=false;
-for(const p of ['prototype/core/strata_core.wasm','prototype/core/target/wasm32-unknown-unknown/release/strata_core.wasm']){try{await copyFile(join(repo,p),join(out,'legacy/core/strata_core.wasm'));legacyWasm=true;break;}catch(e){if(e.code!=='ENOENT')throw e;}}
+for(const [p,b] of legacyBytes){const f=join(out,'legacy',p);await mkdir(dirname(f),{recursive:true});await writeFile(f,b);}
 await writeFile(join(out,'bundle.json'),JSON.stringify(receipt,null,2));
-await writeFile(join(out,'build.json'),JSON.stringify({stage:'s1-offline-candidate',commit:sha,world_id:bound.world,plan_hash:bound.planHash,producers:receipt.producers,network:'offline',legacyWasm,acceptance:'pending-browser-CI',assets:receipt.files},null,2));
+await writeFile(join(out,'build.json'),JSON.stringify({stage:'s1-offline-candidate',commit:sha,world_id:bound.world,plan_hash:bound.planHash,producers:receipt.producers,network:'offline',legacy:{sha:'7a5521580a9bd46827551979e8a97fdab707c2a1',artifact:15535019624,files:legacyHashes},acceptance:'pending-browser-CI',assets:{...receipt.files,...Object.fromEntries(await Promise.all(['index.html','s1-app.mjs','s1-state.mjs','s1-input.mjs','audio.mjs'].map(async p=>[p,digest(await readFile(join(out,p)))])))}},null,2));
 console.log('S1 candidate staged; requires real browser acceptance:',out);
