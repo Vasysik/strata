@@ -19,51 +19,51 @@ jobs:
         include:
           - agent: '00'
             pr: 22
-            sha: 'bb8b4e6e98aaa41d623d36745ce3ac6b28357b17'
+            sha: '8445633fd4ec7e4a56bbb498e5f7497ec0ff8e6f'
             runner: ubuntu-24.04
           - agent: '01'
             pr: 14
-            sha: '454139482bb88f7c4cc1cd3904351b191cbd9ea2'
+            sha: 'bb611af74f2850082db675851b102bfbf90133a6'
             runner: ubuntu-24.04
           - agent: '02'
             pr: 16
-            sha: '2393beda00bb9bdce3accd0fb1063aa1040c69d3'
+            sha: '5c4e83b113ed64b83e9f6626162a16f95e677b01'
             runner: ubuntu-24.04
           - agent: '03'
             pr: 17
-            sha: 'b52469cf8f9b8319a07727371f3ce95c3a3ce28e'
+            sha: 'd51fd6b1b5ec95690c77181586a0e39b80657374'
             runner: ubuntu-24.04
           - agent: '04'
             pr: 13
-            sha: 'ccb8ffa5f021a6d82226cf12fa5c37c69d3598a0'
+            sha: 'dcb8c2a08289805875a0f0131e9cf6a658ee9c76'
             runner: ubuntu-24.04
           - agent: '05'
             pr: 24
-            sha: '0210df76a9f3f9566eaf3551da5a116e5cdcbbbb'
+            sha: '936064c690a6c14da077ef46da25ec6779f15f18'
             runner: ubuntu-24.04
           - agent: '06'
             pr: 18
-            sha: 'e46edb3468a8ac3168e3a3aeceeb8f7a4b04b425'
+            sha: '3494251271ef466fd08e86affb2204d9a1baf75d'
             runner: ubuntu-24.04
           - agent: '07'
             pr: 20
-            sha: '61ca03fee51f7546b2c268f2a4011a4357cfe303'
+            sha: '5256198ae2071575f0ca67e058501621dda44da2'
             runner: ubuntu-24.04
           - agent: '08'
             pr: 23
-            sha: '3dac0f2cdd949bf9b157ba8cb517c6175694ad5f'
+            sha: '94ebcb37f22cc56996290ab092e71d7dba1e6230'
             runner: ubuntu-24.04
           - agent: '09'
             pr: 19
-            sha: 'ddd74be7ebcc2df1d41288b967e5796ade082e1f'
+            sha: '4ff5c7589fefaf69fcf396dbeaa071055a694e0e'
             runner: ubuntu-24.04
           - agent: '10'
             pr: 15
-            sha: '947268bced5d4a3b52e02a2e42580093bc0dd78f'
+            sha: '0ed3d58ebd1ae50d0aaaae767d314fe92b76fad5'
             runner: ubuntu-24.04
           - agent: '01'
             pr: 14
-            sha: '454139482bb88f7c4cc1cd3904351b191cbd9ea2'
+            sha: 'bb611af74f2850082db675851b102bfbf90133a6'
             runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
@@ -83,7 +83,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Browser prerequisites
-        if: contains(fromJSON('["02","04","05","06","08","10"]'), matrix.agent)
+        if: contains(fromJSON('["02","04","05","06","08","10"]'), matrix.agent) || (matrix.agent == '01' && matrix.runner == 'ubuntu-24.04')
         run: |
           python -m pip install playwright==1.51.0 pillow==11.1.0
           python -m playwright install --with-deps chromium firefox
@@ -99,9 +99,11 @@ jobs:
           test "$(git -C subject rev-parse HEAD)" = "$SNAPSHOT"
           test "$(uname -m)" = "$EXPECT_ARCH"
           bash qa/tools/qa/run-experiment.sh "$AGENT" subject evidence
-      - name: Stage successful A10 candidate (not public)
-        if: success() && matrix.agent == '10'
-        run: python qa/tools/qa/stage_candidate.py 10 subject evidence evidence/candidate
+      - name: Stage successful browser candidate (not public)
+        if: success() && matrix.runner == 'ubuntu-24.04' && contains(fromJSON('["01","04","06","10"]'), matrix.agent)
+        env:
+          AGENT: ${{ matrix.agent }}
+        run: python qa/tools/qa/stage_candidate.py "$AGENT" subject evidence evidence/candidate
       - uses: actions/upload-artifact@v4
         if: always()
         with:

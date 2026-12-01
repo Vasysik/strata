@@ -7,6 +7,7 @@ out="$(realpath -m "$3")"
 qa="$(realpath "$(dirname "$0")")"
 mkdir -p "$out"
 cd "$source_root/experiments/agent-$id" || exit 1
+if [[ "$id" == 01 && -f "$source_root/Cargo.toml" ]]; then cd "$source_root" || exit 1; fi
 export CARGO_TERM_COLOR=never
 fail=0
 printf 'check\texit\n' > "$out/status.tsv"
@@ -40,16 +41,26 @@ case "$id" in
   00) echo 'Archived C0 only; NOT C1 acceptance' > "$out/scope.txt"
       run oracle python3 conformance.py -v ;;
   01)
-    capture oracle "$out/oracle.txt" python3 scripts/oracle.py
-    run oracle-golden cmp fixtures/vectors.txt "$out/oracle.txt"
-    capture native-vectors "$out/native.txt" cargo run --locked --quiet --bin vectors
-    run native-golden cmp fixtures/vectors.txt "$out/native.txt"
-    run c1-fixture sha256sum fixtures/vectors.txt "$out/native.txt"
+    fixture=experiments/agent-01/fixtures/vectors.txt
+    scripts=experiments/agent-01/scripts
+    run oracle-syntax python3 -m py_compile "$scripts/oracle.py"
+    capture oracle "$out/oracle.txt" python3 "$scripts/oracle.py"
+    run oracle-golden cmp "$fixture" "$out/oracle.txt"
+    capture native-vectors "$out/native.txt" cargo run --locked --quiet -p strata-world --bin vectors
+    run native-golden cmp "$fixture" "$out/native.txt"
+    run c1-fixture sha256sum "$fixture" "$out/native.txt"
     run wasm-target rustup target add wasm32-unknown-unknown
-    run wasm-build cargo build --locked --release --target wasm32-unknown-unknown --manifest-path wasm/Cargo.toml
-    run wasm-parity node scripts/wasm-parity.mjs target/wasm32-unknown-unknown/release/strata_a01_wasm.wasm "$out/native.txt" fixtures/vectors.txt
-    if [[ -f target/wasm32-unknown-unknown/release/strata_a01_wasm.wasm ]]; then cp target/wasm32-unknown-unknown/release/strata_a01_wasm.wasm "$out/"; fi
-    run c1-length python3 -c 'import pathlib,sys; assert pathlib.Path(sys.argv[1]).stat().st_size==3190' "$out/native.txt" ;;
+    run wasm-build cargo build --locked --release --target wasm32-unknown-unknown -p strata-web
+    run wasm-parity node "$scripts/wasm-parity.mjs" target/wasm32-unknown-unknown/release/strata_web.wasm "$out/native.txt" "$fixture"
+    run pages-package bash crates/strata-web/build-pages.sh "$out/c1"
+    if [[ "$(uname -m)" == x86_64 ]]; then
+      run c1-browser python3 "$qa/c1_browser.py" "$out/c1" "$out"
+    fi
+    if [[ ! -s "$out/native.txt" ]]; then
+      # Keep failures red. Diagnostic resolution occurs only after locked checks.
+      run diagnostic-lock cargo generate-lockfile
+      if [[ -f Cargo.lock ]]; then cp Cargo.lock "$out/diagnostic-Cargo.lock"; fi
+    fi ;;
   02)
     run js node --check renderer.js
     run wasm-target rustup target add wasm32-unknown-unknown
@@ -95,6 +106,8 @@ case "$id" in
   09) run partitions cargo test --locked permutations_and_partition
       run recovery cargo test --locked restart_and_corruption ;;
   10) run js-app node --check app.mjs
+      run js-stage node --check stage-3d.mjs
+      run js-preview node preview-test.mjs
       run js-audio node --check audio.mjs
       run js-tests node test.mjs
       run chromium python3 "$qa/experiment_browser.py" a10 "$PWD" "$out" chromium

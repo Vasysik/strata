@@ -1,6 +1,7 @@
 """Stage a candidate ONLY from a successful same-run experiment; never deploy.
 The caller must check the job status. Owner reviews and promotes merged source separately.
 """
+import hashlib
 import json
 import shutil
 import sys
@@ -11,16 +12,24 @@ def main():
     subject,evidence,output=map(Path,(subject,evidence,output))
     rows=(evidence/"status.tsv").read_text().splitlines()[1:]
     assert rows and all(row.split("\t")[-1]=="0" for row in rows), "failed checks"
-    assert agent=="10", "only A10 browser candidate enabled initially"
-    src=subject/"experiments/agent-10"
+    src=subject/("experiments/agent-"+agent)
+    if agent=="01":
+        pairs=[(evidence/"c1"/name,name) for name in ("index.html","c1.mjs","strata_web.wasm","vectors.txt","native-vectors.txt","SHA256SUMS")]
+        pairs += [(evidence/("c1-"+engine+".png"),engine+".png") for engine in ("chromium","firefox")]
+    elif agent=="04":
+        pairs=[(evidence/"atlas.html","index.html"),(evidence/"graph.json","graph.json"),(evidence/"browser-chromium"/"screen.png","chromium.png")]
+    elif agent=="06":
+        pairs=[(evidence/"atlas"/"preview.html","index.html"),(evidence/"atlas"/"albedo.rgba","albedo.rgba"),(evidence/"atlas"/"roughness.r8","roughness.r8"),(evidence/"browser-chromium"/"screen.png","chromium.png")]
+    elif agent=="10":
+        pairs=[(src/name,name) for name in ("index.html","app.mjs","model.mjs","audio.mjs","preview-state.mjs","stage-3d.mjs")]
+        pairs += [(evidence/("browser-"+engine)/"exploration.png",engine+".png") for engine in ("chromium","firefox")]
+    else:
+        raise ValueError("not a static browser candidate")
     output.mkdir(parents=True,exist_ok=False)
-    for name in ("index.html","app.mjs","model.mjs","audio.mjs"):
-        p=src/name
-        assert p.is_file() and not p.is_symlink()
+    hashes={}
+    for p,name in pairs:
+        assert p.is_file() and not p.is_symlink() and 0<p.stat().st_size<=32*1024*1024,p
         shutil.copyfile(p,output/name)
-    for engine in ("chromium","firefox"):
-        p=evidence/("browser-"+engine)/"exploration.png"
-        assert p.is_file() and not p.is_symlink()
-        shutil.copyfile(p,output/(engine+".png"))
-    (output/"provenance.json").write_text(json.dumps({"source":(evidence/"source.txt").read_text(),"publication":"candidate only; requires owner approval and merge"},indent=2))
+        hashes[name]=hashlib.sha256((output/name).read_bytes()).hexdigest()
+    (output/"provenance.json").write_text(json.dumps({"source":(evidence/"source.txt").read_text(),"publication":"candidate only; requires owner approval and merge","sha256":hashes},indent=2))
 if __name__=="__main__": main()
