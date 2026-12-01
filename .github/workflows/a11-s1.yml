@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'tools/qa/s1_full_scene_004.py'
+      - 'tools/qa/s1_receipt_004.py'
       - '.github/workflows/a11-s1.yml'
   workflow_dispatch:
 permissions:
@@ -16,42 +16,45 @@ jobs:
   s1:
     if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'work/a11-')
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          ref: f8aee56bf7686a0b277de67567821b6c39860531
-          path: pinned-a07
-          persist-credentials: false
+          python-version: '3.12'
       - name: Require explicit approved 004
         run: |
           mkdir -p evidence
           python3 tools/qa/check_004_approval.py tools/qa/candidates/004-approved.json evidence/approval.json
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: rustup toolchain install 1.85.1 --profile minimal
-      - name: Download exact frozen geometry
-        uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 46765808070
-          name: s1-staged-d359ccb6ba92bad9c4cd5d2c447c1c447cfc6e86
-          path: ${{ runner.temp }}/s1-geometry
-      - name: Download exact canonical and isolated diagnostic receipt
-        uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 46767684477
-          name: s1-staged-a41f7f4315901734d5cfe12f14753b40792e7b2c
-          path: ${{ runner.temp }}/s1-probe
-      - name: Reproduce full SceneInput Bounds and trace exact branch
+      - name: Intake negative controls
+        run: python3 tools/qa/s1_receipt_004.py --self-test
+      - name: Download exact immutable archives (data only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          mkdir -p "$RUNNER_TEMP/s1-intake"
+          for id in 15549667377 15550447795 15551618915; do
+            gh api "repos/Vasysik/strata/actions/artifacts/$id" > "$RUNNER_TEMP/s1-intake/$id.json"
+            gh api "repos/Vasysik/strata/actions/artifacts/$id/zip" > "$RUNNER_TEMP/s1-intake/$id.zip"
+          done
+      - name: Read exact A00 runtime approval
+        run: |
+          set -euxo pipefail
+          ref=d170c3d982b5c22326782281a9d6778239858716
+          git fetch --no-tags --depth=1 https://github.com/Vasysik/strata.git "$ref"
+          test "$(git rev-parse FETCH_HEAD)" = "$ref"
+          git show "$ref:docs/coordination/S1-004-GENESIS.json" > evidence/A00-runtime-review.json
+      - name: Verify frozen bytes and exact runtime evidence without executing producer code
         run: |
           set -o pipefail
-          python -u tools/qa/s1_full_scene_004.py "$RUNNER_TEMP/s1-geometry" "$RUNNER_TEMP/s1-probe" pinned-a07 evidence "$RUNNER_TEMP/s1-full-scene" 2>&1 | tee evidence/pipeline.log
+          python3 -u tools/qa/s1_receipt_004.py "$RUNNER_TEMP/s1-intake" evidence evidence/A00-runtime-review.json 2>&1 | tee evidence/pipeline.log
+      - name: Strict S1 release remains blocked
+        run: |
+          echo "::error::Frozen A04 adapter-fmt FAIL; separate A00 executor review and downstream producer evidence pending. No publication."
+          exit 1
       - name: Finalize checksums after all writers exit
         if: always()
         run: python3 tools/qa/finalize_evidence.py evidence

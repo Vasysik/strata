@@ -27,3 +27,22 @@ Pages separate failure 46761327881: all twelve diagnostic browser results PASS, 
 Continuation control 46765087724 artifact 15550027179: independent parcel probe PASS; 17/17 filename-to-C1 digest pairs identical, only TSV row order differed (filesystem traversal). Removed invalid raw TSV ordering assertion, replaced with uniqueness/17-entry and complete keyed equality gate before engineering. Actual frozen record bytes and original probe unchanged; full raw reports retained. No producer defect or semantic change.
 
 Actual engineering 46765808070 artifact 15549667377, 240/240 hashes. Engineered export and independent 6400-record parity PASS, locked 15-package graph unchanged, 3200 natural/8 A04 byte matches, 239 approach max error 0cm. Actual A05 emitted canonical building.c1 and mesh/collider/portal/scene/route DTO; build-route FAIL Bounds before physical tick, no A07 trace. Independent building-canonical diagnostic decodes exact existing BuildingPlan with reviewed A01 probe and checks source hash; separate actual scene diagnostic compiles frozen A07 and populates typed native SceneInput from exact A05 JSON with native source catalog (not GPU proof). Reproduce Bounds and isolate actual road-tile spawn, no changed geometry/controller or recovery/teleport, no new genesis/history/engineering. Prior red strict history/route retained; materials/GPU/route/package blocked until real fix. Owner and A00/A05/A07 informed. Pages run 46765808162 package/live PASS on deploy 353f791, artifact 15550246463; 37/37 files each browser, 12/12 cases, legacy preserved. Strict 46765807999 both hosts PASS.
+
+## Iteration 12 — exact physics evidence intake (review requested)
+A00 d170c3d982b5c22326782281a9d6778239858716 approves exact A07 #32
+4ac9fbedb9dda0d44d030525a0b390267f3db0e2, not a new world. A07 actual
+run 46770711414 job 143083156676 SUCCESS; 544/544 points, 9328 ticks,
+zero recoveries/drops, CPU catalog only. Keep original history adapter-fmt
+FAIL and historical Bounds evidence. The active existing a11-s1.yml now
+performs data-only intake of the three exact ZIP IDs, verifies outer
+SHA256, full frozen receipts and exact approved WASM/native/Node/Chromium
+digests. No artifact extraction or producer code execution. Negative
+controls cover digest mismatch, paths, collisions and duplicate JSON.
+Old full-scene runner remains reproducible at 3701ab3. No generator rerun.
+The final strict release step remains explicitly red; the intake step
+has a separate observed result. A00 review of this exact executor required
+before downstream execution. A03/A04/A05 own visual packages, A06 materials,
+A02 actual GPU audit, A10 composed package. A11 consumes immutable receipts
+and runs independent integration/security gates after they are available.
+No Pages publication, E1, acceptance or backlog closure. Revert these
+three A11 files to return to the historical diagnostic workflow.
