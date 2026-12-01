@@ -2,12 +2,12 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 use std::fmt::Write as _;
-use std::cell::RefCell;
 use strata_core::{hex, Hash, Manifest};
 use strata_math::{Aabb, Grid, Vec3};
-use strata_world::{edge_id, grid_id, ChunkKey, ObjectKey, RegionKey, Stage};
-use strata_world::records::{HistoryEvent, HistoryGraph, ParcelPlan, GradeOverlay as GradeBody, TerrainTile, MaterialId};
-use strata_a03_terrain::c1::{BasinTerrain, GradeOverlay, GradePatch, TerrainSample, WorldContext};
+use strata_world::{edge_id, grid_id, ObjectKey, RegionKey, Stage};
+use strata_world::records::{HistoryEvent, HistoryGraph, ParcelPlan, GradeOverlay as GradeBody, TerrainTile, TerrainRequest, TerrainSample};
+use strata_a03_terrain::c1::{BasinTerrain, GradeOverlay};
+use strata_a03_c1::{basin, grade_from_shared, produce_query, produce_tile};
 use strata_a03_terrain::STEP_CM;
 
 type Cell = (i64, i64);
@@ -50,26 +50,6 @@ impl Sample {
     }
 }
 
-fn basin(m: &Manifest) -> Result<BasinTerrain, String> {
-    let g = m.genesis();
-    let world = WorldContext { id: m.world_id().bytes(), horizontal_limit: g.l, vertical_limit: g.v, final_epoch: g.final_epoch };
-    // Same callback as A03 integration/lib.rs at 51facf6, until A03 exposes
-    // a single shared root-workspace constructor. No duplicate noise algorithm.
-    let cache = RefCell::new(BTreeMap::new());
-    BasinTerrain::s1_with(world, |x, z, scale, slot| {
-        let key = (x, z, scale, slot);
-        if let Some(v) = cache.borrow().get(&key).copied() {
-            return v;
-        }
-        let anchor = Vec3 { x: x * scale * STEP_CM, y: 0, z: z * scale * STEP_CM };
-        let value = match (ObjectKey { stage: Stage::Geology, parent: [0; 32], anchor, birth_epoch: 0, slot }).id(m).and_then(|id| id.bounded(0, 2001)) {
-            Ok((v, _)) => v as i64 - 1000,
-            Err(_) => 1001,
-        };
-        cache.borrow_mut().insert(key, value);
-        value
-    }).map_err(|e| format!("{e:?}"))
-}
 fn id(m: &Manifest, stage: Stage, parent: Hash, anchor: Vec3, epoch: u32, slot: u64) -> Hash {
     ObjectKey { stage, parent, anchor, birth_epoch: epoch, slot }.id(m).expect("bounded reference region").bytes()
 }
@@ -129,14 +109,13 @@ struct Landscape {
     terrain: BasinTerrain,
 }
 fn landscape(m: &Manifest) -> Result<Landscape, String> {
-    let terrain = basin(m)?;
-    let world = m.world_id().bytes();
+    let terrain = basin(m).map_err(|e| format!("{e:?}"))?;
     // Exactly the reference pair (-1,0),(0,0), no search into another region.
     {
         let mut cells = BTreeMap::new();
         for z in 0..16 {
             for x in -16..16 {
-                let q = terrain.query(world, x * STEP_CM, z * STEP_CM, 0, 0).map_err(|e| format!("{e:?}"))?;
+                let q = produce_query(m, &terrain, TerrainRequest { x: x * STEP_CM, z: z * STEP_CM, epoch: 0, layer: 0 }, None).map_err(|e| format!("{e:?}"))?.sample;
                 let s = Sample::from_query(x, z, q);
                 cells.insert((x, z), s);
             }
@@ -373,13 +352,13 @@ fn simulate(m: &Manifest, l: &Landscape, reverse: bool) -> History {
     events.sort_by_key(|e| (e.epoch, e.stage, e.id));
     History { world: m.world_id().bytes(), edge, trunk, rail, events, parcels: frames, economics }
 }
-fn overlay(l: &Landscape, h: &History) -> Result<GradeOverlay, String> {
-    let mut patches: Vec<_> = h.parcels[6].iter().map(|p| GradePatch {
+fn overlay(m: &Manifest, l: &Landscape, h: &History) -> Result<GradeOverlay, String> {
+    let mut patches: Vec<_> = h.parcels[6].iter().map(|p| GradeBody {
         parcel: p.id, min_x: p.at.x - 1200, min_z: p.at.z - 1200,
         max_x: p.at.x + 1200, max_z: p.at.z + 1200, epoch: p.epoch, delta_cm: p.grade,
     }).collect();
-    patches.sort_unstable();
-    GradeOverlay::new(l.terrain.world(), 6, patches).map_err(|e| format!("{e:?}"))
+    patches.sort_unstable_by_key(|p| (p.parcel, p.min_x, p.min_z, p.max_x, p.max_z, p.epoch, p.delta_cm));
+    grade_from_shared(m, &l.terrain, 6, &patches).map_err(|e| format!("{e:?}"))
 }
 
 fn approach(l: &Landscape, h: &History, grade: &GradeOverlay, p: &Parcel) -> Option<Vec<Vec3>> {
@@ -427,7 +406,7 @@ fn selected<'a>(l: &Landscape, h: &'a History, grade: &GradeOverlay) -> Result<(
 }
 
 fn handoff(m: &Manifest, l: &Landscape, h: &History) -> Result<String, String> {
-    let grade = overlay(l, h)?;
+    let grade = overlay(m, l, h)?;
     let (p, path) = selected(l, h, &grade)?;
     let mut out = format!(r#"{{"world":"{}","manifest":"{}","parcel":"{}","history":"{}","road":"{}","grade_patches":["#, hex(&h.world), hex(&m.encode()), hex(&p.id), hex(&p.history), hex(&p.road));
     for (i, g) in grade.patches().iter().enumerate() {
@@ -457,7 +436,7 @@ fn handoff(m: &Manifest, l: &Landscape, h: &History) -> Result<String, String> {
 }
 
 fn export_records(m: &Manifest, l: &Landscape, h: &History, dir: &std::path::Path) -> Result<(), String> {
-    let grade = overlay(l, h)?;
+    let grade = overlay(m, l, h)?;
     let (chosen, _) = selected(l, h, &grade)?;
     let write = |name: &str, bytes: &[u8]| std::fs::write(dir.join(name), bytes).map_err(|e| e.to_string());
     let by_id: BTreeMap<_, _> = h.events.iter().map(|e| (e.id, e)).collect();
@@ -530,9 +509,9 @@ fn export_records(m: &Manifest, l: &Landscape, h: &History, dir: &std::path::Pat
     for cz in (chosen.at.z - 1200).div_euclid(10_000)..=(chosen.at.z + 1200).div_euclid(10_000) {
         for cx in (chosen.at.x - 1200).div_euclid(10_000)..=(chosen.at.x + 1200).div_euclid(10_000) {
             for layer in [0, 1] {
-                let t = if layer == 0 { l.terrain.tile(h.world, (cx, cz), 6, 0) } else { l.terrain.tile_with_grade(h.world, (cx, cz), 6, &grade) }.map_err(|e| format!("{e:?}"))?;
-                let tile = TerrainTile { chunk: ChunkKey { cx, cz }, epoch: 6, layer, origin: Vec3 { x: t.origin.0, y: t.origin.1, z: t.origin.2 }, step_cm: t.step_cm, heights: t.heights, material: MaterialId::Concrete };
-                let bytes = tile.encode(m).map_err(|e| format!("{e:?}"))?;
+                let produced = produce_tile(m, &l.terrain, (cx, cz), 6, if layer == 0 { None } else { Some(&grade) }).map_err(|e| format!("{e:?}"))?;
+                let tile = produced.tile;
+                let bytes = produced.record;
                 if TerrainTile::decode(&bytes, m).map_err(|e| format!("{e:?}"))? != tile {
                     return Err("terrain tile codec roundtrip mismatch".into());
                 }
@@ -540,7 +519,7 @@ fn export_records(m: &Manifest, l: &Landscape, h: &History, dir: &std::path::Pat
                 write(&name, &bytes)?;
                 if !first { index.push(','); }
                 first = false;
-                write!(index, r#"{{"file":"{name}","hash":"{}"}}"#, hex(&tile.hash(m).map_err(|e| format!("{e:?}"))?)).unwrap();
+                write!(index, r#"{{"file":"{name}","hash":"{}"}}"#, hex(&produced.source_hash)).unwrap();
             }
         }
     }
@@ -626,7 +605,7 @@ mod tests {
         assert!(l.road.iter().all(|p| land(&l.cells[p])));
         assert!(h.parcels[3].iter().any(|p| p.typology == 1));
         assert!(h.parcels[6].iter().any(|p| p.typology == 1));
-        let grade = overlay(&l, &h).unwrap();
+        let grade = overlay(&m, &l, &h).unwrap();
         assert!(selected(&l, &h, &grade).is_ok());
         assert!(h.parcels[6].iter().all(|p| p.abandoned));
         let by_id: BTreeMap<_,_> = h.events.iter().map(|e|(e.id,e)).collect();
