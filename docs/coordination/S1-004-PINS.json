@@ -125,12 +125,12 @@
       "experiments/agent-07/Cargo.toml",
       "experiments/agent-09/Cargo.toml"
     ],
-    "approval_status": "pending_preflight",
-    "approved_candidate": null,
-    "approved_inventory_sha256": null,
-    "approved_semantic_list_sha256": null,
-    "approved_gate_inventory_sha256": null,
-    "approved_workspace_sha": null
+    "approval_status": "approved",
+    "approved_candidate": "s1-stabilization-004",
+    "approved_inventory_sha256": "2b4a19bdfaac41dae3cf45eaf819768e8186b9bd80b5563bcbe62cad7e6861e4",
+    "approved_semantic_list_sha256": "c04f2fbfd95a842c993556778f99c79b25c6639309f71ac0921392e034e5ee8e",
+    "approved_gate_inventory_sha256": "da1c57239c0297dc1607207861a4b4cb1b9002c5fa773066fb622c35bfb77d85",
+    "approved_workspace_sha": "f6e3785e0c19d67ff539d3f21e2144ff99407418"
   },
   "network": {
     "enabled": false,
@@ -176,5 +176,19 @@
       15545471221,
       15543868110
     ]
+  },
+  "approval_evidence": {
+    "review_ref": "584f09e01725af1969a90e923d016855ee5e784e",
+    "qa_preflight_sha": "996f2d39461f448be38564b0189ff8d2e80b523d",
+    "run": 46757011048,
+    "job": 143035207679,
+    "artifact": 15544669235,
+    "artifact_sha256": "8b22cd97371330e68c243629b5118ae6fbdcf8c588625c22646a478b067d1cd1",
+    "assembled_head": "8092d51718a27b331765e2ca6056637aff965a2b",
+    "verified_rows": 194,
+    "semantic_paths": 49,
+    "gate_rows": 145,
+    "locked_graphs": 9,
+    "scope": "A00 exact dev source closure approved; sole manifest CLI authorized for S1 test; final WorldId and release acceptance remain owner decision"
   }
 }
