@@ -1,0 +1,16 @@
+import { readFileSync } from 'node:fs';
+import { strict as assert } from 'node:assert';
+const [wasmPath, nativePath, fixturePath] = process.argv.slice(2);
+if (!wasmPath || !nativePath || !fixturePath) throw Error('usage: node wasm-parity.mjs WASM NATIVE FIXTURE');
+const { instance } = await WebAssembly.instantiate(readFileSync(wasmPath), {});
+const e = instance.exports;
+const len = e.strata_c1_vector_len();
+const ptr = e.strata_c1_vector_ptr();
+assert(Number.isInteger(len) && len > 0 && len <= 8192);
+assert(Number.isInteger(ptr) && ptr >= 0 && ptr + len <= e.memory.buffer.byteLength);
+const actual = Buffer.from(new Uint8Array(e.memory.buffer, ptr, len));
+assert.deepEqual(actual, readFileSync(nativePath));
+assert.deepEqual(actual, readFileSync(fixturePath));
+assert.equal(e.strata_c1_vector_ptr(), ptr);
+assert.equal(e.strata_c1_vector_len(), len);
+console.log('PASS: actual WASM bytes == native bytes == golden fixture (' + len + ' bytes)');
