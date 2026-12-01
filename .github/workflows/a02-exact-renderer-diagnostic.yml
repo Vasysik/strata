@@ -1,0 +1,86 @@
+name: A02 exact renderer compatibility verification
+on:
+  push:
+    branches: [work/a02-ci-18a398a]
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: accepted
+            sha: 8362157aefbdec0ae31cd7784d1a73781bd4ebd0
+          - label: s1-compat
+            sha: 18a398a3ff513790b8057f233fba9f854c0cb143
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Toolchain and browser prerequisites
+        run: |
+          rustup toolchain install 1.85.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
+          pip install playwright==1.51.0 pillow==11.1.0
+          python -m playwright install --with-deps chromium
+      - name: Exact source and strict gates
+        working-directory: experiments/agent-02
+        env:
+          SUBJECT_SHA: ${{ matrix.sha }}
+          SUBJECT_LABEL: ${{ matrix.label }}
+          RUSTUP_TOOLCHAIN: '1.85.1'
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$SUBJECT_SHA"
+          mkdir -p evidence
+          printf '%s\n' "$SUBJECT_SHA" > evidence/source.txt
+          rustc -Vv | tee evidence/toolchain.txt
+          cargo fmt --all -- --check 2>&1 | tee evidence/fmt.log
+          cargo test --locked --workspace 2>&1 | tee evidence/tests.log
+          cargo build --locked --workspace 2>&1 | tee evidence/native.log
+          cargo clippy --locked --workspace --all-targets -- -D warnings 2>&1 | tee evidence/clippy.log
+          node --check renderer.js
+          for f in *.mjs; do node --check "$f"; done
+          if [ "$SUBJECT_LABEL" = s1-compat ]; then
+            node compat_test.mjs | tee evidence/compat-test.log
+            python -m py_compile stage_s1.py s1_smoke.py
+          fi
+          cargo build --locked --release --target wasm32-unknown-unknown 2>&1 | tee evidence/wasm.log
+          python3 -m http.server 8082 --bind 127.0.0.1 > evidence/http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in {1..30}; do curl -fsS http://127.0.0.1:8082/ >/dev/null && break; sleep 1; done
+          python3 smoke.py | tee evidence/browser.log
+          cp -r artifacts evidence/source-browser
+          python3 package_pages.py "$PWD/evidence/preview/strata/experiments/a02" | tee evidence/package.log
+          python3 -m http.server 8083 --bind 127.0.0.1 --directory evidence/preview > evidence/package-http.log 2>&1 &
+          pkg=$!
+          trap 'kill "$server" "$pkg" 2>/dev/null || true' EXIT
+          for i in {1..30}; do curl -fsS http://127.0.0.1:8083/strata/experiments/a02/ >/dev/null && break; sleep 1; done
+          python3 smoke.py --url 'http://127.0.0.1:8083/strata/experiments/a02/?packaged=1' | tee evidence/packaged-browser.log
+          cp -r artifacts evidence/packaged-browser
+          python - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          p=Path("evidence/preview/strata/experiments/a02")
+          m=json.loads((p/"build.json").read_text())
+          assert m["source"]==os.environ["SUBJECT_SHA"]
+          for name,digest in m["files"].items():
+              assert hashlib.sha256((p/name).read_bytes()).hexdigest()==digest
+          assert (p/"strata_a02.wasm").read_bytes()[:4]==b"\x00asm"
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a02-${{ matrix.label }}-${{ matrix.sha }}
+          path: experiments/agent-02/evidence/
+          if-no-files-found: warn
