@@ -29,7 +29,7 @@ run host bash -c 'uname -a; lscpu; python --version; node --version; rustc -Vv; 
 if [[ -f Cargo.toml ]]; then
   if [[ ! -f Cargo.lock ]]; then
     run committed-lock false
-    run resolve cargo generate-lockfile
+    # Acceptance never generates or replaces a missing lock.
   fi
   if [[ -f Cargo.lock ]]; then cp Cargo.lock "$out/Cargo.lock"; fi
   run fmt cargo fmt --all -- --check
@@ -43,6 +43,8 @@ case "$id" in
   01)
     fixture=experiments/agent-01/fixtures/vectors.txt
     scripts=experiments/agent-01/scripts
+    capture metadata "$out/cargo-metadata.json" cargo metadata --locked --format-version 1
+    run committed-lock-sha sha256sum Cargo.lock
     run legacy-fmt cargo fmt --manifest-path prototype/core/Cargo.toml -- --check
     run oracle-syntax python3 -m py_compile "$scripts/oracle.py"
     capture oracle "$out/oracle.txt" python3 "$scripts/oracle.py"
@@ -58,13 +60,10 @@ case "$id" in
     if [[ "$(uname -m)" == x86_64 ]]; then
       run c1-browser python3 "$qa/c1_browser.py" "$out/c1" "$out"
     fi
-    if [[ ! -s "$out/native.txt" ]]; then
-      # Keep failures red. Diagnostic resolution occurs only after locked checks.
-      run diagnostic-lock cargo generate-lockfile
-      if [[ -f Cargo.lock ]]; then cp Cargo.lock "$out/diagnostic-Cargo.lock"; fi
-    fi ;;
+    ;;
   02)
     run js node --check renderer.js
+    if [[ -f compat_test.mjs ]]; then run compatibility node compat_test.mjs; fi
     run wasm-target rustup target add wasm32-unknown-unknown
     run wasm-build cargo build --locked --release --target wasm32-unknown-unknown
     python3 -m http.server 8082 --bind 127.0.0.1 > "$out/http.log" 2>&1 &
@@ -129,11 +128,9 @@ case "$id" in
       run wasm-web bash build-web.sh "$out/web"
       run browser-chromium python3 web/smoke.py "$out/web" "$out/browser-chromium" chromium
       run browser-firefox python3 web/smoke.py "$out/web" "$out/browser-firefox" firefox
-      if grep -q "lock file.*needs to be updated" "$out/native-tests.log"; then
-        run diagnostic-lock cargo generate-lockfile
-        if [[ -f Cargo.lock ]]; then cp Cargo.lock "$out/diagnostic-Cargo.lock"; fi
-      fi ;;
-  10) run s1-model node s1-test.mjs
+      ;;
+  10) if [[ -f test_prepare_s1.py ]]; then run s1-prepare-tests python3 -m unittest -v test_prepare_s1.py; fi
+      run s1-model node s1-test.mjs
       run s1-input node s1-input-test.mjs
       run s1-tracker node s1-route-tracker-test.mjs
       run s1-runtime node --check runtime.mjs

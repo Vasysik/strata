@@ -76,6 +76,7 @@ fetch(pins["review_ref"])
 raw_pins=git("show",pins["review_ref"]+":docs/coordination/S1-FREEZE-PINS.json")
 review=json.loads(raw_pins)
 assert review["agents"]==pins["agents"] and review["base"]==pins["base"]
+policy=review["source_policy"]
 inventory=git("show",pins["review_ref"]+":docs/coordination/"+review["source_policy"]["inventory"])
 assert hashlib.sha256(inventory).hexdigest()==review["source_policy"]["inventory_sha256"]
 (evidence/"A00-S1-FREEZE-PINS.json").write_bytes(raw_pins)
@@ -84,8 +85,8 @@ for agent,entry in sorted(pins["agents"].items()):
     sha=entry["sha"];fetch(sha)
     if agent=="11":continue
     paths=list(review["owner_paths"][agent])
-    if agent=="00":paths.append("experiments/agent-00")
-    if agent=="01":paths.append("experiments/agent-01")
+    if agent=="00" and not any(p=="experiments/agent-00" for p in paths):paths.append("experiments/agent-00")
+    if agent=="01" and not any(p=="experiments/agent-01" for p in paths):paths.append("experiments/agent-01")
     export(sha,paths)
 assert not any(p.is_symlink() for p in src.rglob("*")), "symlink in subject"
 # Base legacy sources are separate from semantic generator closure.
@@ -121,7 +122,23 @@ for row in rows:
     blob=git("rev-parse",sha+":"+path).decode().strip()
     if not file.is_file() or blob!=row["git_blob_sha1"] or hashlib.sha256(file.read_bytes()).hexdigest()!=row["sha256"] or git("cat-file","blob",blob)!=file.read_bytes():
         mismatches.append(row)
-reviewed.write_text("".join(p+"\n" for p in paths))
+# A00 declares two disjoint reviewed lists, not an automatically generated semantic closure.
+semantic_paths=paths
+gate_paths=[]
+if not pins.get("review_only",True):
+    for key in ("semantic_list","gate_list"):
+        assert re.fullmatch(r"[A-Za-z0-9_.-]+",policy[key])
+    sem=git("show",pins["review_ref"]+":docs/coordination/"+policy["semantic_list"])
+    gates=git("show",pins["review_ref"]+":docs/coordination/"+policy["gate_list"])
+    assert hashlib.sha256(sem).hexdigest()==policy["semantic_sha256"]
+    assert hashlib.sha256(gates).hexdigest()==policy["gate_sha256"]
+    semantic_paths=sem.decode("ascii").splitlines()
+    gate_paths=gates.decode("ascii").splitlines()
+    assert semantic_paths==sorted(set(semantic_paths)) and gate_paths==sorted(set(gate_paths))
+    assert not (set(semantic_paths)&set(gate_paths))
+    assert set(semantic_paths)|set(gate_paths)==set(paths)
+    (evidence/"gate-source-list.txt").write_bytes(gates)
+reviewed.write_text("".join(p+"\n" for p in semantic_paths))
 (evidence/"source-review-mismatches.json").write_text(json.dumps(mismatches,indent=2))
 state["source-inventory"]={"status":"fail" if mismatches else "pass","rows":len(rows),"mismatches":len(mismatches),"sha256":hashlib.sha256(inventory).hexdigest()}
 # Present audited bytes do not equal complete approved closure. Require explicit successor review.
@@ -129,6 +146,9 @@ approved=(not pins.get("review_only",True)
     and review["source_policy"].get("approval_status")=="approved"
     and review["source_policy"].get("approved_inventory_sha256")==hashlib.sha256(inventory).hexdigest()
     and review["source_policy"].get("approved_candidate")==pins["candidate"]
+    and policy.get("approved_workspace_sha")==pins["agents"]["01"]["sha"]
+    and policy.get("approved_semantic_sha256")==policy.get("semantic_sha256")
+    and policy.get("approved_gate_sha256")==policy.get("gate_sha256")
     and not mismatches)
 state["source-review"]={"status":"pass" if approved else "blocked","reason":"explicit reviewed source approval required; 003 is review only"}
 missing=[]
@@ -141,8 +161,10 @@ gate("cargo-metadata",cargo("metadata","--locked","--format-version","1"),src,st
 if state["cargo-metadata"]["status"]=="pass":
     m=json.loads((evidence/"cargo-metadata.json").read_text())
     ids=set(m["workspace_members"]);members=sorted(p["name"] for p in m["packages"] if p["id"] in ids)
-    required=["strata-"+role for role in review["source_policy"]["required_roles"]]
+    required=["strata-"+role for role in ("core","math","world","web",*review["source_policy"]["required_roles"])]
     missing_members=sorted(set(required)-set(members))
+    assert m["resolve"] is not None
+    if not pins.get("review_only",True) and set(members)!=set(required):missing_members.append("unexpected workspace members")
     state["workspace-members"]={"status":"fail" if missing_members else "pass","members":members,"missing":missing_members}
 else:state["workspace-members"]={"status":"blocked","requires":["cargo-metadata"]}
 save()
@@ -152,12 +174,24 @@ subprocess.run(["git","-C",str(src),"add","-f","--all"],check=True)
 subprocess.run(["git","-C",str(src),"-c","user.name=A11 QA","-c","user.email=qa@invalid","-c","commit.gpgsign=false","-c","core.hooksPath=/dev/null","commit","-qm","Immutable staged source snapshot"],check=True,env=dict(os.environ,GIT_AUTHOR_DATE="2026-12-01T00:00:00Z",GIT_COMMITTER_DATE="2026-12-01T00:00:00Z"))
 assembled=subprocess.check_output(["git","-C",str(src),"rev-parse","HEAD"],text=True).strip()
 (evidence/"assembled-local-sha.txt").write_text(assembled+"\n")
+if not pins.get("review_only",True):
+    reviewer_ref=policy["reviewer_ref"]
+    fetch(reviewer_ref)
+    reviewer=work/"review_s1.py"
+    reviewer.write_bytes(git("show",reviewer_ref+":experiments/agent-00/review_s1.py"))
+    assert hashlib.sha256(reviewer.read_bytes()).hexdigest()==policy["reviewer_sha256"]
+    args=[sys.executable,str(reviewer),str(src),str(repo),str(evidence/"A00-S1-FREEZE-PINS.json"),str(evidence/"S1-FREEZE-SOURCES.tsv"),str(reviewed),assembled]
+    for path in policy["reviewed_harnesses"]:
+        assert path in paths
+        args+=["--harness",path]
+    gate("independent-source-review",args,requires=("source-review","workspace-members"),stdout=evidence/"a00-review.json",env=env)
+else:gate("independent-source-review",requires=("source-review",))
 genesis=evidence/"genesis"
 generator=genesis/"generator.txt";params=genesis/"params.txt";manifest=genesis/"manifest.bin"
 def rust(source,output,libs,extra=()):
     return ["rustc","+1.85.1","--edition=2021","-L","dependency="+str(target/"debug/deps"),*[f"--extern={lib}={target}/debug/lib{lib}.rlib" for lib in libs],*extra,str(source),"-o",str(output)]
 gate("manifest-build",cargo("build","--locked","-p","strata-world","--bin","s1_manifest"),src,requires=("core-locked",),env=env)
-gate("manifest-cli", [str(target/"debug/s1_manifest"),"build",str(src),str(reviewed),str(genesis)],requires=("manifest-build","source-inventory","source-review","source-closure","workspace-members","core-fmt","core-clippy"))
+gate("manifest-cli", [str(target/"debug/s1_manifest"),"build",str(src),str(reviewed),str(genesis)],requires=("manifest-build","source-inventory","source-review","source-closure","workspace-members","independent-source-review","core-fmt","core-clippy"))
 gate("manifest", [str(target/"debug/s1_manifest"),"verify",str(src),str(reviewed),str(genesis)],requires=("manifest-cli",))
 # Call producer-owned APIs, preserving upstream errors and exact same-world files.
 a03=src/"experiments/agent-03"
@@ -184,7 +218,8 @@ gate("parcel",[str(work/"records-probe"),"history",str(manifest),str(records)],r
 # A03's check.sh currently insists on an exact A01 checkout, not a local assembly.
 # Preserve that check. No rewrites of the producer script or its expected SHA.
 a01_checkout=work/"a01-checkout"
-gate("a01-checkout",["git","-C",str(repo),"worktree","add","--detach",str(a01_checkout),pins["agents"]["01"]["sha"]])
+if not pins.get("review_only",True):fetch(pins["a03_foundation_ref"])
+gate("a01-checkout",["git","-C",str(repo),"worktree","add","--detach",str(a01_checkout),pins.get("a03_foundation_ref",pins["agents"]["01"]["sha"])])
 terrain=evidence/"terrain"
 gate("engineered-terrain",["bash",str(a03/"integration/check.sh"),str(a01_checkout),str(manifest),str(generator),str(params),str(records/"handoff.json"),str(terrain)],requires=("parcel","a01-checkout"),env=dict(env,S1_ASSEMBLED_ROOT=str(src),S1_REVIEWED_LIST=str(reviewed)))
 # Validate exact source build separately from generation (still red on missing types).
@@ -232,12 +267,24 @@ gate("physics-wasm",cargo("build","--locked","--release","--lib","--target","was
 wasm=target/"wasm32-unknown-unknown/release/strata_a07_controller.wasm"
 # A07 Node route uses A05's real scene and native source catalog. This does
 # not prove actual GPU upload equality; keep that separate in A10 smoke.
-gate("continuous-route",["node",str(a07/"web/s1-route.mjs"),str(wasm),str(building/"physics-scene.json"),str(building/"renderer-sources-native.json"),str(building/"route.json"),str(evidence/"physics-route")],requires=("building-route","physics-wasm"))
+gate("continuous-route",["node",str(a07/"web/s1-route.mjs"),str(wasm),str(building/"physics-scene.json"),str(building/"renderer-sources-native.json"),str(building/"route.json"),str(evidence/"physics-route")],requires=("building-route","physics-wasm","renderer-browser"))
+if state["continuous-route"]["status"]=="pass":
+    physics_site=work/"physics-site";physics_site.mkdir()
+    shutil.copyfile(a07/"web/scene.mjs",physics_site/"scene.mjs")
+    shutil.copyfile(wasm,physics_site/wasm.name)
+    with (evidence/"physics-http.log").open("w") as log:
+        server=subprocess.Popen([sys.executable,"-m","http.server","8087","--bind","127.0.0.1","--directory",str(physics_site)],stdout=log,stderr=log)
+        try:
+            gate("physics-http",["bash","-c","for i in {1..20}; do curl -fsS http://127.0.0.1:8087/scene.mjs >/dev/null && exit 0; sleep 1; done; exit 1"])
+            gate("physics-browser",[sys.executable,str(a07/"web/s1-browser-route.py"),"http://127.0.0.1:8087/",str(building/"physics-scene.json"),str(evidence/"renderer-browser/renderer-sources.json"),str(building/"route.json"),str(evidence/"physics-browser")],requires=("physics-http","renderer-browser"))
+        finally:server.terminate();server.wait()
+else:gate("physics-browser",requires=("continuous-route",))
+gate("route-parity",[sys.executable,str(a07/"web/compare-route.py"),str(building),str(evidence/"physics-browser"),str(evidence/"renderer-browser/renderer-sources.json")],requires=("physics-browser",),stdout=evidence/"route-parity.json")
 gate("a10-projector",rust(a10/"s1-project.rs",work/"s1-project",["strata_core","strata_math","strata_world"],("-D","warnings",)),requires=("core-locked",))
 producers=evidence/"producers.json"
 producers.write_text(json.dumps({"A"+k:v["sha"] for k,v in pins["agents"].items() if "01"<=k<="07"},indent=2))
 a10producer=work/"a10-producer";site=evidence/"s1-browser"
-if all(state[k]["status"]=="pass" for k in ("renderer-package","materials","parcel","continuous-route","a10-projector")):
+if all(state[k]["status"]=="pass" for k in ("renderer-package","materials","parcel","route-parity","a10-projector")):
     gate("a10-prepare",[sys.executable,str(a10/"prepare-s1.py"),str(manifest),str(generator),str(params),str(render),str(building),str(records/"selected-parcel.bin"),str(history_record),str(graph),str(records/"handoff.json"),str(materials),str(work/"s1-project"),str(a07/"web/scene.mjs"),str(wasm),str(producers),str(a10producer)],a10,env=env)
 else:gate("a10-prepare",requires=("renderer-package","materials","parcel","continuous-route","a10-projector"))
 gate("browser-package",["node",str(a10/"stage-s1.mjs"),str(a10producer),str(site)],src,requires=("a10-prepare",))
@@ -245,12 +292,12 @@ gate("browser-package",["node",str(a10/"stage-s1.mjs"),str(a10producer),str(site
 # controller-waypoint CSV is not a browser input sequence; never fabricate it.
 route_inputs=building/"route-inputs.json"
 for browser in ("chromium","firefox"):
-    if state["browser-package"]["status"]=="pass" and route_inputs.is_file():
-        gate("browser-route-"+browser,[sys.executable,str(a10/"s1-smoke.py"),str(site),str(route_inputs),str(evidence/("browser-"+browser)),"--browser",browser],requires=("browser-package","renderer-browser","continuous-route"))
+    if state["browser-package"]["status"]=="pass" and not pins.get("review_only",True):
+        gate("browser-route-"+browser,[sys.executable,str(a10/"s1-smoke.py"),str(site),"auto",str(evidence/("browser-"+browser)),"--browser",browser],requires=("browser-package","renderer-browser","continuous-route"))
     else:
         gate("browser-route-"+browser,requires=("browser-package",))
         if state["browser-package"]["status"]=="pass":
-            state["browser-route-"+browser]["reason"]="exact producer physical browser input replay missing; A10/A07 must derive and verify it"
+            state["browser-route-"+browser]["reason"]="003 review-only snapshot; actual A10 auto route reserved for approved successor"
 offline=all(g["status"]=="pass" for g in state.values())
 state["scope"]={"status":"pass" if offline else "blocked","offline_accepted":offline,"connected_accepted":False,"reason":"connected acceptance separately requires A08/A09"}
 

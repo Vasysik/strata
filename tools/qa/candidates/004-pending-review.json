@@ -1,0 +1,51 @@
+{
+  "status": "proposal only, NOT approved candidate",
+  "agents": {
+    "10": {
+      "pr": 15,
+      "sha": "7c12d38599bd7d8af071663dcfb3fb026a4ae676"
+    },
+    "00": {
+      "pr": 22,
+      "sha": "59dbd3e67d64ed12bf04ce5429fb415f247a61ff"
+    },
+    "01": {
+      "pr": 29,
+      "sha": "f6e3785e0c19d67ff539d3f21e2144ff99407418"
+    },
+    "02": {
+      "pr": 28,
+      "sha": "18a398a3ff513790b8057f233fba9f854c0cb143"
+    },
+    "03": {
+      "pr": 17,
+      "sha": "dfecc6c43ab816c336d2f0ae506b355b4b5ae56d"
+    },
+    "04": {
+      "pr": 13,
+      "sha": "c9f80fcafe6042b4bff0cfdc94149ec36a44284b"
+    },
+    "05": {
+      "pr": 24,
+      "sha": "b28790586e00073453e8ab3e2eacd76d9af3a2af"
+    },
+    "06": {
+      "pr": 18,
+      "sha": "b9e83e4e26656b4faaa7b3ee7dfa9416689067b5"
+    },
+    "07": {
+      "pr": 20,
+      "sha": "f8aee56bf7686a0b277de67567821b6c39860531"
+    },
+    "08": {
+      "pr": 23,
+      "sha": "12c835d262aea46dc48de0163f7fa5cfbb4707ba"
+    },
+    "09": {
+      "pr": 19,
+      "sha": "eb5dce26048a5244f3135b7b0ac47738c75f62ea"
+    }
+  },
+  "requires": "A00 final reviewed semantic/gate closure and #29 strict committed-lock CI",
+  "foundation_ref": "b10d1cf283fc936ee3e3c2b36e004a495b2fd455"
+}

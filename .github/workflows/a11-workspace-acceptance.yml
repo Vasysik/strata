@@ -1,0 +1,66 @@
+name: A11 strict committed workspace acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/a11-workspace-acceptance.yml'
+      - 'tools/qa/workspace-acceptance.json'
+      - 'tools/qa/run-experiment.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  committed:
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'work/a11-')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: qa
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f6e3785e0c19d67ff539d3f21e2144ff99407418
+          path: subject
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown
+      - if: matrix.runner == 'ubuntu-24.04'
+        run: |
+          python -m pip install playwright==1.51.0 pillow==11.1.0
+          python -m playwright install --with-deps chromium firefox
+      - name: Validate committed lock and full metadata before running strict tests
+        env:
+          RUSTUP_TOOLCHAIN: '1.85.1'
+          ARCH: ${{ matrix.runner == 'ubuntu-24.04-arm' && 'aarch64' || 'x86_64' }}
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          test "$(uname -m)" = "$ARCH"
+          test "$(git -C subject rev-parse HEAD)" = "f6e3785e0c19d67ff539d3f21e2144ff99407418"
+          printf 'agent=01\npr=29\nsha=f6e3785e0c19d67ff539d3f21e2144ff99407418\n' > evidence/source.txt
+          sha256sum subject/Cargo.lock | tee evidence/committed-lock.sha256
+          echo '24580e0f43f039ba10cd194e3dc51977fd8848ad919b9cab0abbdc40d18cfeef  subject/Cargo.lock' | sha256sum -c
+          (cd subject && cargo metadata --locked --format-version 1) > evidence/full-metadata.json
+          python -c 'import json; d=json.load(open("evidence/full-metadata.json")); assert d["resolve"]; assert {p["name"] for p in d["packages"] if p["id"] in d["workspace_members"]} == {"strata-"+x for x in ("core","math","world","web","terrain","history","architecture","decay")}'
+          cp subject/Cargo.lock evidence/committed-Cargo.lock
+          rc=0
+          bash qa/tools/qa/run-experiment.sh 01 subject evidence || rc=$?
+          cmp subject/Cargo.lock evidence/committed-Cargo.lock
+          git -C subject diff --exit-code
+          exit "$rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a01-pr29-committed-${{ matrix.runner }}
+          path: evidence/
