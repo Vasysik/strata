@@ -85,7 +85,7 @@ function peer(s,id,tx,initiator){
   const pc=new RTCPeerConnection(s.ice);
   const p={id,tx,pc,created:performance.now(),hello:false,seq:-1,last:0,rateAt:performance.now(),rate:0,ping:null,prev:null,latest:null};
   s.peers.set(id,p);
-  pc.onconnectionstatechange=()=>{if(["failed","closed"].includes(pc.connectionState))closePeer(s,id);};
+  pc.onconnectionstatechange=()=>{if(s.peers.get(id)===p&&["failed","closed"].includes(pc.connectionState))closePeer(s,id);};
   pc.ondatachannel=e=>wire(s,p,e.channel);
   if(initiator){wire(s,p,pc.createDataChannel("control",{ordered:true}));wire(s,p,pc.createDataChannel("pose",{ordered:false,maxRetransmits:0}));}
   return p;
