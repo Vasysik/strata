@@ -1,14 +1,19 @@
-use std::{env, fs, io, path::PathBuf, fmt::Write as _};
-use strata_a06_decay_experiment::{atlas, Atlas, MATERIALS, SCENARIOS, WIDTH, HEIGHT, TILE, STRIDE, GUTTER, weathering};
+use std::{env, fmt::Write as _, fs, io, path::PathBuf};
+use strata_a06_decay_experiment::{
+    atlas, weathering, Atlas, GUTTER, HEIGHT, MATERIALS, SCENARIOS, STRIDE, TILE, WIDTH,
+};
 
 fn hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len()*2);
-    for b in bytes { write!(&mut out, "{b:02x}").expect("String writes cannot fail"); }
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        write!(&mut out, "{b:02x}").expect("String writes cannot fail");
+    }
     out
 }
 
 fn preview(a: &Atlas, seed: u64) -> String {
-    let mut html = String::from(r#"<!doctype html><html lang="en"><meta charset="utf-8">
+    let mut html = String::from(
+        r#"<!doctype html><html lang="en"><meta charset="utf-8">
 <title>STRATA A06 / Surface archive</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#252827;color:#e0e0d9;font:15px system-ui}
@@ -25,11 +30,20 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;p
 <figure><canvas id="b2" width="192" height="160"></canvas><figcaption>03 / Abandoned</figcaption></figure></div>
 <h2>Albedo atlas</h2><p>Concrete · panel joints · asphalt · steel · glass · paint. Rows: new, old, abandoned. Two-pixel periodic gutters.</p>
 <canvas id="atlas"></canvas><h2>Roughness atlas (black = smooth)</h2><canvas id="rough"></canvas>
-<h2>Weathering inputs and output</h2><table><thead><tr><th>Scenario / material</th><th>Wear (0–1000)</th><th>Wetness (0–1000)</th></tr></thead><tbody>"#);
+<h2>Weathering inputs and output</h2><table><thead><tr><th>Scenario / material</th><th>Wear (0–1000)</th><th>Wetness (0–1000)</th></tr></thead><tbody>"#,
+    );
     for (row, input) in SCENARIOS.into_iter().enumerate() {
         for m in MATERIALS {
-            let w = weathering(m,input).expect("fixed fixture");
-            write!(&mut html,"<tr><td>{} / {:?}</td><td>{}</td><td>{}</td></tr>",row+1,m,w.wear,w.wetness).unwrap();
+            let w = weathering(m, input).expect("fixed fixture");
+            write!(
+                &mut html,
+                "<tr><td>{} / {:?}</td><td>{}</td><td>{}</td></tr>",
+                row + 1,
+                m,
+                w.wear,
+                w.wetness
+            )
+            .unwrap();
         }
     }
     write!(&mut html, "</tbody></table><p>Seed: {seed}; no network, external textures, or collision changes.</p></main><script>const W={WIDTH},H={HEIGHT},T={TILE},S={STRIDE},G={GUTTER};const rgba='{}',rough='{}';",hex(&a.rgba),hex(&a.roughness)).unwrap();
@@ -61,19 +75,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args().skip(1);
     let out = PathBuf::from(args.next().unwrap_or_else(|| "out".into()));
     let seed: u64 = args.next().map(|s| s.parse()).transpose()?.unwrap_or(42);
-    if args.next().is_some() { return Err(io::Error::new(io::ErrorKind::InvalidInput,"usage: cargo run --release -- [output-dir] [u64-seed]").into()); }
-    let a = atlas(seed,SCENARIOS).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput,format!("{e:?}")))?;
+    if args.next().is_some() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "usage: cargo run --release -- [output-dir] [u64-seed]",
+        )
+        .into());
+    }
+    let a = atlas(seed, SCENARIOS)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("{e:?}")))?;
     fs::create_dir_all(&out)?;
     let mut ppm = format!("P6\n{WIDTH} {HEIGHT}\n255\n").into_bytes();
-    for px in a.rgba.chunks_exact(4) { ppm.extend_from_slice(&px[..3]); }
+    for px in a.rgba.as_chunks::<4>().0 {
+        ppm.extend_from_slice(&px[..3]);
+    }
     let mut pgm = format!("P5\n{WIDTH} {HEIGHT}\n255\n").into_bytes();
     pgm.extend_from_slice(&a.roughness);
-    fs::write(out.join("albedo.ppm"),ppm)?;
-    fs::write(out.join("roughness.pgm"),pgm)?;
-    fs::write(out.join("albedo.rgba"),&a.rgba)?;
-    fs::write(out.join("roughness.r8"),&a.roughness)?;
-    fs::write(out.join("preview.html"),preview(&a,seed))?;
-    println!("Generated {WIDTH}x{HEIGHT} atlas and preview in {}",out.display());
+    fs::write(out.join("albedo.ppm"), ppm)?;
+    fs::write(out.join("roughness.pgm"), pgm)?;
+    fs::write(out.join("albedo.rgba"), &a.rgba)?;
+    fs::write(out.join("roughness.r8"), &a.roughness)?;
+    fs::write(out.join("preview.html"), preview(&a, seed))?;
+    println!(
+        "Generated {WIDTH}x{HEIGHT} atlas and preview in {}",
+        out.display()
+    );
     Ok(())
 }
 #[cfg(test)]
@@ -81,11 +107,11 @@ mod tests {
     use super::*;
     #[test]
     fn preview_embeds_actual_rust_buffers() {
-        let a=atlas(42,SCENARIOS).unwrap();
-        let html=preview(&a,42);
+        let a = atlas(42, SCENARIOS).unwrap();
+        let html = preview(&a, 42);
         assert!(html.contains(&hex(&a.rgba)));
         assert!(html.contains(&hex(&a.roughness)));
         assert!(html.contains("03 / Abandoned"));
-        assert_eq!(html,preview(&atlas(42,SCENARIOS).unwrap(),42));
+        assert_eq!(html, preview(&atlas(42, SCENARIOS).unwrap(), 42));
     }
 }
