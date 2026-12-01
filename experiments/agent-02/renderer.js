@@ -4,7 +4,7 @@ let canvas=$("view"), backend, wasm, verts, sky, raf, paused=false, elapsed=0, p
 let free=false, eye=[0,5,45], yaw=0, pitch=0, drag=null;
 const keys=new Set();
 const query=new URLSearchParams(location.search);
-const state=window.STRATA_A02={ready:false,backend:null,frames:0,drawCalls:0,triangles:0,frameMs:null,cpuSubmitMs:null,error:null,depthTest:null};
+const state=window.STRATA_A02={ready:false,backend:null,frames:0,drawCalls:0,triangles:0,frameMs:null,cpuSubmitMs:null,error:null,depthTest:null,frameSamples:[],adapter:null};
 const report=s=>$("status").textContent=s;
 const fail=e=>{state.ready=false;state.error=String(e);report("Renderer unavailable: "+e);cancelAnimationFrame(raf);};
 // Conservative homogeneous clip-space AABB test. Reject only if every
@@ -73,6 +73,8 @@ struct Out { @builtin(position) pos:vec4<f32>, @location(0) gray:f32, @location(
 function webgl(){
  const gl=canvas.getContext("webgl2",{antialias:false,depth:true,alpha:false});
  if(!gl)throw Error("WebGL2 unavailable");
+ const info=gl.getExtension("WEBGL_debug_renderer_info");
+ state.adapter={vendor:gl.getParameter(info?info.UNMASKED_VENDOR_WEBGL:gl.VENDOR),renderer:gl.getParameter(info?info.UNMASKED_RENDERER_WEBGL:gl.RENDERER)};
  function shader(type,source){
   const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);
   if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
@@ -126,6 +128,8 @@ async function webgpu(){
  const adapter=await navigator.gpu.requestAdapter();
  if(!adapter)throw Error("WebGPU adapter unavailable");
  const device=await adapter.requestDevice();
+ const info=adapter.info;
+ state.adapter=info?{vendor:info.vendor,architecture:info.architecture,device:info.device,description:info.description,isFallbackAdapter:info.isFallbackAdapter}:null;
  try{
  const context=canvas.getContext("webgpu");
  if(!context)throw Error("WebGPU canvas unavailable");
@@ -164,10 +168,41 @@ async function webgpu(){
   pass.end();
   device.queue.submit([encoder.finish()]);
  }
+ // Execute depth order readback in the actual WebGPU pipeline (offscreen 1px).
+ // Both render passes draw identical geometry in opposite submission order.
+ async function depthProbe(){
+  const target=device.createTexture({size:[1,1],format,usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.COPY_SRC});
+  const zbuffer=device.createTexture({size:[1,1],format:"depth24plus",usage:GPUTextureUsage.RENDER_ATTACHMENT});
+  const read=device.createBuffer({size:256,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+  const geometry=device.createBuffer({size:6*28,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
+  const triangle=(z,g)=>[-.8,-.8,z,0,1,0,g,.8,-.8,z,0,1,0,g,0,.8,z,0,1,0,g];
+  const ident=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1,sky,0,0,0]);
+  const samples=[];
+  try{
+   device.queue.writeBuffer(uniforms,0,ident);
+   for(const v of [[...triangle(-.5,1),...triangle(.5,.1)],[...triangle(.5,.1),...triangle(-.5,1)]]){
+    device.queue.writeBuffer(geometry,0,new Float32Array(v));
+    const encoder=device.createCommandEncoder();
+    const pass=encoder.beginRenderPass({
+     colorAttachments:[{view:target.createView(),clearValue:{r:sky,g:sky,b:sky,a:1},loadOp:"clear",storeOp:"store"}],
+     depthStencilAttachment:{view:zbuffer.createView(),depthClearValue:1,depthLoadOp:"clear",depthStoreOp:"discard"}
+    });
+    pass.setPipeline(pipeline);pass.setBindGroup(0,binds[0]);pass.setVertexBuffer(0,geometry);pass.draw(6);pass.end();
+    encoder.copyTextureToBuffer({texture:target},{buffer:read,bytesPerRow:256},[1,1,1]);
+    device.queue.submit([encoder.finish()]);
+    await read.mapAsync(GPUMapMode.READ);
+    samples.push(new Uint8Array(read.getMappedRange())[0]);
+    read.unmap();
+   }
+   state.depthTest={passed:samples[0]>180&&samples[0]===samples[1],samples};
+   if(!state.depthTest.passed)throw Error("WebGPU depth self-test failed");
+  }finally{target.destroy();zbuffer.destroy();geometry.destroy();read.destroy();}
+ }
+ await depthProbe();
  let disposed=false;
  device.lost.then(info=>{if(!disposed&&backend?.name==="WebGPU")fallback("WebGPU device lost: "+info.message);});
  device.addEventListener("uncapturederror",e=>{if(!disposed&&backend?.name==="WebGPU")fallback("WebGPU error: "+e.error.message);});
- return {name:"WebGPU",draw,resize,dispose(){disposed=true;depth.destroy();buffer.destroy();uniforms.destroy();context.unconfigure();device.destroy();}};
+ return {name:"WebGPU",draw,resize,loseForTest(){if(query.has("loss-test"))device.destroy();},dispose(){disposed=true;depth.destroy();buffer.destroy();uniforms.destroy();context.unconfigure();device.destroy();}};
  }catch(e){device.destroy();throw e;}
 }
 function fallback(reason){
@@ -203,6 +238,10 @@ function frame(now){
   const matrix=new Float32Array(wasm.memory.buffer,ptr,16);
   backend.draw(matrix);
   state.cpuSubmitMs=performance.now()-start;
+  if(state.frameMs!==null){
+   state.frameSamples.push([state.frameMs,state.cpuSubmitMs]);
+   if(state.frameSamples.length>300)state.frameSamples.shift();
+  }
   const visible=drawList(matrix);
   state.frames++;state.drawCalls=visible.length;
   state.triangles=visible.reduce((n,c)=>n+c.count/3,0);
@@ -269,5 +308,6 @@ async function start(){
  }else backend=webgl();
  state.backend=backend.name;state.ready=true;report(backend.name+" | Rust/WASM geometry and camera | fixture only");
  raf=requestAnimationFrame(frame);
+ if(query.has("loss-test")&&backend.name==="WebGPU")window.STRATA_A02_LOSE=()=>backend?.loseForTest?.();
 }
 start().catch(fail);

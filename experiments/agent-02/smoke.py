@@ -30,8 +30,7 @@ with sync_playwright() as p:
     assert 0 < data["drawCalls"] <= data["totalChunks"] and data["triangles"] > 1000, data
     assert data["culledChunks"] > 0, data
     assert data["gpuMeshBytes"] <= 8_000_000, data
-    if not args.gpu:
-        assert data["depthTest"]["passed"], data
+    assert data["depthTest"]["passed"], data
     assert page.locator("canvas").evaluate("(c) => getComputedStyle(c).imageRendering") == "pixelated"
     assert page.locator("canvas").evaluate("(c) => [c.width,c.height]") == [320,180]
     page.select_option("#resolution", "640")
@@ -49,13 +48,44 @@ with sync_playwright() as p:
     page.click("#camera")
     page.click("#reset")
     page.wait_for_timeout(250)
-    page.screenshot(path=str(out / ("webgpu.png" if args.gpu else "webgl2.png")))
+    name = "webgpu" if args.gpu else "webgl2"
+    page.screenshot(path=str(out / (name + ".png")))
+    page.locator("canvas").screenshot(path=str(out / (name + "-culled.png")))
+    # Render same camera with no culling; compare exact visible pixels.
+    baseline = browser.new_page(viewport={"width": 1312, "height": 900}, device_scale_factor=1)
+    baseline.goto(args.url + mode + "&cull=off")
+    baseline.wait_for_function("STRATA_A02.ready && STRATA_A02.frames >= 3", timeout=30000)
+    baseline.click("#pause")
+    baseline.click("#reset")
+    baseline.wait_for_timeout(250)
+    baseline.locator("canvas").screenshot(path=str(out / (name + "-unculled.png")))
+    baseline_data = baseline.evaluate("STRATA_A02")
+    assert baseline_data["drawCalls"] == baseline_data["totalChunks"], baseline_data
+    baseline.close()
     # Inspect rendered screenshot pixels, not a hand-crafted reference image.
-    from PIL import Image
+    from PIL import Image, ImageChops
+    culled = Image.open(out / (name + "-culled.png")).convert("RGB")
+    uncull = Image.open(out / (name + "-unculled.png")).convert("RGB")
+    assert ImageChops.difference(culled, uncull).getbbox() is None, "Culling changed visible pixels"
     im = Image.open(out / ("webgpu.png" if args.gpu else "webgl2.png")).convert("RGB")
     box = page.locator("canvas").bounding_box()
     scene = im.crop((int(box["x"]),int(box["y"]),int(box["x"]+box["width"]),int(box["y"]+box["height"])))
     assert len(scene.getcolors(1000000) or []) >= 8, "Scene appears blank"
+    # Short real frame sampling, NOT reference-route performance acceptance.
+    page.click("#pause")
+    start = page.evaluate("STRATA_A02.frames")
+    page.wait_for_function("n => STRATA_A02.frames >= n + 60", arg=start, timeout=30000)
+    data = page.evaluate("STRATA_A02")
+    samples = data.pop("frameSamples")[-60:]
+    def percentile(values, p):
+        ordered = sorted(values)
+        return ordered[int((len(ordered) - 1) * p)]
+    data["frameSampleCount"] = len(samples)
+    data["rafP50Ms"] = percentile([v[0] for v in samples], .50)
+    data["rafP95Ms"] = percentile([v[0] for v in samples], .95)
+    data["submitP95Ms"] = percentile([v[1] for v in samples], .95)
+    data["cullPixelsIdentical"] = True
+    data["unculledDrawCalls"] = baseline_data["drawCalls"]
     data["browser"] = browser.version
     data["host"] = platform.platform()
     data["processor"] = platform.processor()
@@ -64,6 +94,13 @@ with sync_playwright() as p:
     data["pageErrors"] = errors
     assert not errors, errors
     (out / ("webgpu.json" if args.gpu else "webgl2.json")).write_text(json.dumps(data, indent=2))
+    if args.gpu:
+        page.goto(args.url + "?loss-test=1")
+        page.wait_for_function("STRATA_A02.ready && STRATA_A02.backend === 'WebGPU' && STRATA_A02_LOSE", timeout=30000)
+        page.evaluate("STRATA_A02_LOSE()")
+        page.wait_for_function("STRATA_A02.ready && STRATA_A02.backend === 'WebGL2'", timeout=30000)
+        page.wait_for_function("STRATA_A02.depthTest.passed && STRATA_A02.frames >= 3")
+        print("Actual WebGPU device.destroy() -> WebGL2 fallback passed")
     page.goto(args.url + "?backend=unsupported")
     page.wait_for_function("STRATA_A02.error !== null")
     assert "unavailable" in page.locator("#status").inner_text().lower()
