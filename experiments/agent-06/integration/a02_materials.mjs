@@ -3,7 +3,7 @@ export const WIDTH = 408, HEIGHT = 204, TILE = 64, GUTTER = 2, STRIDE = 68;
 const id = value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value) && !/^0+$/.test(value);
 const require = (condition, message) => { if (!condition) throw Error(message); };
 const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
-const digest = async bytes => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
+export const digest = async bytes => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
 
 export function validateMetadata(meta, expected) {
   require(meta?.schema === "strata-a06-atlas-v1", "unknown A06 atlas schema");
@@ -33,7 +33,7 @@ export function validateMetadata(meta, expected) {
   return meta;
 }
 
-async function boundedFetch(url, limit, fetcher) {
+export async function boundedFetch(url, limit, fetcher = fetch) {
   const response = await fetcher(url, {redirect:"error", credentials:"same-origin"});
   require(response.ok && response.body, "A06 fetch failed: "+response.status);
   const reader = response.body.getReader();
@@ -78,81 +78,30 @@ export function uvOriginMeters(originCm, repeatCm=100) {
   return originCm.map(v=>((v%repeatCm+repeatCm)%repeatCm)/100);
 }
 
-// The A02 fragment shader calls this helper with its interpolated local
-// position (meters), flat C1 MaterialId and geometric normal. Return linear
-// albedo and roughness; A02 handles lighting, depth, fog and output transfer.
-export const GLSL_MATERIAL = `
-uniform sampler2D uA06Albedo;
-uniform sampler2D uA06Roughness;
-uniform bool uA06Enabled;
-uniform int uA06Row;
-uniform vec3 uA06OriginM;
-vec4 a06Surface(int materialId, vec3 localP, vec3 normal, vec3 flatLinear) {
-  if (!uA06Enabled || materialId < 1 || materialId > 6) return vec4(flatLinear,0.8);
-  vec3 p = localP + uA06OriginM;
-  vec3 n = abs(normal);
-  vec2 uv = n.y >= max(n.x,n.z) ? p.xz : (n.x >= n.z ? vec2(p.z,-p.y) : vec2(p.x,-p.y));
-  vec2 texel = vec2(float(materialId-1)*68.0+2.0,float(uA06Row)*68.0+2.0)
-       + floor(fract(uv)*64.0) + vec2(0.5);
-  vec2 at = texel / vec2(408.0,204.0);
-  return vec4(texture(uA06Albedo,at).rgb,texture(uA06Roughness,at).r);
-}
-`;
-
-export function createMaterialAtlasGL(gl, atlas) {
-  const textures = [];
-  const previous = gl.getParameter(gl.ACTIVE_TEXTURE);
-  const alignment = gl.getParameter(gl.UNPACK_ALIGNMENT);
-  try {
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
-    for (const [internal,format,bytes] of [
-        [gl.SRGB8_ALPHA8,gl.RGBA,atlas.albedo],[gl.R8,gl.RED,atlas.roughness]]) {
-      const tex=gl.createTexture();
-      require(tex,"A06 texture allocation failed");
-      textures.push(tex);
-      gl.bindTexture(gl.TEXTURE_2D,tex);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-      gl.texImage2D(gl.TEXTURE_2D,0,internal,WIDTH,HEIGHT,0,format,gl.UNSIGNED_BYTE,bytes);
+// A controlled no-texture-detail baseline. Each material/state uses the
+// mean of the same tile interior (including roughness); all geometry,
+// identity and light/camera are unchanged. No replacement renderer.
+export async function neutralAtlas(atlas) {
+  const albedo = atlas.albedo.slice(), roughness = atlas.roughness.slice();
+  for(let row=0;row<3;row++)for(let col=0;col<6;col++){
+    const total=[0,0,0,0];
+    for(let y=GUTTER;y<GUTTER+TILE;y++)for(let x=GUTTER;x<GUTTER+TILE;x++){
+      const i=(row*STRIDE+y)*WIDTH+col*STRIDE+x;
+      for(let k=0;k<3;k++)total[k]+=albedo[i*4+k];
+      total[3]+=roughness[i];
     }
-    require(gl.getError()===gl.NO_ERROR,"A06 texture upload failed");
-  } catch(e) { textures.forEach(t=>gl.deleteTexture(t)); throw e; }
-  finally { gl.pixelStorei(gl.UNPACK_ALIGNMENT,alignment); gl.activeTexture(previous); }
-  let disposed=false;
-  return {
-    bind(program,{enabled=true,row=2,originCm=[0,0,0],firstUnit=4}={}) {
-      require(!disposed && [0,1,2].includes(row) && Number.isInteger(firstUnit) && firstUnit>=0 &&
-          firstUnit+1<gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS), "invalid A06 bind");
-      const prev=gl.getParameter(gl.ACTIVE_TEXTURE);
-      const u=name=>gl.getUniformLocation(program,name);
-      for (let i=0;i<2;i++) { gl.activeTexture(gl.TEXTURE0+firstUnit+i); gl.bindTexture(gl.TEXTURE_2D,textures[i]); }
-      gl.uniform1i(u("uA06Albedo"),firstUnit);
-      gl.uniform1i(u("uA06Roughness"),firstUnit+1);
-      gl.uniform1i(u("uA06Enabled"),enabled?1:0);
-      gl.uniform1i(u("uA06Row"),row);
-      gl.uniform3fv(u("uA06OriginM"),uvOriginMeters(originCm));
-      gl.activeTexture(prev);
-    },
-    dispose(){ if(!disposed){textures.forEach(t=>gl.deleteTexture(t));disposed=true;} }
-  };
+    const avg=total.map(v=>Math.round(v/(TILE*TILE)));
+    for(let y=0;y<STRIDE;y++)for(let x=0;x<STRIDE;x++){
+      const i=(row*STRIDE+y)*WIDTH+col*STRIDE+x;
+      albedo.set([avg[0],avg[1],avg[2],255],i*4);
+      roughness[i]=avg[3];
+    }
+  }
+  return {albedo,roughness,row:2,albedoSha256:await digest(albedo),
+    roughnessSha256:await digest(roughness)};
 }
 
-// A02 owns the WGSL bind group layout; this helper does not create a pipeline.
-export function createMaterialAtlasGPU(device, atlas) {
-  const entries = [[atlas.albedo,"rgba8unorm-srgb",4],[atlas.roughness,"r8unorm",1]];
-  const textures=[];
-  try {
-    for (const [bytes,format,channels] of entries) {
-      const texture=device.createTexture({size:[WIDTH,HEIGHT],format,
-        usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
-      textures.push(texture);
-      device.queue.writeTexture({texture},bytes,{bytesPerRow:WIDTH*channels,rowsPerImage:HEIGHT},
-        [WIDTH,HEIGHT,1]);
-    }
-    return {albedo:textures[0].createView(),roughness:textures[1].createView(),
-      sampler:device.createSampler({minFilter:"nearest",magFilter:"nearest",addressModeU:"clamp-to-edge",addressModeV:"clamp-to-edge"}),
-      dispose(){textures.forEach(t=>t.destroy());}};
-  } catch(e) {textures.forEach(t=>t.destroy());throw e;}
+export function texturedAtlas(atlas) {
+  return {albedo:atlas.albedo,roughness:atlas.roughness,row:atlas.meta.final_row,
+    albedoSha256:atlas.meta.albedo.sha256,roughnessSha256:atlas.meta.roughness.sha256};
 }
