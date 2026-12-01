@@ -41,6 +41,7 @@ script=script.replace(line,line+r'''
 cmp "$here/Cargo.lock.in" "$work/Cargo.lock"
 cp "$work/Cargo.lock" "$S1_A03_AUDIT/lock-before"
 # A/B metadata in exact Cargo version, same scratch target and lock.
+cp "$a03/crates/strata-terrain/src/shared.rs" "$work/src/lib.rs"
 status=0
 cargo +1.85.1 metadata --locked --format-version 1 --manifest-path "$work/Cargo.toml" > "$S1_A03_AUDIT/symlink-metadata.json" 2> "$S1_A03_AUDIT/symlink-metadata.log" || status=$?
 printf '%s\n' "$status" > "$S1_A03_AUDIT/symlink-exit.txt"
