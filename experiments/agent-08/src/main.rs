@@ -55,7 +55,7 @@ impl Node {
         match route {
             "/lease" => {
                 p.pos=(f[4].parse().unwrap(),f[5].parse().unwrap()); p.expires=now+LEASE;
-                (200,self.neighbors(id).join("\n"))
+                (200,self.neighbors(id).into_iter().filter(|other|self.neighbors(other).iter().any(|k|k==id)).collect::<Vec<_>>().join("\n"))
             }
             "/poll" if f.len()==4 => {
                 // Return one envelope per poll, bounding the response as well as storage.
@@ -159,5 +159,18 @@ mod tests {
     #[test] fn negative_cells(){assert!(near((-1,0),(0,0)));assert!(!near((-65,0),(0,0))); for x in -200..200 {for z in -3..3{assert_eq!(near((x,z),(0,0)),near((0,0),(x,z)));}}}
     #[test] fn signaling_and_auth(){let mut n=Node::new(world());add(&mut n,1,0,0,0);add(&mut n,2,1,1,0);let msg=req(1,&format!("\t{}\toffer\t{}\tYWJj",id(2),id(99)));assert_eq!(n.handle("/signal",&msg,1).0,200);assert_eq!(n.handle("/signal",&msg,1).0,200);assert_eq!(n.handle("/poll",&req(2,""),1).1,format!("{}\toffer\t{}\tYWJj",id(1),id(99)));assert_eq!(n.handle("/poll",&req(2,""),1).1,"");assert_eq!(n.handle("/poll",&req(2,"").replace(&"cd".repeat(32),&"ef".repeat(32)),1).0,403);}
     #[test] fn caps_and_invalid(){let mut n=Node::new(world());for i in 1..=MAX_PEERS as u32{assert_eq!(add(&mut n,i,0,0,0).0,200);}assert_eq!(add(&mut n,999,0,0,0).0,503);assert_eq!(n.neighbors(&id(1)).len(),MAX_NEIGHBORS);assert_eq!(add(&mut n,1,i32::MAX,0,0).0,400);assert_eq!(n.handle("/lease",&req(1,"\t0\t0").replace("a08-v1","a08-v2"),0).0,400);assert_eq!(n.handle("/poll",&"x".repeat(MAX_BODY+1),0).0,413);for _ in 1..RATE{assert_eq!(n.handle("/poll",&req(1,""),0).0,200);}assert_eq!(n.handle("/poll",&req(1,""),0).0,429);}
+    #[test] fn queue_cap_and_world() {
+        let mut n=Node::new(world());add(&mut n,1,0,0,0);add(&mut n,2,1,1,0);
+        let wrong=req(1,"").replace(&world(),&"ef".repeat(32));
+        assert_eq!(n.handle("/poll",&wrong,0).0,400);
+        for i in 0..MAX_QUEUE {
+            let msg=req(1,&format!("\t{}\toffer\t{}\tYWJj",id(2),id(100+i as u32)));
+            assert_eq!(n.handle("/signal",&msg,1+i as u64/8).0,200);
+        }
+        let msg=req(1,&format!("\t{}\toffer\t{}\tYWJj",id(2),id(999)));
+        assert_eq!(n.handle("/signal",&msg,3).0,429);
+        assert_eq!(n.peers[&id(2)].queue.len(),MAX_QUEUE);
+        assert_eq!(n.handle("/signal",&msg.replace("YWJj","not!base64"),3).0,400);
+    }
     #[test] fn handover(){let mut n=Node::new(world());add(&mut n,1,0,0,0);add(&mut n,2,1,1,0);assert_eq!(add(&mut n,1,200,0,1).1,"");assert_eq!(n.handle("/signal",&req(1,&format!("\t{}\toffer\t{}\tYWJj",id(2),id(99))),2).0,403);}
 }
