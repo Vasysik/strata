@@ -286,14 +286,28 @@ graph=records/"history.json"
 gate("records-probe-build",rust(qa/"s1_records.rs",work/"records-probe",["strata_core","strata_world"]),requires=("core-locked",))
 gate("parcel",[str(work/"records-probe"),"history",str(manifest),str(records)],requires=("manifest","history-data","history-nature-parity","records-probe-build"),stdout=evidence/"record-hashes.tsv")
 if state["parcel"]["status"]=="pass":
-    assert (evidence/"record-hashes.tsv").read_bytes()==(upstream/"record-hashes.tsv").read_bytes()
+    # The reviewed Rust probe uses filesystem iteration order, not a sorted TSV.
+    # Require exact unique filename->C1 digest equality, not report row order.
+    def record_hashes(path):
+        rows=[line.split("\t") for line in path.read_text().splitlines()]
+        assert len(rows)==17 and all(len(r)==2 and re.fullmatch("[a-f0-9]{64}",r[1]) for r in rows)
+        result=dict(rows)
+        assert len(result)==len(rows)
+        return result
+    expected=record_hashes(upstream/"record-hashes.tsv")
+    observed=record_hashes(evidence/"record-hashes.tsv")
+    mismatches=sorted(k for k in set(expected)|set(observed) if expected.get(k)!=observed.get(k))
+    (evidence/"record-hash-parity.json").write_text(json.dumps({"records":len(expected),"mismatches":mismatches,"expected":expected,"observed":observed,"raw_report_equal":(evidence/"record-hashes.tsv").read_bytes()==(upstream/"record-hashes.tsv").read_bytes()},indent=2))
+    state["parcel-receipt-parity"]={"status":"fail" if mismatches else "pass","records":len(expected),"mismatches":len(mismatches)}
+else:state["parcel-receipt-parity"]={"status":"blocked","requires":["parcel"]}
+save()
 # A03's check.sh currently insists on an exact A01 checkout, not a local assembly.
 # Preserve that check. No rewrites of the producer script or its expected SHA.
 a01_checkout=work/"a01-checkout"
 if not pins.get("review_only",True):fetch(pins["a03_foundation_ref"])
 gate("a01-checkout",["git","-C",str(repo),"worktree","add","--detach",str(a01_checkout),pins.get("a03_foundation_ref",pins["agents"]["01"]["sha"])])
 terrain=evidence/"terrain"
-gate("engineered-terrain",[sys.executable,str(qa/"engineered_capture_004.py"),str(a01_checkout),str(manifest),str(generator),str(params),str(records/"handoff.json"),str(terrain),str(evidence/"engineering-execution")],requires=("parcel","a01-checkout"),env=dict(env,S1_ASSEMBLED_ROOT=str(src),S1_REVIEWED_LIST=str(reviewed),CARGO_TARGET_DIR=str(work/"engineered-target")))
+gate("engineered-terrain",[sys.executable,str(qa/"engineered_capture_004.py"),str(a01_checkout),str(manifest),str(generator),str(params),str(records/"handoff.json"),str(terrain),str(evidence/"engineering-execution")],requires=("parcel","parcel-receipt-parity","a01-checkout"),env=dict(env,S1_ASSEMBLED_ROOT=str(src),S1_REVIEWED_LIST=str(reviewed),CARGO_TARGET_DIR=str(work/"engineered-target")))
 gate("engineered-byte-parity",[sys.executable,str(qa/"engineered_parity_004.py"),str(terrain),str(upstream),str(evidence/"engineered-parity.json")],requires=("engineered-terrain",))
 # Validate exact source build separately from generation (still red on missing types).
 gate("building-build",cargo("build","--locked","--manifest-path",str(a05/"Cargo.toml")),src,requires=("core-locked",),env=env)
