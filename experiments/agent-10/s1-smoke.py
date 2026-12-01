@@ -107,6 +107,7 @@ def run(root, actions_path, out, engine):
                 page.wait_for_function("STRATA_S1_QA().phase===1")
                 start = snapshot()
                 assert start["world"] == build["world_id"] and start["planHash"] == build["plan_hash"]
+                page.wait_for_function("STRATA_S1_QA().engine.frames>0 && STRATA_S1_QA().engine.triangles>0")
                 page.screenshot(path=str(out / "street.png"))
                 if checkpoints is not None:
                     drive_route(page,checkpoints,snapshot,lambda name:page.screenshot(path=str(out/f"{name}.png")),evidence)
@@ -183,6 +184,7 @@ def run(root, actions_path, out, engine):
                 (out/"gpu-audit-end.json").write_text(json.dumps(gpu_end,indent=2))
                 (out/"renderer-sources.json").write_text(json.dumps(gpu_end["sourceCatalog"],indent=2))
                 assert final["signed"] and final["replicated"]==0
+                assert final["signed"][0]["counter"]=="1" and final["engine"]["frames"]>0 and final["engine"]["triangles"]>0
                 page.keyboard.press("n")
                 with page.expect_download() as dl:
                     page.locator("#export").click()

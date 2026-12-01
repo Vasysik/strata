@@ -5,7 +5,7 @@ const $=id=>document.getElementById(id),menu=$('menu'),canvas=$('view'),input=in
 const kind=['','Поселение','Промышленность','Магистраль','Улица','Участок','Строительство','Реконструкция','Закрытие','Упадок'];
 const causes=['','Пригодность территории','Спрос','Ресурсы','Доступность','Обслуживание','Истощение','Замещение'];
 const objectives=['Ожидание появления','Исследуйте улицу и найдите вход','Войдите на лестницу','Поднимитесь к комнате','Изучите историческую находку','Запишите наблюдение в блокнот','Вернитесь через проход','Спуститесь по лестнице','Выйдите наружу','Вернитесь на улицу','Маршрут завершён'];
-let runtime,bound,run=M.newRun(),playing=false,entered=false,last=0,locked=false,drag=null,sound=false,lastFoot=null,walk=0,storageBlocked=false,saving=false,notebook=null,stored=[],cellSet=new Set(),lastSample=null,qaTrace=[],qaOverflow=false;
+let runtime,bound,run=M.newRun(),playing=false,entered=false,last=0,locked=false,drag=null,sound=false,lastFoot=null,walk=0,storageBlocked=false,saving=false,notebook=null,bootReady=false,stored=[],cellSet=new Set(),lastSample=null,qaTrace=[],qaOverflow=false;
 let settings={fov:60,quality:320,volume:.35,contrast:false,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,subtitles:true,keys:['KeyW','KeyA','KeyS','KeyD']};
 function add(list,text){const li=document.createElement('li');li.textContent=text;list.append(li);}
 function status(text){$('status').textContent=text;}
@@ -90,11 +90,11 @@ async function boot(){
   const expected=M.bind(scene,graph);
   const sameHashes=(a,b)=>a.length===b.length&&a.every(v=>b.includes(v));
   if(actual.world!==scene.world||bound.planHash!==expected.planHash||bound.parcel!==expected.parcel||bound.building!==expected.building||actual.materials.atlasHash!==scene.materials.atlasHash||!sameHashes(actual.render.terrainHashes,scene.render.terrainHashes)||['entryPortal','stairPortal','roomPortal','room'].some(k=>bound.route[k]!==expected.route[k])||bound.route.spawnFeet.some((v,i)=>v!==expected.route.spawnFeet[i]))throw Error('Loaded producer scene differs from packaged scene');
-  const v=runtime.initialView?.();if(v)input.orient(v.yaw,v.pitch);runtime.pause();notebook=await runtime.openNotebook();stored=await notebook.pending();showSettings();$('play').disabled=false;status('Rust/WASM · WebGL2 · offline. Сеть не подключена.');storageStatus();
- }catch(e){try{notebook?.close();runtime?.dispose?.();}catch{}bound=null;status('S1 недоступен: отсутствует или несовместима обязательная подсистема.');error(e.message);$('play').disabled=true;}
+  const v=runtime.initialView?.();if(v)input.orient(v.yaw,v.pitch);runtime.pause();notebook=await runtime.openNotebook();stored=await notebook.pending();bootReady=true;showSettings();$('play').disabled=false;status('Rust/WASM · WebGL2 · offline. Сеть не подключена.');storageStatus();
+ }catch(e){try{notebook?.close();runtime?.dispose?.();}catch{}bootReady=false;bound=null;status('S1 недоступен: отсутствует или несовместима обязательная подсистема.');error(e.message);$('play').disabled=true;}
  requestAnimationFrame(frame);
 }
 // Read-only evidence probe, enabled only for QA. It cannot change inputs, pose or route.
 const qaEnabled=new URLSearchParams(location.search).get('qa')==='1';
-if(qaEnabled){window.STRATA_S1_TRACE=()=>({overflow:qaOverflow,samples:qaTrace.map(s=>({...s,feet:[...s.feet],crossings:s.crossings.map(e=>({...e}))}))});window.STRATA_S1_QA=()=>({ready:!!bound&&!!notebook,playing,world:bound?.world??null,planHash:bound?.planHash??null,phase:run.phase,feet:run.feet?[...run.feet]:null,tick:run.lastTick,view:lastSample?{...lastSample}:null,room:run.room,engine:runtime?.evidence?.()??null,notes:stored.length,signed:stored.map(n=>({id:n.id,counter:n.counter,frameHex:n.frameHex,replicated:n.replicated})),replicated:0});window.STRATA_S1_GPU_AUDIT=()=>runtime.auditGpu();}
+if(qaEnabled){window.STRATA_S1_TRACE=()=>({overflow:qaOverflow,samples:qaTrace.map(s=>({...s,feet:[...s.feet],crossings:s.crossings.map(e=>({...e}))}))});window.STRATA_S1_QA=()=>({ready:bootReady&&!!bound&&!!notebook,playing,world:bound?.world??null,planHash:bound?.planHash??null,phase:run.phase,feet:run.feet?[...run.feet]:null,tick:run.lastTick,view:lastSample?{...lastSample}:null,room:run.room,engine:runtime?.evidence?.()??null,notes:stored.length,signed:stored.map(n=>({id:n.id,counter:n.counter,frameHex:n.frameHex,replicated:n.replicated})),replicated:0});window.STRATA_S1_GPU_AUDIT=()=>runtime.auditGpu();}
 boot();
