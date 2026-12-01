@@ -36,7 +36,7 @@ rustup run 1.85.1 rustc -Vv
 cargo +1.85.1 -V
 # Compile the actual producer crates before the manifest gate, but never
 # execute S1 on an unreviewed manifest or substitute old fixture data.
-cargo +1.85.1 build --locked --release --manifest-path "$src/Cargo.toml" --target-dir "$target" -p strata-history -p strata-terrain 2>&1 | tee "$out/diagnostics/root-build.log"
+cargo +1.85.1 build --locked --release --manifest-path "$src/Cargo.toml" --target-dir "$target" -p strata-core -p strata-math -p strata-world -p strata-history -p strata-terrain 2>&1 | tee "$out/diagnostics/root-build.log"
 args=(--edition=2021 -L "dependency=$target/release/deps" --extern "strata_core=$target/release/libstrata_core.rlib" --extern "strata_math=$target/release/libstrata_math.rlib" --extern "strata_world=$target/release/libstrata_world.rlib" --extern "strata_terrain=$target/release/libstrata_terrain.rlib" --extern "strata_history=$target/release/libstrata_history.rlib")
 rustup run 1.85.1 rustc "${args[@]}" -C opt-level=3 -D warnings "$here/main.rs" -o "$tmp/history" 2>&1 | tee "$out/diagnostics/history-build.log"
 rustup run 1.85.1 rustc "${args[@]}" -C opt-level=3 --test "$here/main.rs" -o "$tmp/tests"
