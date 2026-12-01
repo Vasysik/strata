@@ -108,6 +108,27 @@ pub fn slot(stage: Stage, label: &str) -> Result<u64, &'static str> {
 mod tests {
     use super::*;
     #[test]
+    fn every_generated_role_has_a_unique_slot() {
+        use std::collections::BTreeSet;
+        for fixture in strata_a05_panel::fixtures() {
+            let plan = strata_a05_panel::generate(fixture).unwrap();
+            let mut solids = BTreeSet::new();
+            for s in &plan.solids {
+                assert!(solids.insert(slot(Stage::Component, &s.id).unwrap()), "{}", s.id);
+            }
+            let mut rooms = BTreeSet::new();
+            for r in &plan.rooms {
+                assert!(rooms.insert(slot(Stage::Room, &r.id).unwrap()), "{}", r.id);
+            }
+            let mut portals = BTreeSet::new();
+            for p in &plan.portals {
+                let key = format!("{}->{}", p.from, p.to);
+                assert!(portals.insert(slot(Stage::Portal, &key).unwrap()), "{key}");
+            }
+        }
+    }
+
+    #[test]
     fn stable_slots_and_rejection() {
         assert_eq!(slot(Stage::Building,"panel-nine/v1"),Ok(0));
         assert_eq!(slot(Stage::Room,"101/section/0/floor/0/left-front"),Ok(0x0102010800000000));
