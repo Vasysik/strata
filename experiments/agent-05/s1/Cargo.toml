@@ -1,0 +1,14 @@
+[package]
+name = "strata-a05-s1"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+strata-a05-panel = { path = ".." }
+strata-core = { path = "../../../crates/strata-core" }
+strata-math = { path = "../../../crates/strata-math" }
+strata-world = { path = "../../../crates/strata-world" }
+strata-a07-controller = { path = "../../agent-07" }
