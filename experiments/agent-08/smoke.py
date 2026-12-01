@@ -1,6 +1,10 @@
 """Local integration test. Run cargo build --locked first; install playwright.
 Does not simulate different networks, TURN or packet loss."""
 import json
+import os
+import secrets
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import subprocess
 import time
 import urllib.request
@@ -9,8 +13,13 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent
 BIN = ROOT / "target/debug/strata-a08-spike"
 WORLD = "921b08694aaaacf31288944d6e87a3c14b167a9d0f361b0c8d65958c3e0b511e"
-def launch(port):
-    p = subprocess.Popen([str(BIN), str(port), WORLD])
+def launch(port, peer_port=None, key=None):
+    env = os.environ.copy()
+    env.pop("A08_FEDERATION_PORT", None)
+    env.pop("A08_FEDERATION_KEY", None)
+    if peer_port is not None:
+        env.update(A08_FEDERATION_PORT=str(peer_port), A08_FEDERATION_KEY=key)
+    p = subprocess.Popen([str(BIN), str(port), WORLD], env=env)
     try:
         for _ in range(50):
             try:
@@ -37,7 +46,7 @@ def wait(page, pred, timeout=40):
             pass
         page.wait_for_timeout(250)
     raise AssertionError(page.locator("#status").inner_text())
-def main():
+def dual_bootstrap():
     a=b=None
     try:
         a=launch(8081)
@@ -49,7 +58,7 @@ def main():
                 page.goto("http://127.0.0.1:8081")
                 page.click("#start")
             for page in pages:
-                print("initial",wait(page,lambda s:s["active"]==2 and s["authenticated"]==2))
+                print("initial",wait(page,lambda s:s["active"]==2 and s["authenticated"]==2 and len(s["metrics"]["rtc"])==2),flush=True)
             before=status(pages[1])["metrics"]["poses"]
             a.terminate();a.wait();a=None
             pages[0].keyboard.press("ArrowRight")
@@ -66,11 +75,103 @@ def main():
             a=launch(8081)
             wait(pages[0],lambda s:s["bootstrap"].get("http://127.0.0.1:8081") is True)
             pages[2].close()
-            wait(pages[0],lambda s:s["active"]==1 and s["neighbors"]==1)
+            print("lease expiry",wait(pages[0],lambda s:s["active"]==1 and s["neighbors"]==1),flush=True)
             browser.close()
     finally:
         for p in (a,b):
             if p is not None:
                 p.terminate();p.wait()
-if __name__=="__main__":
-    main()
+
+# Real local HTTP link fault injection. Only inter-node signaling/discovery
+# is partitioned; not an Internet routing or TURN packet-loss test.
+class LinkProxy:
+    def __init__(self, port, target):
+        self.open = True
+        owner = self
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+            def do_POST(self):
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 <= size <= 32768:
+                    self.send_error(413)
+                    return
+                body = self.rfile.read(size)
+                if not owner.open:
+                    self.send_error(503)
+                    return
+                try:
+                    req = urllib.request.Request(
+                        f"http://127.0.0.1:{target}{self.path}",
+                        data=body, method="POST")
+                    with urllib.request.urlopen(req, timeout=1) as response:
+                        data = response.read(32769)
+                        if len(data) > 32768:
+                            raise ValueError("oversize")
+                        self.send_response(response.status)
+                        self.send_header("Content-Length", str(len(data)))
+                        self.end_headers()
+                        self.wfile.write(data)
+                except (OSError, ValueError):
+                    self.send_error(503)
+        self.server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+def federation():
+    a = b = ab = ba = None
+    key = secrets.token_hex(32)
+    try:
+        ab = LinkProxy(8091, 8082)
+        ba = LinkProxy(8092, 8081)
+        a = launch(8081, 8091, key)
+        b = launch(8082, 8092, key)
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            pages = [browser.new_context().new_page() for _ in range(3)]
+            for i, page in enumerate(pages):
+                # Each browser registers with only its home node.
+                home = 8081 if i < 2 else 8082
+                page.goto(f"http://127.0.0.1:{home}")
+                page.fill("#a", f"http://127.0.0.1:{home}")
+                page.fill("#b", "http://127.0.0.1:8089")
+                page.click("#start")
+            initial = [wait(p, lambda s: s["active"] == 2 and
+                            s["authenticated"] == 2 and len(s["metrics"]["rtc"]) == 2,
+                            timeout=60) for p in pages]
+            print("federation initial", json.dumps(initial), flush=True)
+            ab.open = ba.open = False
+            for i, p in enumerate(pages):
+                expected = 1 if i < 2 else 0
+                print("link partition", wait(p, lambda s: s["active"] == expected
+                      and s["neighbors"] == expected, timeout=30), flush=True)
+            ab.open = ba.open = True
+            recovered = [wait(p, lambda s: s["active"] == 2 and
+                              s["authenticated"] == 2 and len(s["metrics"]["rtc"]) == 2,
+                              timeout=60) for p in pages]
+            assert [s["id"] for s in initial] == [s["id"] for s in recovered]
+            print("federation recovery", json.dumps(recovered), flush=True)
+            evidence = Path(os.environ.get("A08_EVIDENCE_DIR", str(ROOT / "evidence")))
+            evidence.mkdir(parents=True, exist_ok=True)
+            pages[0].screenshot(path=str(evidence / "a08-federation.png"))
+            (evidence / "a08-federation.json").write_text(json.dumps({
+                "topology": "three Chromium contexts, two Rust processes, one host; HTTP link cut",
+                "initial": initial, "recovered": recovered,
+            }, indent=2))
+            browser.close()
+    finally:
+        for p in (a, b):
+            if p is not None:
+                p.terminate()
+                p.wait()
+        for proxy in (ab, ba):
+            if proxy is not None:
+                proxy.close()
+
+if __name__ == "__main__":
+    dual_bootstrap()
+    federation()
