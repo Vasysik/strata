@@ -24,7 +24,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: strata-browser-preview
-          run-id: 46732390388
+          run-id: 46735881108
           github-token: ${{ github.token }}
           path: staging/strata
       - uses: actions/setup-python@v5
@@ -34,7 +34,7 @@ jobs:
           python -m pip install playwright==1.51.0 pillow==11.1.0
           python -m playwright install --with-deps chromium firefox
       - run: |
-          python tools/qa/pages_acceptance.py staging c7844b49880dd5ac3dc47ccf9c644be552d4088b evidence
+          python tools/qa/pages_acceptance.py staging 2c112612d98623837d413abd305eca3913753d61 evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:

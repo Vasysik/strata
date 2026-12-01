@@ -21,7 +21,7 @@ def main():
     elif agent=="06":
         pairs=[(evidence/"atlas"/"preview.html","index.html"),(evidence/"atlas"/"albedo.rgba","albedo.rgba"),(evidence/"atlas"/"roughness.r8","roughness.r8"),(evidence/"browser-chromium"/"screen.png","chromium.png")]
     elif agent=="10":
-        pairs=[(src/name,name) for name in ("index.html","app.mjs","model.mjs","audio.mjs","preview-state.mjs","stage-3d.mjs")]
+        pairs=[(src/name,name) for name in ("index.html","app.mjs","model.mjs","audio.mjs")]
         pairs += [(evidence/("browser-"+engine)/"exploration.png",engine+".png") for engine in ("chromium","firefox")]
     else:
         raise ValueError("not a static browser candidate")

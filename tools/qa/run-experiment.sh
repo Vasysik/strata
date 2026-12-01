@@ -49,6 +49,7 @@ case "$id" in
     capture native-vectors "$out/native.txt" cargo run --locked --quiet -p strata-world --bin vectors
     run native-golden cmp "$fixture" "$out/native.txt"
     run c1-fixture sha256sum "$fixture" "$out/native.txt"
+    run c1-4228 python3 -c 'import hashlib,pathlib,sys; b=pathlib.Path(sys.argv[1]).read_bytes(); assert len(b)==4228 and hashlib.sha256(b).hexdigest()=="8d260789ccdb2a7bf53325ca827d2ab3062e2a7e2afed4d11c0dff37bbe97b1f"' "$fixture"
     run wasm-target rustup target add wasm32-unknown-unknown
     run wasm-build cargo build --locked --release --target wasm32-unknown-unknown -p strata-web
     run wasm-parity node "$scripts/wasm-parity.mjs" target/wasm32-unknown-unknown/release/strata_web.wasm "$out/native.txt" "$fixture"
@@ -89,6 +90,7 @@ case "$id" in
     run export cargo run --locked -- "$out/buildings"
     run geometry python3 "$qa/experiment_browser.py" geometry "$out/buildings" "$out" ;;
   06)
+    run gallery-tests python3 -m unittest -v test_c1_gallery.py
     run atlas cargo run --locked --release -- "$out/atlas" 42
     run repeat cargo run --locked --release -- "$RUNNER_TEMP/a06-repeat" 42
     run albedo cmp "$out/atlas/albedo.rgba" "$RUNNER_TEMP/a06-repeat/albedo.rgba"
@@ -100,6 +102,13 @@ case "$id" in
   07) run wasm-target rustup target add wasm32-unknown-unknown
       run wasm-build cargo build --locked --lib --target wasm32-unknown-unknown
       capture trace "$out/trace.csv" cargo run --locked -- --trace
+      run physics-release cargo build --locked --release --lib --target wasm32-unknown-unknown
+      mkdir -p "$out/physics-site"
+      run physics-package bash -c 'cp web/* "$1/"; cp target/wasm32-unknown-unknown/release/strata_a07_controller.wasm "$1/"' _ "$out/physics-site"
+      python3 -m http.server 8087 --bind 127.0.0.1 --directory "$out/physics-site" > "$out/physics-http.log" 2>&1 &
+      server=$!; trap 'kill "$server" 2>/dev/null || true' EXIT
+      run physics-http bash -c 'for i in {1..20}; do curl -fsS http://127.0.0.1:8087/ >/dev/null && exit 0; sleep 1; done; exit 1'
+      run physics-browser python3 web/smoke.py http://127.0.0.1:8087/ "$out/physics.png"
       run trace-check python3 -c 'import csv,sys; rows=list(csv.reader(open(sys.argv[1]))); assert len(rows)>2 and len(rows[0])>1' "$out/trace.csv" ;;
   08) run js node --check web/client.js
       run network-smoke python3 smoke.py ;;
@@ -108,6 +117,11 @@ case "$id" in
   10) run js-app node --check app.mjs
       run js-stage node --check stage-3d.mjs
       run js-preview node preview-test.mjs
+      run js-3d node --check preview.mjs
+      run legacy-wasm bash "$source_root/prototype/build-wasm.sh"
+      run legacy-stage node stage-3d.mjs "$out/legacy-site"
+      run legacy-chromium python3 preview-smoke.py "$out/legacy-site" "$out/legacy-chromium" --browser chromium
+      run legacy-firefox python3 preview-smoke.py "$out/legacy-site" "$out/legacy-firefox" --browser firefox
       run js-audio node --check audio.mjs
       run js-tests node test.mjs
       run chromium python3 "$qa/experiment_browser.py" a10 "$PWD" "$out" chromium

@@ -1,0 +1,155 @@
+"""Fail-closed, read-only S1 assembly. No fixture substitution or public deploy."""
+import csv
+import hashlib
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+pins_file, work, evidence=map(lambda p:Path(p).resolve(),sys.argv[1:])
+pins=json.loads(pins_file.read_text())
+assert pins["repository"]=="Vasysik/strata" and pins["toolchain"]=="1.85.1"
+qa=Path(__file__).resolve().parent
+evidence.mkdir(parents=True,exist_ok=True)
+work.mkdir(parents=True,exist_ok=False)
+shutil.copyfile(pins_file,evidence/"pins.json")
+state={}
+def save():
+    (evidence/"gates.json").write_text(json.dumps(state,indent=2))
+def gate(name,cmd=None,cwd=None,requires=(),stdout=None,env=None):
+    if any(state.get(x,{}).get("status")!="pass" for x in requires):
+        state[name]={"status":"blocked","requires":list(requires)};save();return False
+    if cmd is None:
+        state[name]={"status":"blocked","reason":"producer does not yet expose the required same-world artifact/API"};save();return False
+    t=time.monotonic()
+    with (evidence/(name+".log")).open("w") as log:
+        log.write(repr(cmd)+"\n");log.flush()
+        try:
+            if stdout:
+                with Path(stdout).open("w") as output:
+                    rc=subprocess.run(cmd,cwd=cwd,env=env,stdout=output,stderr=log,timeout=900).returncode
+            else:
+                rc=subprocess.run(cmd,cwd=cwd,env=env,stdout=log,stderr=subprocess.STDOUT,timeout=900).returncode
+        except (OSError,subprocess.TimeoutExpired) as e:
+            log.write(str(e));rc=1
+    state[name]={"status":"pass" if rc==0 else "fail","exit":rc,"elapsed_s":round(time.monotonic()-t,3)}
+    save()
+    return rc==0
+
+repo=work/"objects"
+subprocess.run(["git","init","-q",str(repo)],check=True)
+subprocess.run(["git","-C",str(repo),"remote","add","origin","https://github.com/Vasysik/strata.git"],check=True)
+src=work/"source";src.mkdir()
+# Export only explicitly owned paths; never merge/checkout other branches or run their workflows.
+for agent,entry in sorted(pins["agents"].items()):
+    sha=entry["sha"]
+    assert re.fullmatch(r"[a-f0-9]{40}",sha)
+    subprocess.run(["git","-C",str(repo),"fetch","--no-tags","--depth=1","origin",sha],check=True)
+    assert subprocess.check_output(["git","-C",str(repo),"rev-parse","FETCH_HEAD"],text=True).strip()==sha
+    if agent=="01":
+        paths=["Cargo.toml","Cargo.lock","rust-toolchain.toml","crates","experiments/agent-01"]
+    elif agent=="00":
+        paths=["docs/coordination","experiments/agent-00"]
+    else:
+        paths=["experiments/agent-"+agent]
+    # git archive contains only tracked paths from the immutable commit.
+    p=subprocess.Popen(["git","-C",str(repo),"archive",sha,*paths],stdout=subprocess.PIPE)
+    subprocess.run(["tar","-xf","-","-C",str(src)],stdin=p.stdout,check=True)
+    p.stdout.close();assert p.wait()==0
+assert not any(p.is_symlink() for p in src.rglob("*")), "symlink in subject"
+target=work/"target";target.mkdir()
+env=dict(os.environ,CARGO_TARGET_DIR=str(target),RUSTUP_TOOLCHAIN="1.85.1",CARGO_TERM_COLOR="never")
+def cargo(*args):return ["cargo","+1.85.1",*args]
+gate("toolchain",["rustc","+1.85.1","-Vv"])
+gate("core-locked",cargo("build","--locked","--workspace"),src,env=env)
+gate("core-fmt",cargo("fmt","--all","--","--check"),src,env=env)
+gate("core-clippy",cargo("clippy","--locked","--workspace","--all-targets","--","-D","warnings"),src,env=env)
+gate("nature-tests",cargo("test","--locked","--manifest-path","experiments/agent-03/Cargo.toml"),src,env=env)
+gate("nature-lib",cargo("build","--locked","--lib","--manifest-path","experiments/agent-03/Cargo.toml"),src,env=env)
+generator=evidence/"S1-GENERATOR-v1.txt";params=evidence/"S1-PARAMS-v1.txt";manifest=evidence/"manifest.bin"
+# Provisional QA development input, subject to A00/producer review. Hash real semantic inputs.
+files=[p for p in src.rglob("*") if p.is_file() and (p.suffix==".rs" or p.name in ("Cargo.toml","Cargo.lock","rust-toolchain.toml","C1.md")) and (p.relative_to(src).parts[0]=="crates" or p.relative_to(src).parts[0]=="docs" or p.relative_to(src).parts[0]!="experiments" or p.relative_to(src).parts[1] in ("agent-03","agent-04","agent-05"))]
+generator.write_text("STRATA-S1-GENERATOR-v1\n"+"".join(hashlib.sha256(p.read_bytes()).hexdigest()+" "+p.relative_to(src).as_posix()+"\n" for p in sorted(files)))
+params.write_text("epoch.0=0\nepoch.1=20\nepoch.2=45\nepoch.3=70\nepoch.4=95\nepoch.5=120\nepoch.6=155\nregion.east.x=0\nregion.west.x=-1\nregion.z=0\n")
+def rust(source,output,libs,extra=()):
+    return ["rustc","+1.85.1","--edition=2021","-L","dependency="+str(target/"debug/deps"),*[f"--extern={lib}={target}/debug/lib{lib}.rlib" for lib in libs],*extra,str(source),"-o",str(output)]
+gate("manifest-build",rust(qa/"s1_manifest.rs",work/"manifest",["strata_core"]),requires=("core-locked",))
+gate("manifest", [str(work/"manifest"),str(generator),str(params),str(manifest)],requires=("manifest-build",),stdout=evidence/"world-id.txt")
+history=src/"experiments/agent-04/s1/main.rs"
+libs=["strata_core","strata_math","strata_world","strata_a03_terrain"]
+gate("history-fmt",["rustfmt","+1.85.1","--edition","2021","--check",str(history)])
+gate("history-build",rust(history,work/"history",libs,("-D","warnings","-C","opt-level=2")),requires=("manifest","nature-lib"))
+gate("history-test-build",rust(history,work/"history-tests",libs,("--test","-C","opt-level=2")),requires=("manifest","nature-lib"))
+henv=dict(env,S1_MANIFEST=str(manifest),S1_GENERATOR=str(generator),S1_PARAMS=str(params))
+gate("history-tests",[str(work/"history-tests")],requires=("history-test-build",),env=henv)
+graph=evidence/"history.json"
+gate("history-run",["/usr/bin/time","-v",str(work/"history"),str(manifest),str(generator),str(params)],requires=("history-build",),stdout=graph)
+gate("history-invariants",[sys.executable,str(history.parent/"verify.py"),str(graph)],requires=("history-run",))
+# The actual graph contains A03 queried natural samples, no authored replacement.
+def checked_graph():
+    g=json.loads(graph.read_text())
+    assert bytes.fromhex(g["manifest"])==manifest.read_bytes()
+    assert g["world"]==(evidence/"world-id.txt").read_text().strip()
+    assert [f["epoch"] for f in g["epochs"]]==list(range(7))
+    assert any(p[0]==0 for p in g["trunk"]["cells"])
+    candidates=sorted((p for p in g["epochs"][-1]["parcels"] if p["c1_typology"]==1),key=lambda p:p["id"])
+    assert candidates,"no actual panel parcel"
+    return g,candidates[0]
+if state["history-invariants"]["status"]=="pass":
+    try:
+        g,p=checked_graph()
+        (evidence/"parcel.json").write_text(json.dumps(p,indent=2))
+        state["parcel"]={"status":"pass","id":p["id"],"world":g["world"]}
+        html=(history.parent/"atlas.template.html").read_text()
+        assert "__GRAPH__" in html
+        atlas=evidence/"history-atlas";atlas.mkdir()
+        (atlas/"index.html").write_text(html.replace("__GRAPH__",json.dumps(g,ensure_ascii=True,separators=(",",":")).replace("<","\\u003c")))
+        shutil.copyfile(graph,atlas/"history.json")
+    except Exception as e:
+        state["parcel"]={"status":"fail","error":str(e)}
+else:
+    state["parcel"]={"status":"blocked","requires":["history-invariants"]}
+save()
+gate("history-browser",[sys.executable,str(history.parent/"browser_smoke.py"),str(evidence/"history-atlas")],requires=("parcel",))
+a05=src/"experiments/agent-05/s1"
+gate("building-build",cargo("build","--locked","--manifest-path",str(a05/"Cargo.toml")),src,requires=("core-locked",),env=env)
+building=evidence/"building"
+if state["parcel"]["status"]=="pass" and state["building-build"]["status"]=="pass":
+    try:
+        spec=importlib.util.spec_from_file_location("from_a04",a05/"from_a04.py")
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        fields=next(module.choose(g));assert fields[1]==p["id"]
+        building.mkdir()
+        gate("building-route",cargo("run","--locked","--manifest-path",str(a05/"Cargo.toml"),"--",manifest.read_bytes().hex(),*fields),src,env=dict(env,A05_OUT=str(building)))
+    except Exception as e:
+        state["building-route"]={"status":"fail","error":str(e)};save()
+else:
+    gate("building-route",requires=("parcel","building-build"))
+# Validate source hash equality on actual producer exports even if physical route failed.
+try:
+    meta=dict(line.split("=",1) for line in (building/"metadata.txt").read_text().splitlines() if "=" in line)
+    source=meta["source_hash"];assert re.fullmatch("[0-9a-f]{64}",source)
+    for name in ("colliders-c1.csv","mesh-batches.csv"):
+        rows=list(csv.DictReader((building/name).open()));assert rows and all(row["source_hash"]==source for row in rows)
+    state["shared-building-source"]={"status":"pass","source_hash":source,"terrain":meta.get("terrain")}
+except Exception as e:
+    state["shared-building-source"]={"status":"blocked" if not building.exists() else "fail","error":str(e)}
+save()
+a06=src/"experiments/agent-06"
+gate("matched-material-review",[sys.executable,"gallery.py",str(graph),str(building),str(evidence/"materials"),"--c1","--moisture","750","--exposure","850","--seed","42"],a06,requires=("shared-building-source","parcel"),env=env)
+gate("material-browser",[sys.executable,"capture_gallery.py",str(evidence/"materials/index.html"),str(evidence/"materials/screens")],a06,requires=("matched-material-review",))
+# No fixture promotion: explicit missing real engineered terrain export, same tiles in renderer/physics,
+# approved visual seed, continuous return/seam route and composed A10 package are hard blockers.
+for name in ("engineered-terrain-source","canonical-material-seed","renderer-physics-terrain-match","continuous-roundtrip-route","s1-browser-package"):
+    gate(name)
+state["scope"]={"status":"blocked","reason":"QA dev manifest parameters not frozen; no full shared S1 route or publishable game"}
+save()
+(evidence/"hashes.json").write_text(json.dumps({p.relative_to(evidence).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in evidence.rglob("*") if p.is_file() and p.name!="hashes.json"},indent=2))
+print(json.dumps(state,indent=2))
+sys.exit(0 if all(x["status"]=="pass" for x in state.values()) else 1)
