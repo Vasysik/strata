@@ -2,7 +2,7 @@
 use std::fmt::Write as _;
 use strata_a06_decay_experiment::{tile_origin, Material, VISUAL_VERSION};
 use strata_core::{hex, Manifest};
-use strata_world::records::{visual_seed, BuildingPlan, HistoryGraph, MaterialId, ParcelPlan, TerrainQuery};
+use strata_world::records::{visual_seed, BuildingPlan, HistoryGraph, MaterialId, ParcelPlan, TerrainQuery, TerrainTile};
 
 fn read(path: &str, max: u64) -> Result<Vec<u8>, String> {
     if std::fs::metadata(path).map_err(|e| e.to_string())?.len() > max {
@@ -26,8 +26,8 @@ fn palette(id: MaterialId) -> Material {
 
 fn main() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if args.len() != 7 {
-        return Err("usage: visual-seed MANIFEST GENERATOR PARAMETERS BUILDING TERRAIN PARCEL HISTORY".into());
+    if !(8..=71).contains(&args.len()) {
+        return Err("usage: visual-seed MANIFEST GENERATOR PARAMETERS BUILDING TERRAIN_QUERY PARCEL HISTORY ENGINEERED_TILE...".into());
     }
     let limit = 64 * 1024 * 1024;
     let m = Manifest::decode(&read(&args[0], 160)?).map_err(|e| format!("{e:?}"))?;
@@ -86,6 +86,20 @@ fn main() -> Result<(), String> {
             write!(out, r#""{}""#, hex(predecessor)).unwrap();
         }
         out.push_str("]}");
+    }
+    out.push_str(r#"],"terrain_tiles":["#);
+    let mut seen = std::collections::BTreeSet::new();
+    for (i, path) in args[7..].iter().enumerate() {
+        let tile = TerrainTile::decode(&read(path, limit)?, &m).map_err(|e| format!("{e:?}"))?;
+        if tile.layer != 1 || tile.epoch != epoch
+            || !seen.insert((tile.chunk.cx, tile.chunk.cz))
+        {
+            return Err("wrong epoch/layer or duplicate engineered tile".into());
+        }
+        let hash = tile.hash(&m).map_err(|e| format!("{e:?}"))?;
+        if i > 0 { out.push(','); }
+        write!(out, r#"{{"chunk":[{},{}],"source_hash":"{}","heights":{:?}}}"#,
+               tile.chunk.cx, tile.chunk.cz, hex(&hash), tile.heights).unwrap();
     }
     out.push_str("]}");
     println!("{out}");
