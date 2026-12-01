@@ -52,8 +52,13 @@ assert digest(upstream/"history/selected-parcel.bin")=="2083e5c9b46bafb3542ac65c
 assert (upstream/"building/s1-status.txt").read_text()=="FAIL: Bounds\n"
 assert not (upstream/"building/a07-trace.csv").exists()
 for folder in ("genesis","natural","history","terrain","building","engineering-execution"):shutil.copytree(upstream/folder,evidence/folder)
-for file in ("selected-terrain-query.bin","engineered-parity.json","record-hashes.tsv","record-hash-parity.json","building-route.log","engineered-terrain.log","history.log","history-nature-parity.json"):
+for file in ("selected-terrain-query.bin","engineered-parity.json","record-hashes.tsv","record-hash-parity.json","building-route.log","engineered-terrain.log","history.log"):
     shutil.copyfile(upstream/file,evidence/file)
+natural_hashes=tree_bytes(upstream/"natural")
+history_nature=tree_bytes(upstream/"history/diagnostics/nature")
+assert len(natural_hashes)==12 and sorted(set(history_nature)-set(natural_hashes))==["diagnostics.json"]
+assert all(history_nature[k]==v for k,v in natural_hashes.items())
+(evidence/"history-nature-parity.json").write_text(json.dumps({"expected":natural_hashes,"observed":history_nature,"mismatches":[],"diagnostic_only_extras":["diagnostics.json"]},indent=2))
 shutil.copyfile(upstream/"gates.json",evidence/"upstream-gates.json")
 (evidence/"upstream-receipt.json").write_text(json.dumps({"run":46765808070,"artifact":15549667377,"zip_sha256":"18c8ee70a47a4157d58a4aad0f99053408b01315e8b8328c5ddecfe82dc37c1f","hashes_sha256":digest(upstream/"hashes.json"),"verified_files":240,"world_id":FROZEN_WORLD,"files":hashes},indent=2))
 state["frozen-inputs"]={"status":"pass","world_id":FROZEN_WORLD,"verified_upstream_files":240}
