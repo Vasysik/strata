@@ -27,7 +27,7 @@ function createS1(){
   need(route&&hex(route.entryPortal)&&hex(route.stairPortal)&&hex(route.roomPortal)&&hex(route.room)&&new Set([route.entryPortal,route.stairPortal,route.roomPortal]).size===3&&coord(route.spawnFeet),"Missing A05/A07 route metadata");
   return {world:scene.world,building:scene.building,planHash:scene.planHash,parcel:scene.parcel,history,route};
  }
- const newRun=()=>({phase:0,lastTick:-1,feet:null,discovered:false,notes:[],trace:[]});
+ const newRun=()=>({phase:0,lastTick:-1,feet:null,discovered:false,notes:[],trace:[],room:null});
  // Only actual controller snapshots/events are accepted by the UI. Never drive/teleport the controller.
  function observe(bound,s,snapshot){
   need(snapshot&&snapshot.world===bound.world&&snapshot.planHash===bound.planHash&&coord(snapshot.feet)&&Number.isSafeInteger(snapshot.tick)&&snapshot.tick>=s.lastTick&&Array.isArray(snapshot.crossings)&&snapshot.crossings.length<=32,"Invalid A07 snapshot");
@@ -38,10 +38,13 @@ function createS1(){
    if(phase===1&&ev.portal===r.entryPortal&&ev.direction==="in")phase=2;
    else if(phase===2&&ev.portal===r.stairPortal&&ev.direction==="in")phase=3;
    else if(phase===3&&ev.portal===r.roomPortal&&ev.direction==="in")phase=4;
-   else if(phase===6&&ev.portal===r.entryPortal&&ev.direction==="out")phase=7;
+   else if(phase===6&&ev.portal===r.roomPortal&&ev.direction==="out")phase=7;
+   else if(phase===7&&ev.portal===r.stairPortal&&ev.direction==="out")phase=8;
+   else if(phase===8&&ev.portal===r.entryPortal&&ev.direction==="out")phase=9;
    else if(phase>=2&&phase<6&&ev.portal===r.entryPortal&&ev.direction==="out")phase=1;
   }
   if(phase===0&&snapshot.room===null&&snapshot.feet.every((v,i)=>Math.abs(v-r.spawnFeet[i])<=100))phase=1;
+  need(snapshot.room===null||hex(snapshot.room),"Invalid A07 room ID");
   const trace=[...s.trace,{tick:snapshot.tick,feet:[...snapshot.feet],phase}].slice(-2048);
   return {...s,phase,lastTick:snapshot.tick,feet:[...snapshot.feet],room:snapshot.room,trace};
  }
@@ -50,7 +53,7 @@ function createS1(){
   need(s.phase>=5&&s.discovered&&s.feet&&s.notes.length<128&&typeof text==="string"&&text.trim().length>0&&!/[\u0000-\u001f\u007f-\u009f]/.test(text),"Invalid local draft");
   // UTF-8 bytes, not JS character count. SignedEvent is owned by A09.
   const bytes=Array.from(text).reduce((n,c)=>n+(c.codePointAt(0)<128?1:c.codePointAt(0)<2048?2:c.codePointAt(0)<65536?3:4),0);
-  need(bytes<=998,"Draft exceeds C1 note text limit");
+  need(bytes<=998&&!Array.from(text).some(c=>{const cp=c.codePointAt(0);return cp>=0xd800&&cp<=0xdfff;}),"Draft exceeds C1 note text limit or invalid UTF-8");
   return {...s,phase:s.phase===5&&s.room===bound.route.room?6:s.phase,notes:[...s.notes,{world:bound.world,parcel:bound.parcel,history:bound.history.at(-1).id,feet:[...s.feet],text:text.trim(),status:"unsigned-local-draft"}]};
  }
  return {bind,newRun,observe,discover,note};
