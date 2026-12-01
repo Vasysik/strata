@@ -56,7 +56,56 @@
       }
     },
     "fresh_targets": true,
-    "gate_wrapper_approval": "pending_exact_diff_and_diagnostic_evidence"
+    "gate_wrapper_approval": "approved_execution_only",
+    "exact_gate_revision": {
+      "commit": "4c8bd25d9eacd35f525e6de76b652f2f18c54623",
+      "files": [
+        {
+          "path": "tools/qa/s1_resume_004.py",
+          "git_blob": "685e2e0ebb7d25fdb75321c26e4f7677e354d2a3",
+          "sha256": "d30c08d7df175811bb20e75f6b561da2bc4c0e886278637986f2d339c34799ab"
+        },
+        {
+          "path": "tools/qa/finalize_evidence.py",
+          "git_blob": "a7d4a9da8be24278afe30e146a63e2186a1ccd19",
+          "sha256": "9f0ff3cc1e1ed5361315a1b29512f50597bb2df405bc541ad9dc0164e174bfb5"
+        },
+        {
+          "path": ".github/workflows/a11-s1.yml",
+          "git_blob": "497388f3cc43cf81427448ad7a085aa7e03f07b0",
+          "sha256": "785c54a41ac2323ce0e8f15ced18790fc41cda769280c320222baa099d9a3fe8"
+        },
+        {
+          "path": "tools/qa/s1_staged.py",
+          "git_blob": "99cfb32d1cfd3be222701505120d4b8143852c31",
+          "sha256": "8654a56b98872e9ebc98807ea0d5922dcc8283d57ecf796b2eb3aa0e35e320c4"
+        },
+        {
+          "path": "tools/qa/candidates/004-approved.json",
+          "git_blob": "65135c61c69fc742d8b028400d98495faf633a00",
+          "sha256": "0b44bf3e84d4755c01783d36ce73d3487e53a304a676eb1f19a8b2bd40f521b7"
+        },
+        {
+          "path": "tools/qa/check_004_approval.py",
+          "git_blob": "dca6f3b4a41f43f46190993a2330c153e37a3fb5",
+          "sha256": "e3ec40ec906b04191a6b7dc263ad1f595ad82356f0e59a5c0b821076ac241729"
+        },
+        {
+          "path": "tools/qa/s1_nature.rs",
+          "git_blob": "3860df9980f9b4d1d7ba934dd19e06fb3db3ae8c",
+          "sha256": "e2bf72fe204961a9fe2a446343015b8d109f63ad6e5bba3b6e54ceb2237b58ce"
+        },
+        {
+          "path": "tools/qa/s1_records.rs",
+          "git_blob": "ed5566c4ce85138a26a26d5aa9b50445024b2349",
+          "sha256": "8298e0d37326efa0c01573df057d6bc984a877cad77846d3a1558c35ea140a0b"
+        }
+      ],
+      "run": 46760292579,
+      "job": 143046797792,
+      "scope": "verify original approved inventory and frozen genesis, reuse natural, compile-only child override, mandatory reproduced natural equality before parcel; preserve all other gates; hash finalized outside tee",
+      "diagnostic_cause_status": "original LTO=true linker failure observed; corrected build and A/B object-format proof pending"
+    }
   },
   "integration_status": {
     "pass": 32,
