@@ -86,8 +86,11 @@ fn export(p: &BuildingPlan, out: &Path) -> Result<(), Box<dyn std::error::Error>
     }
     for (i, (id, _material)) in mesh.components.iter().enumerate() {
         writeln!(obj, "g {}", id.replace('/', "_"))?;
-        for tri in mesh.indices[i * 36..(i + 1) * 36].chunks_exact(3) {
-            writeln!(obj, "f {} {} {}", tri[0] + 1, tri[1] + 1, tri[2] + 1)?;
+        for j in (i * 36..(i + 1) * 36).step_by(3) {
+            let a = mesh.indices[j] + 1;
+            let b = mesh.indices[j + 1] + 1;
+            let c = mesh.indices[j + 2] + 1;
+            writeln!(obj, "f {a} {b} {c}")?;
         }
     }
     fs::write(dir.join("building.obj"), obj)?;
@@ -174,9 +177,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     svg.push_str("</svg>");
     fs::write(out.join("terrain-terrace.svg"), svg)?;
-    fs::write(
-        out.join("index.html"),
-        include_str!("../preview.html"),
-    )?;
+    fs::write(out.join("index.html"), include_str!("../preview.html"))?;
     Ok(())
 }
