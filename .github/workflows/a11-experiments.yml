@@ -19,51 +19,51 @@ jobs:
         include:
           - agent: '00'
             pr: 22
-            sha: 'b3cd392631da537a61c12bf80eafbb82059f9978'
+            sha: '3024c66d56161ab57adfdcfc61d0576a7909c7a7'
             runner: ubuntu-24.04
           - agent: '01'
             pr: 14
-            sha: '0445e34ec7ee1d6a59dbf99d1f93dc04780723ba'
+            sha: '875df567183d35fef6fdacb1dc9ece63d767fa8a'
             runner: ubuntu-24.04
           - agent: '02'
             pr: 16
-            sha: '3bab3181520076a395dc039a18d5e3913b19f5fd'
+            sha: '8362157aefbdec0ae31cd7784d1a73781bd4ebd0'
             runner: ubuntu-24.04
           - agent: '03'
             pr: 17
-            sha: '90f92feba901cd72f6a2f75cca047169ed354adf'
+            sha: '151a6c8c0252f0b0eadafd01c7de8d782d9a4148'
             runner: ubuntu-24.04
           - agent: '04'
             pr: 13
-            sha: 'ce676b734dcf12002231767f5d7647a71f290778'
+            sha: 'eb853ceb5e6af4ace88e9dc839d79583f2a05b49'
             runner: ubuntu-24.04
           - agent: '05'
             pr: 24
-            sha: '65f2e60f5b86d79e437e89a2b524803a2b4ffc4e'
+            sha: '22240fab3804cc5d9e9d0adc33d4b0830edd6f7b'
             runner: ubuntu-24.04
           - agent: '06'
             pr: 18
-            sha: '2dac6045b275b4925defb589261011afe764e4e0'
+            sha: '821434ce102dcdc50c4ce868dc8ec7e2f682516f'
             runner: ubuntu-24.04
           - agent: '07'
             pr: 20
-            sha: 'f5d5496bab150c31ebd10687fad158691beedee2'
+            sha: '92ffee4baee692fcfee72c29849fc3b5d74c2a27'
             runner: ubuntu-24.04
           - agent: '08'
             pr: 23
-            sha: 'f6d1928e304f5a1f91fbc7954b18f95a329d349e'
+            sha: 'cf5c0aacc8d47e3d55160d4467ce926841b52721'
             runner: ubuntu-24.04
           - agent: '09'
             pr: 19
-            sha: 'e99ec5ff71d7ebf6ce1c24e50305e87f5687c566'
+            sha: '76a8e77c91f74a052843085644dd73d96909164b'
             runner: ubuntu-24.04
           - agent: '10'
             pr: 15
-            sha: '7a5521580a9bd46827551979e8a97fdab707c2a1'
+            sha: '93bfc8f5a922c57f07261d46cc7377f3131688f5'
             runner: ubuntu-24.04
           - agent: '01'
             pr: 14
-            sha: '0445e34ec7ee1d6a59dbf99d1f93dc04780723ba'
+            sha: '875df567183d35fef6fdacb1dc9ece63d767fa8a'
             runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
@@ -103,7 +103,7 @@ jobs:
           test "$(uname -m)" = "$EXPECT_ARCH"
           bash qa/tools/qa/run-experiment.sh "$AGENT" subject evidence
       - name: Stage successful browser candidate (not public)
-        if: success() && matrix.runner == 'ubuntu-24.04' && contains(fromJSON('["01","04","06","10"]'), matrix.agent)
+        if: success() && matrix.runner == 'ubuntu-24.04' && contains(fromJSON('["01","04","06","07","10"]'), matrix.agent)
         env:
           AGENT: ${{ matrix.agent }}
         run: python qa/tools/qa/stage_candidate.py "$AGENT" subject evidence evidence/candidate

@@ -74,15 +74,44 @@ gate("core-fmt",cargo("fmt","--all","--","--check"),src,env=env)
 gate("core-clippy",cargo("clippy","--locked","--workspace","--all-targets","--","-D","warnings"),src,env=env)
 gate("nature-tests",cargo("test","--locked","--manifest-path","experiments/agent-03/Cargo.toml"),src,env=env)
 gate("nature-lib",cargo("build","--locked","--lib","--manifest-path","experiments/agent-03/Cargo.toml"),src,env=env)
-generator=evidence/"S1-GENERATOR-v1.txt";params=evidence/"S1-PARAMS-v1.txt";manifest=evidence/"manifest.bin"
-# Provisional QA development input, subject to A00/producer review. Hash real semantic inputs.
-files=[p for p in src.rglob("*") if p.is_file() and (p.suffix==".rs" or p.name in ("Cargo.toml","Cargo.lock","rust-toolchain.toml","C1.md")) and (p.relative_to(src).parts[0]=="crates" or p.relative_to(src).parts[0]=="docs" or p.relative_to(src).parts[0]!="experiments" or p.relative_to(src).parts[1] in ("agent-03","agent-04","agent-05"))]
-generator.write_text("STRATA-S1-GENERATOR-v1\n"+"".join(hashlib.sha256(p.read_bytes()).hexdigest()+" "+p.relative_to(src).as_posix()+"\n" for p in sorted(files)))
-params.write_text("epoch.0=0\nepoch.1=20\nepoch.2=45\nepoch.3=70\nepoch.4=95\nepoch.5=120\nepoch.6=155\nregion.east.x=0\nregion.west.x=-1\nregion.z=0\n")
+# The previous QA-only genesis is no longer an acceptance input.
+# A00 owns the source snapshot; A01 alone creates and verifies the genesis.
+snapshot=src/"docs/coordination/S1-SOURCES-snapshot-v1.txt"
+reviewed=evidence/"reviewed-source-list.txt"
+shutil.copyfile(snapshot,evidence/snapshot.name)
+lines=snapshot.read_text().splitlines()
+assert lines[0]=="STRATA-S1-SOURCE-SNAPSHOT-v1"
+paths=[]; mismatches=[]
+for line in lines[1:]:
+    digest,sha,blob,path=line.split(" ",3)
+    assert re.fullmatch(r"[a-f0-9]{64}",digest)
+    assert re.fullmatch(r"[a-f0-9]{40}",sha) and re.fullmatch(r"[a-f0-9]{40}",blob)
+    rel=Path(path)
+    assert not rel.is_absolute() and ".." not in rel.parts
+    paths.append(path)
+    owner=rel.parts[1][-2:] if rel.parts[0]=="experiments" else ("00" if rel.parts[0]=="docs" else "01")
+    f=src/rel
+    if not f.is_file() or hashlib.sha256(f.read_bytes()).hexdigest()!=digest or pins["agents"].get(owner,{}).get("sha")!=sha:
+        mismatches.append({"path":path,"reviewed_sha":sha,"staged_sha":pins["agents"].get(owner,{}).get("sha")})
+assert len(set(paths))==len(paths)
+reviewed.write_text("".join(p+"\n" for p in sorted(paths)))
+(evidence/"source-review-mismatches.json").write_text(json.dumps(mismatches,indent=2))
+state["source-review"]={"status":"fail" if mismatches else "pass","mismatches":len(mismatches)}
+save()
+# Local disposable commit records exactly the assembled bytes; never pushed.
+subprocess.run(["git","init","-q",str(src)],check=True)
+subprocess.run(["git","-C",str(src),"add","-f","--all"],check=True)
+subprocess.run(["git","-C",str(src),"-c","user.name=A11 QA","-c","user.email=qa@invalid","-c","commit.gpgsign=false","-c","core.hooksPath=/dev/null","commit","-qm","Immutable staged source snapshot"],check=True)
+assembled=subprocess.check_output(["git","-C",str(src),"rev-parse","HEAD"],text=True).strip()
+(evidence/"assembled-local-sha.txt").write_text(assembled+"\n")
+genesis=evidence/"genesis"
+generator=genesis/"generator.txt";params=genesis/"params.txt";manifest=genesis/"manifest.bin"
 def rust(source,output,libs,extra=()):
     return ["rustc","+1.85.1","--edition=2021","-L","dependency="+str(target/"debug/deps"),*[f"--extern={lib}={target}/debug/lib{lib}.rlib" for lib in libs],*extra,str(source),"-o",str(output)]
-gate("manifest-build",rust(qa/"s1_manifest.rs",work/"manifest",["strata_core"]),requires=("core-locked",))
-gate("manifest", [str(work/"manifest"),str(generator),str(params),str(manifest)],requires=("manifest-build",),stdout=evidence/"world-id.txt")
+gate("manifest-build",cargo("build","--locked","-p","strata-world","--bin","s1_manifest"),src,requires=("core-locked",),env=env)
+# Run the official CLI even with a stale review to obtain its real rejection.
+gate("manifest-cli", [str(target/"debug/s1_manifest"),"build",str(src),str(reviewed),str(genesis)],requires=("manifest-build",))
+gate("manifest", [str(target/"debug/s1_manifest"),"verify",str(src),str(reviewed),str(genesis)],requires=("manifest-cli","source-review"))
 history=src/"experiments/agent-04/s1/main.rs"
 libs=["strata_core","strata_math","strata_world","strata_a03_terrain"]
 gate("history-fmt",["rustfmt","+1.85.1","--edition","2021","--check",str(history)])
@@ -102,7 +131,7 @@ gate("canonical-records",[str(work/"records-probe"),"history",str(manifest),str(
 def checked_graph():
     g=json.loads(graph.read_text())
     assert bytes.fromhex(g["manifest"])==manifest.read_bytes()
-    assert g["world"]==(evidence/"world-id.txt").read_text().strip()
+    assert g["world"]==(genesis/"world-id.txt").read_text().strip()
     assert [f["epoch"] for f in g["epochs"]]==list(range(7))
     assert any(p[0]==0 for p in g["trunk"]["cells"])
     candidates=sorted((p for p in g["epochs"][-1]["parcels"] if p["c1_typology"]==1),key=lambda p:p["id"])
@@ -167,7 +196,7 @@ gate("material-browser",[sys.executable,"capture_gallery.py",str(evidence/"mater
 # approved visual seed, continuous return/seam route and composed A10 package are hard blockers.
 for name in ("engineered-terrain-consumed-by-both","actual-climate-and-acoustic-mapping","renderer-physics-terrain-match","continuous-roundtrip-route","s1-browser-package"):
     gate(name)
-state["scope"]={"status":"blocked","reason":"QA dev manifest parameters not frozen; no full shared S1 route or publishable game"}
+state["scope"]={"status":"blocked","reason":"No full shared S1 route or publishable game; official manifest and reviewed source required"}
 save()
 (evidence/"hashes.json").write_text(json.dumps({p.relative_to(evidence).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in evidence.rglob("*") if p.is_file() and p.name!="hashes.json"},indent=2))
 print(json.dumps(state,indent=2))
