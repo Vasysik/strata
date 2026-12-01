@@ -1,6 +1,11 @@
 //! Experimental local-space character physics, not canonical world state.
 use std::ops::{Add, Mul, Sub};
 
+pub mod c1;
+mod index;
+#[cfg(target_arch = "wasm32")]
+mod wasm;
+
 pub const DT: f64 = 1.0 / 60.0;
 const EPS: f64 = 1e-8;
 const SKIN: f64 = 0.0001;
@@ -70,10 +75,14 @@ impl Plane {
 #[derive(Clone, Debug)]
 struct Solid {
     planes: Vec<Plane>,
+    lo: V,
+    hi: V,
 }
 impl Solid {
     fn aabb(lo: V, hi: V) -> Self {
         Self {
+            lo,
+            hi,
             planes: vec![
                 Plane::new(V(1., 0., 0.), hi.0),
                 Plane::new(V(-1., 0., 0.), -lo.0),
@@ -163,8 +172,32 @@ impl Ladder {
 pub struct World {
     solids: Vec<Solid>,
     ladders: Vec<Ladder>,
+    index: index::Grid,
 }
 impl World {
+    fn new(solids: Vec<Solid>, ladders: Vec<Ladder>) -> Self {
+        let index = index::Grid::new(&solids);
+        Self {
+            solids,
+            ladders,
+            index,
+        }
+    }
+
+    /// Local diagnostic adapter. Geometry must already be in Y-up meters.
+    pub fn from_local_boxes(boxes: &[(V, V)]) -> Option<Self> {
+        if boxes.len() > 65_536 {
+            return None;
+        }
+        let mut solids = Vec::with_capacity(boxes.len());
+        for &(lo, hi) in boxes {
+            if !lo.valid() || !hi.valid() || lo.0 >= hi.0 || lo.1 >= hi.1 || lo.2 >= hi.2 {
+                return None;
+            }
+            solids.push(Solid::aabb(lo, hi));
+        }
+        Some(Self::new(solids, vec![]))
+    }
     /// Hand-authored semantic fixtures only. Door is a gap between jambs;
     /// stairs, corridor, ceiling and ramp are actual collider geometry.
     pub fn fixture() -> Self {
@@ -189,21 +222,27 @@ impl World {
                 V(x + 0.6, (i + 1) as f64 * 0.2, 1.4),
             ));
         }
-        Self {
+        Self::new(
             solids,
-            ladders: vec![Ladder {
+            vec![Ladder {
                 lo: V(9.1, 1.39, -0.5),
                 hi: V(10.65, 3.8, 0.5),
             }],
-        }
+        )
     }
     fn free(&self, p: V, h: f64) -> bool {
-        p.valid() && !self.solids.iter().any(|s| s.contains(p, h))
+        p.valid()
+            && !self
+                .index
+                .candidates(p, V::default(), h, self.solids.len())
+                .into_iter()
+                .any(|i| self.solids[i].contains(p, h))
     }
     fn cast(&self, p: V, d: V, h: f64) -> Option<Hit> {
-        self.solids
-            .iter()
-            .filter_map(|s| s.sweep(p, d, h))
+        self.index
+            .candidates(p, d, h, self.solids.len())
+            .into_iter()
+            .filter_map(|i| self.solids[i].sweep(p, d, h))
             .min_by(|a, b| a.t.total_cmp(&b.t))
     }
     fn slide(&self, mut p: V, mut d: V, h: f64) -> (V, bool, bool) {
@@ -287,6 +326,7 @@ pub struct Input {
     pub sprint: bool,
     pub crouch: bool,
     pub climb: f64,
+    pub jump: bool,
 }
 fn axis(v: f64) -> f64 {
     if v.is_finite() {
@@ -306,6 +346,7 @@ pub struct Controller {
     anchor: V,
     clock: u64,
     ticks: u64,
+    jump_held: bool,
 }
 impl Controller {
     pub fn spawn(world: &World, anchor: V) -> Option<Self> {
@@ -319,6 +360,7 @@ impl Controller {
             anchor,
             clock: 0,
             ticks: 0,
+            jump_held: false,
         })
     }
     pub fn position(&self) -> V {
@@ -358,6 +400,7 @@ impl Controller {
     pub fn advance(&mut self, world: &World, elapsed_ns: u64, input: Input, focused: bool) -> bool {
         if !focused {
             self.clock = 0;
+            self.jump_held = false;
             return true;
         }
         self.clock += elapsed_ns.min(250_000_000) * 60;
@@ -394,8 +437,13 @@ impl Controller {
         let planar = wish * (speed * DT);
         let climb = axis(input.climb);
         let climbing = climb.abs() > EPS && world.ladders.iter().any(|l| l.contains(self.pos));
+        let jumping = input.jump && !self.jump_held && self.grounded && !self.crouched();
+        self.jump_held = input.jump;
         if climbing {
             self.vy = climb * 2.5;
+        } else if jumping {
+            self.vy = 4.5;
+            self.grounded = false;
         } else {
             self.vy = (self.vy - 9.81 * DT).max(-30.);
         }
@@ -449,10 +497,7 @@ mod tests {
     fn world(extra: Vec<Solid>) -> World {
         let mut solids = vec![ground()];
         solids.extend(extra);
-        World {
-            solids,
-            ladders: vec![],
-        }
+        World::new(solids, vec![])
     }
     fn spawn(w: &World, p: V) -> Controller {
         Controller::spawn(w, p).unwrap()
@@ -461,6 +506,48 @@ mod tests {
         Input {
             x: 1.,
             ..Input::default()
+        }
+    }
+    #[test]
+    fn jump_rising_edge_and_sprint() {
+        let w = world(vec![]);
+        let mut c = spawn(&w, V(-5., 1., 0.));
+        let input = Input {
+            x: 1.,
+            sprint: true,
+            jump: true,
+            ..Input::default()
+        };
+        let mut max_y = 0.0_f64;
+        for _ in 0..120 {
+            assert!(c.tick(&w, input));
+            max_y = max_y.max(c.pos.1);
+        }
+        assert!((0.9..1.2).contains(&max_y));
+        assert!(c.grounded());
+        assert!((c.pos.0 - 7.).abs() < 0.01);
+    }
+    #[test]
+    fn indexed_cast_matches_full_scan() {
+        let solids = (0..1000)
+            .map(|i| {
+                let x = f64::from(i % 50) * 4. - 100.;
+                let z = f64::from(i / 50) * 4. - 40.;
+                Solid::aabb(V(x, 0., z), V(x + 1., 3., z + 1.))
+            })
+            .collect();
+        let w = World::new(solids, vec![]);
+        for i in 0..100 {
+            let p = V(f64::from(i) - 60., 0.5, -42.);
+            let d = V(0., 0., 5.);
+            let brute = w
+                .solids
+                .iter()
+                .filter_map(|s| s.sweep(p, d, STAND))
+                .min_by(|a, b| a.t.total_cmp(&b.t));
+            let actual = w.cast(p, d, STAND);
+            assert_eq!(brute.map(|h| (h.t, h.n)), actual.map(|h| (h.t, h.n)));
+            assert!(w.index.candidates(p, d, STAND, 1000).len() < 20);
         }
     }
     #[test]
