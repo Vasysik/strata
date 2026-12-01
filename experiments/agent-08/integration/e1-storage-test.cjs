@@ -48,6 +48,9 @@ async function main(){
   const seed=source.durableBatch(region,[{id,digest,frame:fixture}]);
   assert.equal(seed[0].evidence,"persisted");
   assert.equal(seed[0].status,"applied");
+  const alternate=new Uint8Array(fs.readFileSync(path.join(stage,"alternate.stse")));
+  const alternateDigest=hex(new Uint8Array(await crypto.subtle.digest("SHA-256",alternate)));
+  assert.equal(sink.durableBatch(region,[{id,digest:alternateDigest,frame:alternate}])[0].evidence,"persisted");
   const a=await crypto.subtle.generateKey("Ed25519",false,["sign","verify"]);
   const b=await crypto.subtle.generateKey("Ed25519",false,["sign","verify"]);
   const ka=hex(new Uint8Array(await crypto.subtle.exportKey("raw",a.publicKey)));
@@ -74,6 +77,8 @@ async function main(){
   assert.equal(receipts[0].group,"review-operator-b");
   assert.deepEqual(states,["scan-complete"]);
   assert.deepEqual(sink.exactFrame(region,{id,digest}),fixture);
+  assert.equal(sink.durableBatch(region,[{id,digest:alternateDigest,frame:alternate}])[0].evidence,"changed");
+  assert.equal(sink.exactFrame(region,{id,digest:alternateDigest}),"changed");
   assert.equal(source.inventory(region,null,null).snapshot,sink.inventory(region,null,null).snapshot);
   await assert.rejects(provider.receive(12,captured));
   // A new native process loads the actual persisted snapshot for every call.
