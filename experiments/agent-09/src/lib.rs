@@ -511,9 +511,9 @@ impl Replica {
         match d.op {
             Op::Create => {
                 let mut r = Reader(&d.payload);
-                let Ok(position) = (|| -> Result<[i64; 3]> {
-                    Ok([r.i64()?, r.i64()?, r.i64()?])
-                })() else {
+                let Ok(position) =
+                    (|| -> Result<[i64; 3]> { Ok([r.i64()?, r.i64()?, r.i64()?]) })()
+                else {
                     return Status::Invalid;
                 };
                 let Ok(text) = parse_text(r.0) else {

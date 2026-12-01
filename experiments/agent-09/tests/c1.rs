@@ -65,7 +65,11 @@ fn mutate(
             counter,
             prev,
             kind: Kind::Note,
-            op: if text.is_some() { Op::Replace } else { Op::Delete },
+            op: if text.is_some() {
+                Op::Replace
+            } else {
+                Op::Delete
+            },
             object: trace_id(world(), R, k.verifying_key().to_bytes(), Kind::Note, 1),
             deps,
             payload: text.map_or_else(Vec::new, |s| text_payload(s).unwrap()),
@@ -108,7 +112,10 @@ fn causal_reorder_and_replay() {
     assert_eq!(r.view().status[&b.id()], Status::Pending);
     r.ingest(a.bytes()).unwrap();
     assert_eq!(r.ingest(a.bytes()).unwrap(), Insert::Duplicate);
-    assert_eq!(r.view().objects.values().next().unwrap().text.as_deref(), Some("new"));
+    assert_eq!(
+        r.view().objects.values().next().unwrap().text.as_deref(),
+        Some("new")
+    );
     r.ingest(c.bytes()).unwrap();
     r.ingest(d.bytes()).unwrap();
     assert_eq!(r.view().status[&d.id()], Status::Invalid);
@@ -135,7 +142,10 @@ fn permutations_and_partition() {
     z.ingest(e.bytes()).unwrap();
     z.ingest(f.bytes()).unwrap();
     x.sync_from(&y).unwrap();
-    assert_eq!(x.view().objects.values().next().unwrap().text.as_deref(), Some("one"));
+    assert_eq!(
+        x.view().objects.values().next().unwrap().text.as_deref(),
+        Some("one")
+    );
     z.sync_from(&x).unwrap();
     y.sync_from(&z).unwrap();
     x.sync_from(&z).unwrap();
@@ -176,17 +186,26 @@ fn corrupt_frames_and_wrong_scope() {
     }
     let mut bytes = a.bytes().to_vec();
     *bytes.last_mut().unwrap() ^= 1;
-    assert!(matches!(SignedEvent::decode(&bytes, L), Err(Error::Signature)));
+    assert!(matches!(
+        SignedEvent::decode(&bytes, L),
+        Err(Error::Signature)
+    ));
     let mut spoof = a.bytes().to_vec();
     // Replace event author on a valid replacement (create ID would fail first).
     let b = mutate(&key(1), 2, a.id(), a.id(), a.id(), Some("edit"));
     spoof.clear();
     spoof.extend(b.bytes());
     spoof[56..88].copy_from_slice(&key(2).verifying_key().to_bytes());
-    assert!(matches!(SignedEvent::decode(&spoof, L), Err(Error::Signature)));
+    assert!(matches!(
+        SignedEvent::decode(&spoof, L),
+        Err(Error::Signature)
+    ));
     let mut r = Replica::new([1; 32], R, L).unwrap();
     assert!(matches!(r.ingest(a.bytes()), Err(Error::Scope)));
-    assert!(matches!(replica().ingest_requested(ZERO, a.bytes()), Err(Error::Integrity)));
+    assert!(matches!(
+        replica().ingest_requested(ZERO, a.bytes()),
+        Err(Error::Integrity)
+    ));
     assert!(SignedEvent::decode(&vec![0; MAX_FRAME + 1], L).is_err());
     assert!(replica().missing(&vec![ZERO; MAX_BATCH + 1]).is_err());
     let mut reserved = a.bytes().to_vec();
@@ -217,10 +236,18 @@ fn restart_and_corruption() {
     }
     let mut damaged = bytes;
     damaged[10] ^= 1;
-    assert!(matches!(Replica::restore(&damaged, world(), R, L), Err(Error::Integrity)));
+    assert!(matches!(
+        Replica::restore(&damaged, world(), R, L),
+        Err(Error::Integrity)
+    ));
     let backup = dir.path().join("backup");
     restored.persist(&backup).unwrap();
-    assert_eq!(Replica::load(&backup, world(), R, L).unwrap().content_hash(), r.content_hash());
+    assert_eq!(
+        Replica::load(&backup, world(), R, L)
+            .unwrap()
+            .content_hash(),
+        r.content_hash()
+    );
 }
 
 #[test]
@@ -279,6 +306,12 @@ fn offline_queue_restart_and_durable_receipt() {
     assert_eq!(q.batch().len(), 1);
     assert!(q.acknowledge_durable(&path, a.id()).unwrap());
     assert!(!q.acknowledge_durable(&path, a.id()).unwrap());
-    assert!(Outbox::load(&path, world(), R, L).unwrap().batch().is_empty());
-    assert_eq!(Replica::load(&log, world(), R, L).unwrap().view().status[&a.id()], Status::Applied);
+    assert!(Outbox::load(&path, world(), R, L)
+        .unwrap()
+        .batch()
+        .is_empty());
+    assert_eq!(
+        Replica::load(&log, world(), R, L).unwrap().view().status[&a.id()],
+        Status::Applied
+    );
 }
