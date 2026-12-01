@@ -235,6 +235,13 @@ impl Scene {
             graph,
         };
         scene.check_tiles(m)?;
+        let lo = scene.parcel.footprint.min;
+        let hi = scene.parcel.footprint.max;
+        let cx = (lo.x + hi.x).div_euclid(2);
+        let cz = (lo.z + hi.z).div_euclid(2);
+        if Self::height_from(&scene.natural, cx, cz)? != scene.natural_y {
+            return Err("A04 birth anchor disagrees with actual A03 natural tile".into());
+        }
         Ok(scene)
     }
     fn check_tiles(&self, m: &Manifest) -> Result<(), String> {
@@ -288,11 +295,13 @@ impl Scene {
     }
     // Validation only: evaluate the same two C1 triangles, not a second terrain generator.
     fn height(&self, x: i64, z: i64) -> Result<i64, String> {
+        Self::height_from(&self.engineered, x, z)
+    }
+    fn height_from(tiles: &Tiles, x: i64, z: i64) -> Result<i64, String> {
         let key = (x.div_euclid(10_000), z.div_euclid(10_000));
-        let t = self
-            .engineered
+        let t = tiles
             .get(&key)
-            .ok_or_else(|| format!("missing A03 layer1 tile {key:?}"))?;
+            .ok_or_else(|| format!("missing A03 terrain tile {key:?}"))?;
         let lx = x.rem_euclid(10_000);
         let lz = z.rem_euclid(10_000);
         let i = (lz / 1000 * 11 + lx / 1000) as usize;
@@ -804,6 +813,21 @@ fn walk(
         String::from("phase,tick,waypoint,x_m,y_m,z_m,target_x,target_y,target_z,grounded\n");
     let mut status = String::new();
     for p in phases {
+        if p.name == "road-basement" {
+            // A07 extrudes the real terrain triangles downwards. A buried
+            // basement waypoint is not traversable until A03 has a real cut.
+            for &q in p.points.iter().filter(|q| q[1] < -100) {
+                let global = add(origin, q)?;
+                let surface = s.height(global[0], global[2])?;
+                if surface > global[1] + 5 {
+                    let reason = format!(
+                        "BLOCKED: A03 surface {surface} cm covers basement feet {global:?}; no excavation record\n"
+                    );
+                    fs::write(dir.join("basement-route-status.txt"), &reason).map_err(err)?;
+                    return Err(reason);
+                }
+            }
+        }
         let mut reached = 0;
         for (i, &q) in p.points.iter().enumerate() {
             let target = frame.local(origin, q).map_err(err)?;
@@ -885,10 +909,29 @@ fn walk(
         fs::write(dir.join("route-status.txt"), &status).map_err(err)?;
         if !passed {
             return Err(format!(
-                "A07 continuous route failed: {} waypoint {reached}/{}",
+                "A07 continuous route failed: {} waypoint {reached}/{} at {:?}, recoveries={}",
                 p.name,
-                p.points.len()
+                p.points.len(),
+                at,
+                simulation.player().recovery_count()
             ));
+        }
+        let checkpoint = match p.name {
+            "return" => Some("base-route-status.txt"),
+            "roof-road" => Some("roof-route-status.txt"),
+            "basement-road" => Some("basement-route-status.txt"),
+            _ => None,
+        };
+        if let Some(name) = checkpoint {
+            fs::write(
+                dir.join(name),
+                format!(
+                    "PASS: continuous round trip, ticks={}, recoveries={}\n",
+                    simulation.player().ticks(),
+                    simulation.player().recovery_count()
+                ),
+            )
+            .map_err(err)?;
         }
     }
     Ok(())
@@ -1313,6 +1356,7 @@ fn main() -> Result<(), String> {
     fs::create_dir_all(dir).map_err(err)?;
     let result = (|| {
         let s = Scene::load(&m, &args[3], &args[4])?;
+        fs::write(dir.join("manifest.bin"), m.encode()).map_err(err)?;
         let o = project(&m, &s)?;
         export(&m, &s, &o, dir)?;
         floor_svgs(&o, dir)?;
