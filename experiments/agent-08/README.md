@@ -120,3 +120,65 @@ to public networks. See A00/A01/A09 contract review #22/#14/#19, A11 #21.
 No P0-11 or P6 acceptance gate closed. Next: verify current SHA CI, independent
 hosts and forced TURN, packet-loss/latency/traffic measurements, then authenticated
 multi-operator federation and A09 durable sync/ACK integration.
+
+## Iteration 3 — C1, E1, integration bridge and deployment candidate
+
+A11 snapshot 94ebcb3: eight native tests, build, strict clippy and JS parse PASS;
+rustfmt failed in two exact places and network-smoke failed on initial
+"Disconnected" before federation. Job:
+https://github.com/Vasysik/strata/actions/runs/46734094619/job/142953315400
+Both formatting diffs applied. Startup errors are now retained rather than
+overwritten every animation frame; smoke captures page/console errors and
+fails explicitly on startup failure. Root cause still unverified.
+C1 RTC uses fresh per-channel nonces and per-channel seq starting at 0; stable
+registration ID is separate from authentication nonce. Premature unreliable
+pose packets are dropped before auth. Local Node WebCrypto independent
+transcript check passed both Ed25519 directions, wrong nonce/challenge
+rejection, nonextractable private key and 32/64-byte key/signature sizes.
+Not a real browser handshake or evidence for current node build.
+
+A08/A09 agreed exact E1 candidate 7b39438 in #22 (A09 ACK 7324700371,
+A08 confirmation 7324807465); see SYNC-ACK-PROPOSAL.md. A00 final review and
+owner trust approval still pending. No kinds 8–12 activated. Kind5 in game
+mode can send independently A09-verified STSE over authenticated RTC;
+receiving bytes is NOT durable admission, applied state, or receipt.
+
+### Staged canonical integration (A11)
+With exact clean checkouts of A01 0445e34, A07 f5d5496 and A09 deeddf6:
+```sh
+rustup target add wasm32-unknown-unknown --toolchain 1.85.1
+python3 integration/stage.py --a01 /path/a01 --a07 /path/a07 --a09 /path/a09 --out /tmp/a08-stage
+python3 integration/browser.py /tmp/a08-stage
+```
+Stage generates an integration Cargo.lock candidate (CI must capture/review
+before production), links actual shared Manifest/PlayerPose codec, A07
+PoseSample and A09 SignedEvent validator, exports a native A07 sample and
+exact A09 golden STSE, tests bad signature, builds WASM. Browser test loads
+the built WASM and uses actual three-client RTC, sends the exact signed frame,
+checks received EventId, and tests node loss. It does not imply durable
+replication or real S1 geometry. Not yet executed on this head.
+
+### A10 integration
+Load client.js (no lab DOM needed) and codec.js, then instantiate staged WASM
+with loadStrataNetworkCodec(relativeUrl). Call
+StrataNetwork.connect({manifest:Uint8Array,world:hex64,codec,endpoints:[urlA,urlB],
+iceServers:[],relayOnly:false,onEvent:(bytes,eventId)=>...}).
+submitPose({tick,feet:[x,y,z],yaw,pitch,velocity:[vx,vy,vz],stance}) accepts A07
+PoseSample in canonical centimeters/centidegrees, integer tick/positions
+(BigInt or safe integer); it never creates fallback physics in game mode.
+snapshot() returns authenticated remote pose with BigInt coordinates, age,
+identity, diagnostics (no IPs); sendEvent(peerId, Uint8Array) returns queued,
+not persisted. disconnect() stops networking; offline S1 need not load the
+network codec or connect. HTTP discovery still limits x/z to +/-1e6m.
+Game pose records are encoded/validated by A01 WASM; lab map mode is a
+labeled isolated fixture adapter. A07 actual scene ABI and A01 S1 manifest
+commitments must be supplied by composition, not fabricated here.
+
+### TURN and Compose
+See deploy/README.md for two isolated Rust containers and local coturn,
+Linux host network with loopback-only binds. `python3 smoke.py --turn`
+requires selected ICE candidate pairs of relay type at both ends, rather than
+inferring TURN usage from the setting. Default smoke additionally rejects a
+forged Ed25519 proof in a real browser context. Docker/Compose and new
+browser scenarios are not executed in current environment. No physical
+network partition, independent operators or public deploy claimed.
