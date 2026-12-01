@@ -390,3 +390,38 @@ fn inventory_and_exact_durable_batch() {
         .unwrap();
     assert_eq!(result[0].evidence, Evidence::Rejected);
 }
+
+#[test]
+fn same_unsigned_id_alternate_valid_signature() {
+    // Fixture independently generated using libsodium basepoint multiplication
+    // and verified with Python cryptography Ed25519; not production signing code.
+    let a = create(&key(1), 1, ZERO, Kind::Note, "note");
+    let mut alternate = a.bytes()[..a.bytes().len() - 64].to_vec();
+    alternate.extend(hex(concat!(
+        "5f98d508dba10e3a2a441052bfe6bd9db00ad2d284149538a0491af8f2398be890",
+        "91bf8b68c47bbf4c8ab82620d6ab6ed606c0add661bfaf294e0a3c8e14e10f"
+    )));
+    let alt = SignedEvent::decode(&alternate, &manifest()).unwrap();
+    assert_eq!(alt.id(), a.id());
+    assert_ne!(alt.bytes(), a.bytes());
+    let mut left = replica();
+    let mut right = replica();
+    left.ingest(a.bytes()).unwrap();
+    right.ingest(alt.bytes()).unwrap();
+    let offered = right.inventory(None, None).unwrap().entries;
+    assert_eq!(left.wants(&offered).unwrap(), offered);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("left");
+    let outcomes = left
+        .durable_batch(&path, &[(offered[0], alternate)])
+        .unwrap();
+    assert_eq!(outcomes[0].evidence, Evidence::ChangedVariant);
+    right.sync_from(&left).unwrap();
+    left.sync_from(&right).unwrap();
+    assert_eq!(left.content_hash(), right.content_hash());
+    assert_eq!(left.view().status[&a.id()], Status::Applied);
+    assert_eq!(
+        left.frames(&[a.id()]).unwrap(),
+        vec![a.bytes().to_vec()]
+    );
+}
