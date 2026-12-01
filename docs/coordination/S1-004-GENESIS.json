@@ -206,5 +206,122 @@
     ],
     "owner_fmt_disposition": "pending",
     "scope": "downstream diagnostic only"
+  },
+  "history_evidence": {
+    "run": 46761327919,
+    "job": 143050389225,
+    "executor": "99fc7e8d1e3668ba8baca58b7013bcaf246896cd",
+    "artifact": 15547627902,
+    "zip_sha256": "65795593acb2651c78384ebceceae6962204b95c201de03ae9c7b7b44e1ef051",
+    "receipt_sha256": "2008c9940a8f1f0a3224501c2c8bd902dce0dfd115fac3eef389684b42917b09",
+    "finalized_hashes": 144,
+    "mismatches": 0,
+    "genesis_bytes_equal": 6,
+    "natural_bytes_equal": 12,
+    "world_id": "347321482b9cdf11462e106f343e8999c2f50c80b43db196adb5db752b96733b",
+    "history_data": "pass: diagnostic actual producer output",
+    "strict_history": "fail",
+    "strict_status": {
+      "history-fmt": 0,
+      "history-clippy": 0,
+      "adapter-fmt": 1,
+      "adapter-clippy": 0,
+      "browser": 0
+    },
+    "atlas_browser": "pass Chromium and Firefox",
+    "events": 38,
+    "frames": 7,
+    "final_epoch": 6,
+    "grade_bodies": 6,
+    "terrain_records": 8,
+    "approach_samples": 239,
+    "selected_parcel": {
+      "id": "4c05bcfe25fc2d96d9c7df8951ca3a93cdcf20c0ff5d036ebb276358325c54c7",
+      "history": "477845d885000e678fc84d18a1f5457571d64c30131e6b3bbfef203b59ec12c2",
+      "region": [
+        0,
+        0
+      ],
+      "birth_epoch": 3,
+      "grade_delta_cm": 13,
+      "entrance_cm": [
+        48800,
+        24370,
+        175000
+      ],
+      "footprint_cm": [
+        [
+          48800,
+          24370,
+          173800
+        ],
+        [
+          51200,
+          24371,
+          176200
+        ]
+      ],
+      "road_anchor_cm": [
+        25000,
+        24540,
+        175000
+      ],
+      "typology": 1,
+      "bytes": 231,
+      "sha256": "2083e5c9b46bafb3542ac65ca33838023b2dc5f427c485c677999c51f26f7acc",
+      "c1_hash": "c706c447c578f39fb1c5e0cc147833af656c803a388bcd3c4fc5a37b2b6223cb"
+    },
+    "selected_query": {
+      "bytes": 114,
+      "sha256": "9c705d761e5fbd8e16d2a14185a0ec55282da824a2fa08c35076959e26577245",
+      "c1_hash": "8952c2512731ef684a34ea7c2adf17509dce49647b7e315e9285bff12d761b0c",
+      "a04_a06_exact_bytes": true
+    },
+    "history_graphs": [
+      {
+        "region": [
+          -1,
+          0
+        ],
+        "file": "history--1-0.bin",
+        "sha256": "352c9184a0ae78d40f81d11d881685eb163014fd9961e50234d4bfcfdeeac42b",
+        "c1_hash": "6a0b7cc51aba050d58c12a23e70623e564b9b75ef313e4604fc18cddd881ffdb"
+      },
+      {
+        "region": [
+          0,
+          0
+        ],
+        "file": "history-0-0.bin",
+        "sha256": "a9e57affe0bff6e341120d9a0c53464f1220a3532db04475981469d166023dd8",
+        "c1_hash": "e182fd616e139ca38b55d15469f8e7f98c035b4c708ce9f6c2c9e520f5b0dbd8"
+      }
+    ],
+    "records_sha256": "6ec4d4c28beac0e43ade8de5f6051f4b3b0e14468913b07b44f3b7981aeb2bad",
+    "history_json_sha256": "a4fb36134b3631b8848c98242e679e38944c17f17ea76364c4a5545b76a8e3bb",
+    "handoff_sha256": "f4f23859acf46061cac1575fe2e9e13b707a87b13de63914268034df2c20ff42",
+    "selected_grade_sha256": "5e0b856ae9cab438c21aacfe66560793d3f093cc0d2d10aaa02b9c8b2110d5b9",
+    "tiles_verified": 8,
+    "record_probe": "pass",
+    "pass": 41,
+    "fail": 2,
+    "blocked": 13,
+    "next_failure": {
+      "gate": "engineered-terrain",
+      "exit": 101,
+      "reason": "temporary symlink path dependency resolves inherited edition against scratch workspace without workspace.package.edition",
+      "export_executed": false
+    },
+    "offline_accepted": false,
+    "connected_accepted": false
+  },
+  "frozen_fmt_disposition": {
+    "status": "owner_decision_pending",
+    "strict_gate": "fail",
+    "path": "experiments/agent-04/s1/main.rs",
+    "origin": "c9f80fcafe6042b4bff0cfdc94149ec36a44284b",
+    "policy": "raw source commitments include this file; rustfmt changes its SHA256, generator digest and WorldId even if semantics equivalent. Do not edit frozen 004 or waive strict gate implicitly.",
+    "recommendation": "Accept architecture and 004 reproducible diagnostic dev evidence separately. Continue same-world diagnostic pipeline with strict FAIL visible. For release, either explicit owner-approved scoped exception to formatting of this immutable historical source with transparent acceptance policy, or retain strict requirement and plan a separately approved future genesis with formatting-only changes, complete source review and full revalidation. No successor created by this iteration.",
+    "release_waiver": false
   }
 }
