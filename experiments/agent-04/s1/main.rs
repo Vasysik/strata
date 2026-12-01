@@ -10,8 +10,8 @@ use strata_world::records::{HistoryEvent, HistoryGraph, ParcelPlan, GradeOverlay
 use strata_a03_terrain::c1::{BasinTerrain, GradeOverlay};
 use strata_a03_c1::{basin, grade_from_shared, produce_query, produce_tile};
 #[cfg(test)]
-use strata_history::{id, land};
-use strata_history::{landscape, simulate, region, Landscape, History, Parcel, ERAS, YEARS};
+use strata_history::id;
+use strata_history::{landscape, simulate, region, land, Landscape, History, Parcel, ERAS, YEARS};
 
 const NAMESPACE: [u8; 16] = *b"STRATA-S1-DEV001";
 
@@ -44,8 +44,34 @@ fn overlay(m: &Manifest, terrain: &BasinTerrain, h: &History) -> Result<GradeOve
     grade_from_shared(m, terrain, 6, &patches).map_err(|e| format!("{e:?}"))
 }
 
+// Read the actual shared 10m triangles, not a second height generator.
+fn triangle_y(terrain: &BasinTerrain, world: Hash, epoch: u32, grade: &GradeOverlay,
+    cache: &mut BTreeMap<(i64, i64), Vec<i64>>, x: i64, z: i64) -> Option<i64> {
+    let (cx, cz) = (x.div_euclid(10_000), z.div_euclid(10_000));
+    let heights = match cache.entry((cx, cz)) {
+        std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+        std::collections::btree_map::Entry::Vacant(e) => e.insert(terrain.tile_with_grade(world, (cx, cz), epoch, grade).ok()?.heights),
+    };
+    if heights.len() != 121 { return None; }
+    let (lx, lz) = (x.rem_euclid(10_000), z.rem_euclid(10_000));
+    let (tx, tz) = (i128::from(lx.rem_euclid(1000)), i128::from(lz.rem_euclid(1000)));
+    let a = ((lz / 1000) * 11 + lx / 1000) as usize;
+    let (a, b, c, d) = (i128::from(heights[a]), i128::from(heights[a+1]), i128::from(heights[a+11]), i128::from(heights[a+12]));
+    let sum = if tx + tz <= 1000 { a*(1000-tx-tz)+b*tx+c*tz } else { b*(1000-tz)+c*(1000-tx)+d*(tx+tz-1000) };
+    i64::try_from(sum.div_euclid(1000)).ok()
+}
+fn tile_keys(p: &Parcel, path: &[Vec3]) -> BTreeSet<(i64, i64)> {
+    let mut keys: BTreeSet<_> = path.iter().map(|v| (v.x.div_euclid(10_000), v.z.div_euclid(10_000))).collect();
+    for cz in (p.at.z - 1200).div_euclid(10_000)..=(p.at.z + 1200).div_euclid(10_000) {
+        for cx in (p.at.x - 1200).div_euclid(10_000)..=(p.at.x + 1200).div_euclid(10_000) {
+            keys.insert((cx, cz));
+        }
+    }
+    keys
+}
 fn approach(terrain: &BasinTerrain, world: Hash, epoch: u32, grade: &GradeOverlay, p: &Parcel) -> Option<Vec<Vec3>> {
     let mut points = Vec::new();
+    let mut tiles = BTreeMap::new();
     let dx = p.entry.x - p.road_at.x;
     let dz = p.entry.z - p.road_at.z;
     let steps = (dx.unsigned_abs() + dz.unsigned_abs()).div_ceil(100).max(1) as i64;
@@ -56,7 +82,11 @@ fn approach(terrain: &BasinTerrain, world: Hash, epoch: u32, grade: &GradeOverla
         if s.water_y.is_some() || s.flood_risk >= 800 || s.slope_permille > 120 {
             return None;
         }
-        let v = Vec3 { x, y: s.surface_y, z };
+        let mesh_y = triangle_y(terrain, world, epoch, grade, &mut tiles, x, z)?;
+        if mesh_y.abs_diff(s.surface_y) > 5 {
+            return None;
+        }
+        let v = Vec3 { x, y: mesh_y, z };
         if let Some(old) = points.last() {
             let old: &Vec3 = old;
             let run = (x - old.x).abs() + (z - old.z).abs();
@@ -67,8 +97,9 @@ fn approach(terrain: &BasinTerrain, world: Hash, epoch: u32, grade: &GradeOverla
         points.push(v);
     }
     let end = points.last()?;
-    // The planned entrance must equal the actual engineered query.
-    if end.y != p.entry.y {
+    // Exact query at entrance; renderer triangle differs by at most 5cm.
+    let entry = terrain.query_with_grade(world, p.entry.x, p.entry.z, epoch, 1, grade).ok()?;
+    if entry.surface_y != p.entry.y || end.y.abs_diff(p.entry.y) > 5 {
         return None;
     }
     for dx in [-1100, 0, 1100] {
@@ -99,20 +130,18 @@ fn handoff(m: &Manifest, terrain: &BasinTerrain, h: &History) -> Result<String, 
     out.push_str(r#"],"entrance":"#);
     out.push_str(&vec3(p.entry));
     out.push_str(r#","approach":["#);
-    for (i, v) in path.into_iter().enumerate() {
+    for (i, &v) in path.iter().enumerate() {
         if i != 0 { out.push(','); }
         out.push_str(&vec3(v));
     }
     out.push_str(r#"],"engineered_tiles":["#);
     let mut first = true;
-    for cz in (p.at.z - 1200).div_euclid(10_000)..=(p.at.z + 1200).div_euclid(10_000) {
-        for cx in (p.at.x - 1200).div_euclid(10_000)..=(p.at.x + 1200).div_euclid(10_000) {
+    for (cx, cz) in tile_keys(p, &path) {
             let natural = terrain.tile(h.world, (cx, cz), 6, 0).map_err(|e| format!("{e:?}"))?;
             let engineered = terrain.tile_with_grade(h.world, (cx, cz), 6, &grade).map_err(|e| format!("{e:?}"))?;
             if !first { out.push(','); }
             first = false;
             write!(out, r#"{{"chunk":[{cx},{cz}],"step_cm":1000,"natural":{:?},"surface":{:?}}}"#, natural.heights, engineered.heights).unwrap();
-        }
     }
     out.push_str("]}");
     Ok(out)
@@ -120,7 +149,7 @@ fn handoff(m: &Manifest, terrain: &BasinTerrain, h: &History) -> Result<String, 
 
 fn export_records(m: &Manifest, terrain: &BasinTerrain, h: &History, dir: &std::path::Path) -> Result<(), String> {
     let grade = overlay(m, terrain, h)?;
-    let (chosen, _) = selected(terrain, h, &grade)?;
+    let (chosen, path) = selected(terrain, h, &grade)?;
     let write = |name: &str, bytes: &[u8]| std::fs::write(dir.join(name), bytes).map_err(|e| e.to_string());
     let by_id: BTreeMap<_, _> = h.events.iter().map(|e| (e.id, e)).collect();
     if by_id.len() != h.events.len() {
@@ -185,12 +214,12 @@ fn export_records(m: &Manifest, terrain: &BasinTerrain, h: &History, dir: &std::
         let name = format!("grade-{}.bin", hex(&g.parcel));
         write(&name, &bytes)?;
         if i != 0 { index.push(','); }
-        write!(index, r#"{{"file":"{name}","sha256":"{}"}}"#, hex(&strata_core::commitment(&bytes))).unwrap();
+        let owner = h.parcels[6].iter().find(|p| p.id == g.parcel).ok_or("grade has unknown parcel")?;
+        write!(index, r#"{{"file":"{name}","parcel":"{}","history":"{}","epoch":{},"sha256":"{}"}}"#, hex(&owner.id), hex(&owner.history), g.epoch, hex(&strata_core::commitment(&bytes))).unwrap();
     }
     index.push_str(r#"],"tiles":["#);
     let mut first = true;
-    for cz in (chosen.at.z - 1200).div_euclid(10_000)..=(chosen.at.z + 1200).div_euclid(10_000) {
-        for cx in (chosen.at.x - 1200).div_euclid(10_000)..=(chosen.at.x + 1200).div_euclid(10_000) {
+    for (cx, cz) in tile_keys(chosen, &path) {
             for layer in [0, 1] {
                 let produced = produce_tile(m, terrain, (cx, cz), 6, if layer == 0 { None } else { Some(&grade) }).map_err(|e| format!("{e:?}"))?;
                 let tile = produced.tile;
@@ -204,7 +233,6 @@ fn export_records(m: &Manifest, terrain: &BasinTerrain, h: &History, dir: &std::
                 first = false;
                 write!(index, r#"{{"file":"{name}","hash":"{}"}}"#, hex(&produced.source_hash)).unwrap();
             }
-        }
     }
     index.push_str("]}");
     write("records.json", index.as_bytes())?;
