@@ -2,6 +2,7 @@
 import argparse
 import pathlib
 import shutil
+import re
 import subprocess
 import os
 
@@ -37,7 +38,17 @@ hexline = next(line[9:] for line in fixture.read_text().splitlines() if line.sta
 if len(bytes.fromhex(hexline)) != 160:
     raise SystemExit("unexpected manifest length")
 (out / "manifest.hex").write_text(hexline + "\n")
-env = dict(os.environ, A08_MANIFEST_HEX=str(out / "manifest.hex"))
+# Exact signed fixture from A09's independent golden-vector test.
+source = (args.a09.resolve() / "experiments/agent-09/tests/c1.rs").read_text()
+golden = source.split("fn golden_signed_vector()", 1)[1].split("#[test]", 1)[0]
+body = golden.split("let frame = hex(concat!(", 1)[1].split("));", 1)[0]
+frame = bytes.fromhex("".join(re.findall(r'"([0-9a-f]+)"', body)))
+if len(frame) != 262:
+    raise SystemExit("unexpected A09 golden frame length")
+(out / "event.stse").write_bytes(frame)
+env = dict(os.environ, A08_MANIFEST_HEX=str(out / "manifest.hex"),
+           A08_POSE_JSON=str(out / "a07-pose.json"),
+           A08_EVENT_FILE=str(out / "event.stse"))
 # Candidate integration lock must be captured by CI and reviewed before production.
 subprocess.run(["cargo", "+1.85.1", "generate-lockfile"], cwd=out, env=env, check=True)
 subprocess.run(["cargo", "+1.85.1", "test", "--locked"], cwd=out, env=env, check=True)
