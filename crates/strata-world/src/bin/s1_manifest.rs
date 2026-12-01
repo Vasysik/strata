@@ -1,6 +1,7 @@
 //! S1 dev genesis assembly from reviewed source and parameter bytes.
 //! This CLI is deliberately native: browsers consume the resulting manifest.
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
@@ -18,7 +19,9 @@ fn text(bytes: &[u8]) -> Result<&str> {
     if bytes.is_empty()
         || bytes.len() > MAX_DOCUMENT
         || !bytes.ends_with(b"\n")
-        || bytes.iter().any(|&b| b != b'\n' && !(32..=126).contains(&b))
+        || bytes
+            .iter()
+            .any(|&b| b != b'\n' && !(32..=126).contains(&b))
     {
         return fail("expected bounded printable ASCII LF document");
     }
@@ -26,9 +29,15 @@ fn text(bytes: &[u8]) -> Result<&str> {
 }
 fn path_ok(value: &str) -> bool {
     !value.is_empty()
-        && value.split('/').all(|c| !c.is_empty() && c != "." && c != "..")
-        && value.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
-        && Path::new(value).components().all(|c| matches!(c, Component::Normal(_)))
+        && value
+            .split('/')
+            .all(|c| !c.is_empty() && c != "." && c != "..")
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+        && Path::new(value)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)))
         && !value.starts_with("target/")
         && !value.starts_with(".git/")
         && !value.ends_with("S1-GENERATOR-v1.txt")
@@ -65,7 +74,9 @@ fn params(bytes: &[u8]) -> Result<()> {
         let (key, value) = line.split_once('=').ok_or("missing parameter separator")?;
         if key <= previous
             || key.is_empty()
-            || !key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
+            || !key
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
             || value.is_empty()
             || value.trim() != value
             || value.contains('=')
@@ -75,7 +86,10 @@ fn params(bytes: &[u8]) -> Result<()> {
         previous = key;
         keys.insert(key);
         if key.ends_with(".label") {
-            if !value.bytes().all(|b| b.is_ascii_alphanumeric() || b" -_".contains(&b)) {
+            if !value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b" -_".contains(&b))
+            {
                 return fail("invalid era label");
             }
         } else if key == "grade.overlap" {
@@ -87,13 +101,29 @@ fn params(bytes: &[u8]) -> Result<()> {
                 return fail("unsupported grade selection rule");
             }
         } else {
-            let number: i64 = value.parse().map_err(|_| format!("invalid integer: {line}"))?;
+            let number: i64 = value
+                .parse()
+                .map_err(|_| format!("invalid integer: {line}"))?;
             if number.to_string() != value {
                 return fail(format!("noncanonical integer: {line}"));
             }
         }
     }
-    for required in ["architecture.typology", "chunk.cm", "fixture.version", "grade.overlap", "grade.selection", "macro.cm", "region.a.rx", "region.a.rz", "region.b.rx", "region.b.rz", "region.cm", "terrain.natural_step.cm", "terrain.tile_step.cm"] {
+    for required in [
+        "architecture.typology",
+        "chunk.cm",
+        "fixture.version",
+        "grade.overlap",
+        "grade.selection",
+        "macro.cm",
+        "region.a.rx",
+        "region.a.rz",
+        "region.b.rx",
+        "region.b.rz",
+        "region.cm",
+        "terrain.natural_step.cm",
+        "terrain.tile_step.cm",
+    ] {
         if !keys.contains(required) {
             return fail(format!("missing required parameter: {required}"));
         }
@@ -106,7 +136,19 @@ fn params(bytes: &[u8]) -> Result<()> {
         }
     }
     let document = text(bytes)?;
-    for line in ["architecture.typology=1", "chunk.cm=10000", "fixture.version=1", "macro.cm=6400000", "region.a.rx=-1", "region.a.rz=0", "region.b.rx=0", "region.b.rz=0", "region.cm=400000", "terrain.natural_step.cm=25000", "terrain.tile_step.cm=1000"] {
+    for line in [
+        "architecture.typology=1",
+        "chunk.cm=10000",
+        "fixture.version=1",
+        "macro.cm=6400000",
+        "region.a.rx=-1",
+        "region.a.rz=0",
+        "region.b.rx=0",
+        "region.b.rz=0",
+        "region.cm=400000",
+        "terrain.natural_step.cm=25000",
+        "terrain.tile_step.cm=1000",
+    ] {
         if !document.lines().any(|v| v == line) {
             return fail(format!("S1 parameter mismatch: {line}"));
         }
@@ -147,9 +189,13 @@ fn source_paths(bytes: &[u8]) -> Result<Vec<&str>> {
         let prefix = format!("crates/strata-{role}/src/");
         let manifest_path = format!("crates/strata-{role}/Cargo.toml");
         if !paths.contains(&manifest_path.as_str())
-            || !paths.iter().any(|p| p.starts_with(&prefix) && p.ends_with(".rs"))
+            || !paths
+                .iter()
+                .any(|p| p.starts_with(&prefix) && p.ends_with(".rs"))
         {
-            return fail(format!("missing integrated semantic source role {role}; no S1 genesis emitted"));
+            return fail(format!(
+                "missing integrated semantic source role {role}; no S1 genesis emitted"
+            ));
         }
     }
     Ok(paths)
@@ -161,14 +207,23 @@ fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
         .output()
         .map_err(|e| e.to_string())?;
     if !output.status.success() {
-        return fail(format!("git failed: {}", String::from_utf8_lossy(&output.stderr)));
+        return fail(format!(
+            "git failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
     }
     Ok(output.stdout)
 }
 fn head(root: &Path) -> Result<String> {
     let bytes = git(root, &["rev-parse", "HEAD"])?;
-    let value = std::str::from_utf8(&bytes).map_err(|e| e.to_string())?.trim();
-    if value.len() != 40 || !value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+    let value = std::str::from_utf8(&bytes)
+        .map_err(|e| e.to_string())?
+        .trim();
+    if value.len() != 40
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
         return fail("expected exact Git commit SHA");
     }
     Ok(value.to_string())
@@ -234,10 +289,10 @@ fn run() -> Result<()> {
         ("params.txt", &parameters),
         ("world-id.txt", world_text.as_bytes()),
     ];
-    let sums = files
-        .iter()
-        .map(|(name, bytes)| format!("{}  {name}\n", hex(&commitment(bytes))))
-        .collect::<String>();
+    let mut sums = String::new();
+    for (name, bytes) in &files {
+        writeln!(&mut sums, "{}  {name}", hex(&commitment(bytes))).map_err(|e| e.to_string())?;
+    }
     match mode {
         "build" => {
             // Refuse existing directories to prevent accidental genesis overwrite.
@@ -261,10 +316,16 @@ fn run() -> Result<()> {
             let raw = fs::read(out.join("manifest.bin")).map_err(|e| e.to_string())?;
             let actual = Manifest::decode(&raw).map_err(|e| format!("decode: {e:?}"))?;
             if stored_gen != generator || stored_params != parameters || actual != expected {
-                return fail("S1 sources, parameters or manifest changed; explicit new genesis required");
+                return fail(
+                    "S1 sources, parameters or manifest changed; explicit new genesis required",
+                );
             }
-            actual.verify_generator(&stored_gen).map_err(|e| format!("{e:?}"))?;
-            actual.verify_parameters(&stored_params).map_err(|e| format!("{e:?}"))?;
+            actual
+                .verify_generator(&stored_gen)
+                .map_err(|e| format!("{e:?}"))?;
+            actual
+                .verify_parameters(&stored_params)
+                .map_err(|e| format!("{e:?}"))?;
         }
         _ => return fail("unsupported mode"),
     }
@@ -286,7 +347,17 @@ mod tests {
 
     #[test]
     fn rejects_noncanonical_paths_and_documents() {
-        for p in ["", "/tmp/file", "../file", "a/../b", "a//b", "a/./b", "a\\b", "target/file", "x/manifest.bin"] {
+        for p in [
+            "",
+            "/tmp/file",
+            "../file",
+            "a/../b",
+            "a//b",
+            "a/./b",
+            "a\\b",
+            "target/file",
+            "x/manifest.bin",
+        ] {
             assert!(!path_ok(p), "{p}");
         }
         assert!(path_ok("crates/strata-core/src/lib.rs"));

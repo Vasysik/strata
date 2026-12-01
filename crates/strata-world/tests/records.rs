@@ -80,7 +80,10 @@ fn terrain_and_material() {
     assert_eq!(TerrainTile::indices().len(), 600);
     let mut bad = bytes.clone();
     bad[83..87].copy_from_slice(&u32::MAX.to_le_bytes());
-    assert_eq!(TerrainTile::decode(&bad, &m), Err(RecordError::ResourceLimit));
+    assert_eq!(
+        TerrainTile::decode(&bad, &m),
+        Err(RecordError::ResourceLimit)
+    );
     bad = bytes;
     let _ = bad.pop();
     assert!(TerrainTile::decode(&bad, &m).is_err());
@@ -252,5 +255,8 @@ fn geometry_and_pose() {
     assert_eq!(&bytes[122..124], &(-8i16).to_le_bytes());
     let mut reserved = bytes;
     reserved[139] = 1;
-    assert_eq!(PlayerPose::decode(&reserved, &m), Err(RecordError::UnknownKind));
+    assert_eq!(
+        PlayerPose::decode(&reserved, &m),
+        Err(RecordError::UnknownKind)
+    );
 }
