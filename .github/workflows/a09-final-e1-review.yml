@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 30
     env:
       RUSTUP_TOOLCHAIN: '1.85.1'
-      A08_EVIDENCE_DIR: ${{ runner.temp }}/a09-final-e1
+      A08_EVIDENCE_DIR: ${{ github.workspace }}/a09-final-e1-evidence
     steps:
       - uses: actions/checkout@v4
         with:
@@ -105,5 +105,5 @@ jobs:
         if: always()
         with:
           name: a09-eb5dce2-a08-12c835d-e1-review
-          path: ${{ runner.temp }}/a09-final-e1/
+          path: ${{ github.workspace }}/a09-final-e1-evidence/
           if-no-files-found: error
