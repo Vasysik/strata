@@ -39,13 +39,14 @@ function color(x,z){let k=z*W+x,c=cellAt(x,z);
 function rebuild(){const im=rc.createImageData(W,H);for(let z=0;z<H;z++)for(let x=0;x<W;x++){let k=(z*W+x)*4,v=color(x,z);im.data.set([v[0],v[1],v[2],255],k)}rc.putImageData(im,0,0);draw();legend()}
 function project(x,z){return [(x-state.ox)*CW/800*state.zoom,(z-state.oz)*CH/400*state.zoom]}
 function bounds(){state.ox=clamp(state.ox,0,800-800/state.zoom);state.oz=clamp(state.oz,0,400-400/state.zoom)}
-function draw(){bounds();ctx.clearRect(0,0,CW,CH);ctx.imageSmoothingEnabled=false;ctx.drawImage(raster,state.ox,state.oz,800/state.zoom,400/state.zoom,0,0,CW,CH);
+function draw(){bounds();ctx.clearRect(0,0,CW,CH);ctx.imageSmoothingEnabled=false;const vertexLayer=state.layer==="height"||state.layer==="delta",offset=vertexLayer ? 0.5 : 0;ctx.drawImage(raster,state.ox+offset,state.oz+offset,800/state.zoom,400/state.zoom,0,0,CW,CH);
  let [sx]=project(400,0);ctx.strokeStyle="#f1eee0aa";ctx.lineWidth=1;ctx.setLineDash([6,5]);ctx.beginPath();ctx.moveTo(sx,0);ctx.lineTo(sx,CH);ctx.stroke();ctx.setLineDash([]);
  if(state.layer!=="height"&&state.layer!=="delta"){ctx.strokeStyle="#10151455";for(let x=0;x<=800;x+=25){let [a]=project(x,0);ctx.beginPath();ctx.moveTo(a,0);ctx.lineTo(a,CH);ctx.stroke()}for(let z=0;z<=400;z+=25){let [,a]=project(0,z);ctx.beginPath();ctx.moveTo(0,a);ctx.lineTo(CW,a);ctx.stroke()}}
  if(state.route){ctx.strokeStyle="#fff3c6";ctx.lineWidth=2;ctx.beginPath();D.approach.forEach((v,i)=>{let p=project((v[0]+400000)/1000,v[2]/1000);i?ctx.lineTo(...p):ctx.moveTo(...p)});ctx.stroke()}
  for(const p of D.patches){let [a,b]=project((p.min_x+400000)/1000,p.min_z/1000),[c,d]=project((p.max_x+400000)/1000,p.max_z/1000);ctx.strokeStyle=p.parcel===D.parcel?"#ffe09b":"#ffffffaa";ctx.lineWidth=p.parcel===D.parcel?2:1;ctx.strokeRect(a,b,c-a,d-b);if(p.parcel===D.parcel){ctx.beginPath();ctx.arc((a+c)/2,(b+d)/2,Math.max(7,(c-a)/2+4),0,Math.PI*2);ctx.stroke();ctx.font="bold 14px system-ui";ctx.fillStyle="#101514dd";ctx.fillRect((a+c)/2+12,(b+d)/2-18,112,23);ctx.fillStyle="#ffe09b";ctx.fillText("Selected parcel",(a+c)/2+17,(b+d)/2-2)}}
  let [px,pz]=project(state.px,state.pz);ctx.strokeStyle="#fff";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(px-7,pz);ctx.lineTo(px+7,pz);ctx.moveTo(px,pz-7);ctx.lineTo(px,pz+7);ctx.stroke();
  ctx.fillStyle="#0d1311ce";ctx.fillRect(10,10,170,28);ctx.font="13px monospace";ctx.fillStyle="#fff";ctx.fillText("N ↑  ·  x east / z south",18,28);
+ if(state.zoom===1){ctx.font="bold 13px monospace";ctx.textAlign="center";for(const [x,label] of [[200,"WEST · (−1, 0)"],[600,"EAST · (0, 0)"]]){const [sx]=project(x,0);ctx.fillStyle="#101514dd";ctx.fillRect(sx-82,10,164,28);ctx.fillStyle="#f3f0e5";ctx.fillText(label,sx,28)}ctx.textAlign="start"}
  let metres=state.zoom<=2?1000:state.zoom<=8?250:state.zoom<=20?100:25,len=metres/10*CW/800*state.zoom;ctx.fillStyle="#101514de";ctx.fillRect(10,CH-46,len+24,36);ctx.strokeStyle="#fff";ctx.beginPath();ctx.moveTo(20,CH-22);ctx.lineTo(20+len,CH-22);ctx.stroke();ctx.fillStyle="#fff";ctx.font="12px monospace";ctx.fillText(metres+" m",20,CH-29);
  $("scale").textContent=(8000/state.zoom).toFixed(0)+" × "+(4000/state.zoom).toFixed(0)+" m view · "+state.zoom.toFixed(1)+"×";
 }
@@ -79,5 +80,5 @@ $("zout").onclick=()=>zoom(state.zoom/1.6,state.ox+400/state.zoom,state.oz+200/s
 $("route").onclick=()=>{state.route=!state.route;$("route").setAttribute("aria-pressed",state.route);draw()};
 $("world").textContent=D.world;$("parcel-id").textContent=D.parcel;$("grade").textContent=D.bounds.delta_cm+" cm";$("site").textContent="Region (0, 0) · x "+D.bounds.min_x/100+"–"+D.bounds.max_x/100+" m · z "+D.bounds.min_z/100+"–"+D.bounds.max_z/100+" m";$("changed").textContent=D.delta[2].toLocaleString("en-US");
 rebuild();inspect(450,175);$("status").textContent="004 · verified producer bytes";
-window.preview={snapshot:()=>({...state,world:D.world,parcel:D.parcel,summary:D.summary,delta:D.delta,vertex:[grids[0][state.pz*W+state.px],grids[1][state.pz*W+state.px]],color:color(state.px,state.pz)})};
+window.preview={readVertexPixel:(x,z)=>{const [px,pz]=project(x,z);if(px<0||pz<0||px>=CW||pz>=CH)throw Error("outside view");return Array.from(ctx.getImageData(Math.floor(px),Math.floor(pz),1,1).data).slice(0,3)},snapshot:()=>({...state,world:D.world,parcel:D.parcel,summary:D.summary,delta:D.delta,vertex:[grids[0][state.pz*W+state.px],grids[1][state.pz*W+state.px]],color:color(state.px,state.pz)})};
 </script></html>

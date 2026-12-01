@@ -40,6 +40,8 @@ with sync_playwright() as p:
         page.screenshot(path=str(out/f"{name}-engineered-parcel.png"),full_page=True)
         page.locator('[data-layer="delta"]').click()
         assert snap()["layer"]=="delta"
+        assert page.evaluate("window.preview.readVertexPixel(449,174)") == [248,174,70]
+        assert page.evaluate("window.preview.readVertexPixel(448,174)") == [44,53,49]
         page.screenshot(path=str(out/f"{name}-delta.png"),full_page=True)
         before=snap()
         box=page.locator("#map").bounding_box()
