@@ -14,6 +14,9 @@ pub enum QueryError {
     WorldMismatch,
     MissingDependency,
     UnknownKind,
+    NonCanonical,
+    Conflict,
+    ResourceLimit,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +110,30 @@ impl BasinTerrain {
         }
         let ox = i64::from(mx.div_euclid(2)) * 2 * MACRO_STEPS as i64;
         let oz = i64::from(mz.div_euclid(2)) * 2 * MACRO_STEPS as i64;
+        Self::generate_at(world, ox, oz, sample)
+    }
+
+    /// The S1 pair (-1,0),(0,0) shares one plan crossing x=0.
+    /// This provisional catchment is fixed, never selected by query order.
+    pub fn s1_with(
+        world: WorldContext,
+        sample: impl Fn(i64, i64, i64, u64) -> i64,
+    ) -> Result<Self, QueryError> {
+        Self::generate_at(world, -(MACRO_STEPS as i64), 0, sample)
+    }
+
+    fn generate_at(
+        world: WorldContext,
+        ox: i64,
+        oz: i64,
+        sample: impl Fn(i64, i64, i64, u64) -> i64,
+    ) -> Result<Self, QueryError> {
+        if !(1..=LIMIT).contains(&world.horizontal_limit)
+            || !(1..=10_000_000).contains(&world.vertical_limit)
+            || !(1..=1_000_000).contains(&world.final_epoch)
+        {
+            return Err(QueryError::OutOfBounds);
+        }
         let side = (BASIN_SIDE - 1) as i64;
         // Full support for the basin; clipped world-edge basin is not S1.
         for coordinate in [ox, oz, ox + side, oz + side] {
@@ -260,12 +287,72 @@ impl BasinTerrain {
         })
     }
 
+    pub fn query_with_grade(
+        &self,
+        world: [u8; 32],
+        x: i64,
+        z: i64,
+        epoch: u32,
+        layer: u8,
+        grade: &GradeOverlay,
+    ) -> Result<TerrainSample, QueryError> {
+        if grade.world != self.world || world != self.world.id {
+            return Err(QueryError::WorldMismatch);
+        }
+        let mut sample = self.query(world, x, z, epoch, 0)?;
+        match layer {
+            0 => return Ok(sample),
+            1 => {}
+            _ => return Err(QueryError::UnknownKind),
+        }
+        if epoch > grade.through_epoch {
+            return Err(QueryError::MissingDependency);
+        }
+        let delta = grade.delta_at(x, z, epoch);
+        sample.surface_y = sample
+            .natural_y
+            .checked_add(i64::from(delta))
+            .ok_or(QueryError::OutOfBounds)?;
+        let v = self.world.vertical_limit;
+        if !(-v..v).contains(&sample.surface_y) {
+            return Err(QueryError::OutOfBounds);
+        }
+        // Hydrology is a natural-layer proxy, not recomputed after construction.
+        // Cut/fill never changes natural_y or claims reconciled water quality.
+        Ok(sample)
+    }
+
+    pub fn tile_with_grade(
+        &self,
+        world: [u8; 32],
+        chunk: (i64, i64),
+        epoch: u32,
+        grade: &GradeOverlay,
+    ) -> Result<TerrainTile, QueryError> {
+        self.tile_from(chunk, epoch, 1, |x, z| {
+            self.query_with_grade(world, x, z, epoch, 1, grade)
+                .map(|s| s.surface_y)
+        })
+    }
+
     pub fn tile(
         &self,
         world: [u8; 32],
         chunk: (i64, i64),
         epoch: u32,
         layer: u8,
+    ) -> Result<TerrainTile, QueryError> {
+        self.tile_from(chunk, epoch, layer, |x, z| {
+            self.query(world, x, z, epoch, layer).map(|s| s.surface_y)
+        })
+    }
+
+    fn tile_from(
+        &self,
+        chunk: (i64, i64),
+        epoch: u32,
+        layer: u8,
+        height: impl Fn(i64, i64) -> Result<i64, QueryError>,
     ) -> Result<TerrainTile, QueryError> {
         let x = chunk
             .0
@@ -284,7 +371,7 @@ impl BasinTerrain {
                 let pz = z
                     .checked_add(dz * TILE_STEP_CM)
                     .ok_or(QueryError::OutOfBounds)?;
-                heights.push(self.query(world, px, pz, epoch, layer)?.surface_y);
+                heights.push(height(px, pz)?);
             }
         }
         Ok(TerrainTile {
@@ -296,6 +383,89 @@ impl BasinTerrain {
             heights,
             material: 1,
         })
+    }
+}
+
+/// Temporary logical adapter for A04's immutable S1 grade instructions.
+/// Multiple distinct nonoverlapping rectangles may share a parcel/road ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct GradePatch {
+    pub parcel: [u8; 32],
+    pub min_x: i64,
+    pub min_z: i64,
+    pub max_x: i64,
+    pub max_z: i64,
+    pub epoch: u32,
+    pub delta_cm: i32,
+}
+
+#[derive(Debug)]
+pub struct GradeOverlay {
+    world: WorldContext,
+    through_epoch: u32,
+    patches: Vec<GradePatch>,
+}
+
+impl GradeOverlay {
+    pub fn new(
+        world: WorldContext,
+        through_epoch: u32,
+        patches: Vec<GradePatch>,
+    ) -> Result<Self, QueryError> {
+        // S1 bounded linear point lookup and pairwise overlap validation.
+        if patches.len() > 4096 {
+            return Err(QueryError::ResourceLimit);
+        }
+        if through_epoch > world.final_epoch || world.horizontal_limit <= 0 {
+            return Err(QueryError::OutOfBounds);
+        }
+        let l = world.horizontal_limit;
+        if patches.windows(2).any(|w| w[0] >= w[1]) {
+            return Err(QueryError::NonCanonical);
+        }
+        for (i, p) in patches.iter().enumerate() {
+            if p.parcel == [0; 32]
+                || p.epoch == 0
+                || p.epoch > through_epoch
+                || p.min_x >= p.max_x
+                || p.min_z >= p.max_z
+                || p.min_x < -l
+                || p.min_z < -l
+                || p.max_x > l
+                || p.max_z > l
+                || i64::from(p.delta_cm).abs() >= world.vertical_limit
+            {
+                return Err(QueryError::OutOfBounds);
+            }
+            if patches[..i].iter().any(|q| {
+                p.min_x < q.max_x
+                    && q.min_x < p.max_x
+                    && p.min_z < q.max_z
+                    && q.min_z < p.max_z
+            }) {
+                return Err(QueryError::Conflict);
+            }
+        }
+        Ok(Self {
+            world,
+            through_epoch,
+            patches,
+        })
+    }
+
+    pub fn patches(&self) -> &[GradePatch] {
+        &self.patches
+    }
+
+    fn delta_at(&self, x: i64, z: i64, epoch: u32) -> i32 {
+        self.patches
+            .iter()
+            .find(|p| {
+                p.epoch <= epoch
+                    && (p.min_x..p.max_x).contains(&x)
+                    && (p.min_z..p.max_z).contains(&z)
+            })
+            .map_or(0, |p| p.delta_cm)
     }
 }
 
@@ -335,6 +505,55 @@ mod tests {
         assert!(crossing > 0);
         let repeat = BasinTerrain::fixture(42, -2, 0).unwrap();
         assert_eq!(basin.samples(), repeat.samples());
+    }
+
+    #[test]
+    fn cross_zero_grade_and_order() {
+        let world = WorldContext {
+            id: [7; 32],
+            horizontal_limit: LIMIT,
+            vertical_limit: 10_000_000,
+            final_epoch: 6,
+        };
+        let build = || BasinTerrain::s1_with(world, |x, z, _, s| lattice(42, x, z, s)).unwrap();
+        let a = build();
+        let patch = GradePatch {
+            parcel: [1; 32],
+            min_x: -2_000,
+            min_z: 0,
+            max_x: 2_000,
+            max_z: 10_000,
+            epoch: 2,
+            delta_cm: -300,
+        };
+        let grade = GradeOverlay::new(world, 6, vec![patch]).unwrap();
+        let west = a.tile_with_grade(world.id, (-1, 0), 6, &grade).unwrap();
+        let east = a.tile_with_grade(world.id, (0, 0), 6, &grade).unwrap();
+        let b = build();
+        assert_eq!(b.tile_with_grade(world.id, (0, 0), 6, &grade).unwrap(), east);
+        assert_eq!(b.tile_with_grade(world.id, (-1, 0), 6, &grade).unwrap(), west);
+        for z in 0..11 {
+            assert_eq!(west.heights[z * 11 + 10], east.heights[z * 11]);
+        }
+        for x in [-2_001, -2_000, -1, 0, 1_999, 2_000] {
+            let natural = a.query(world.id, x, 0, 6, 0).unwrap();
+            let graded = a.query_with_grade(world.id, x, 0, 6, 1, &grade).unwrap();
+            assert_eq!(graded.natural_y, natural.natural_y);
+            let delta = if (-2_000..2_000).contains(&x) { -300 } else { 0 };
+            assert_eq!(graded.surface_y, natural.natural_y + delta);
+            let early = a.query_with_grade(world.id, x, 0, 1, 1, &grade).unwrap();
+            assert_eq!(early.surface_y, natural.natural_y);
+        }
+        let mut overlapping = patch;
+        overlapping.parcel = [2; 32];
+        assert!(matches!(
+            GradeOverlay::new(world, 6, vec![patch, overlapping]),
+            Err(QueryError::Conflict)
+        ));
+        assert!(matches!(
+            GradeOverlay::new(world, 6, vec![overlapping, patch]),
+            Err(QueryError::NonCanonical)
+        ));
     }
 
     #[test]
