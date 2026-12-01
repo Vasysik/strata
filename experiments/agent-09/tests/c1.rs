@@ -304,7 +304,7 @@ fn offline_queue_restart_and_durable_receipt() {
     let mut q = Outbox::new(world(), R, &manifest()).unwrap();
     q.enqueue(&path, a.bytes()).unwrap();
     drop(q);
-    let mut q = Outbox::load(&path, world(), R, &manifest()).unwrap();
+    let q = Outbox::load(&path, world(), R, &manifest()).unwrap();
     assert_eq!(q.batch(), vec![a.bytes().to_vec()]);
     let mut r = replica();
     for frame in q.batch() {
