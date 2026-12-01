@@ -2,7 +2,7 @@
   "repository": "Vasysik/strata",
   "base": "202e42ebb6d316a8dd2879b2d46fdbaac43646af",
   "toolchain": "1.85.1",
-  "stage": "s1-stabilization-002-review",
+  "stage": "s1-stabilization-003-review",
   "agents": {
     "10": {
       "pr": 15,
@@ -10,7 +10,7 @@
     },
     "11": {
       "pr": 21,
-      "sha": "1f8cd1729dd325777b0009ddefebe4d3c0d0dbbb"
+      "sha": "6b811494027eb5a0c4e93044023c7908905c016d"
     },
     "00": {
       "pr": 22,
@@ -30,11 +30,11 @@
     },
     "04": {
       "pr": 13,
-      "sha": "32de19481f09fe77cf59cf5afc01abca2db4bf99"
+      "sha": "b0427f80cbcbb08ecb424a4a71b29832d716def9"
     },
     "05": {
       "pr": 24,
-      "sha": "832a665dd05bbcbe34b292f4cdba6e2dba982c39"
+      "sha": "735436ae6f8bd0640f9684768e5a03dc7411b6e6"
     },
     "06": {
       "pr": 18,
@@ -72,7 +72,7 @@
       "decay"
     ],
     "root_membership_lock": "A01 b10d1cf root still only foundation; staged real members terrain/history/architecture then decay, A01-owned Cargo-generated lock and exact new provenance; no fabricated roles",
-    "inventory_sha256": "14bd293795fbdf019cb4fa009fea22873c26ea2d04114ac34a3b94e90d872df5",
+    "inventory_sha256": "6c7d7c38febff1daefa5ae1732e6b871098d434686def44a1ff6302085a472b4",
     "inventory_count": 80,
     "source_review_status": "actual origin bytes audited; staged candidate not verified; full production closure missing"
   },
@@ -80,7 +80,7 @@
     "E1_spec": "7b3943802decec98a193af6ff5b1ecf5d3b71bec",
     "enabled": false
   },
-  "freeze": "Frozen review input; no new feature, format, seed or region changes. New SHA needs explicit reviewed successor and complete re-verification; never auto-follow heads. A11 must not mutate previous s1-stabilization-001.",
+  "freeze": "Frozen A00 successor review input (not yet executed); QA 001 and 002 immutable historical runs. No new feature, format, seed or region changes. New SHA needs explicitly reviewed successor and complete re-verification; never auto-follow heads.",
   "owner_paths": {
     "10": [
       "experiments/agent-10"
