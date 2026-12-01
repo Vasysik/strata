@@ -22,7 +22,7 @@ jobs:
       - name: Exact owner tree, actual lock diagnostic
         shell: bash
         run: |
-          set -uo pipefail
+          set -euo pipefail
           mkdir evidence
           cd subject
           test "$(git rev-parse HEAD)" = 3bb0cfb69bb3a7bd34a2f690eab409d9d7ed1566 || exit 1
@@ -31,10 +31,25 @@ jobs:
           cp Cargo.lock ../evidence/original-Cargo.lock
           rustc +1.85.1 -Vv > ../evidence/toolchain.txt
           fail=0
-          run() { local n="$1"; shift; "$@" > "../evidence/$n.log" 2>&1; local rc=$?; printf '%s\t%s\n' "$n" "$rc" >> ../evidence/status.tsv; if [[ $rc != 0 ]]; then fail=1; cat "../evidence/$n.log"; fi; }
+          run() { local n="$1" rc; shift; if "$@" > "../evidence/$n.log" 2>&1; then rc=0; else rc=$?; fi; printf '%s\t%s\n' "$n" "$rc" >> ../evidence/status.tsv; if [[ $rc != 0 ]]; then fail=1; cat "../evidence/$n.log"; fi; }
           run original-metadata cargo +1.85.1 metadata --locked --format-version 1
           run generate-lock cargo +1.85.1 generate-lockfile
-          if [[ -f Cargo.lock ]]; then cp Cargo.lock ../evidence/generated-Cargo.lock; fi
+          if grep -qx 
+          run generated-metadata cargo +1.85.1 metadata --locked --format-version 1
+          run build cargo +1.85.1 build --locked --workspace
+          run tests cargo +1.85.1 test --locked --workspace
+          run fmt cargo +1.85.1 fmt --all -- --check
+          run clippy cargo +1.85.1 clippy --locked --workspace --all-targets -- -D warnings
+          git diff --stat > ../evidence/diff-stat.txt
+          cd ../evidence
+          sha256sum * > SHA256SUMS
+          exit "$fail"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a01-owner-lock-diagnostic-3bb0cfb6
+          path: evidence/
+generate-lock\t0' ../evidence/status.tsv; then cp Cargo.lock ../evidence/generated-Cargo.lock; fi
           run generated-metadata cargo +1.85.1 metadata --locked --format-version 1
           run build cargo +1.85.1 build --locked --workspace
           run tests cargo +1.85.1 test --locked --workspace
