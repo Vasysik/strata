@@ -319,15 +319,29 @@ mod tests {
             layer: 0,
             epoch: 0,
         };
-        let w = world(frame, frame.origin, [1; 32], &[], &[], Some((&tile, [2; 32])))
-            .unwrap();
+        let w = world(
+            frame,
+            frame.origin,
+            [1; 32],
+            &[],
+            &[],
+            Some((&tile, [2; 32])),
+        )
+        .unwrap();
         let mut c = Controller::spawn(&w, V(5., 3., 5.)).unwrap();
         for _ in 0..100 {
             assert!(c.tick(&w, Input::default()));
         }
         assert!((c.position().1 - 1.).abs() < 0.001);
         assert!(matches!(
-            world(frame, frame.origin, [1; 32], &[], &[], Some((&tile, [3; 32]))),
+            world(
+                frame,
+                frame.origin,
+                [1; 32],
+                &[],
+                &[],
+                Some((&tile, [3; 32]))
+            ),
             Err(Error::SourceMismatch)
         ));
     }

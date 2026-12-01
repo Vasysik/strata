@@ -1,5 +1,5 @@
 //! Static 3D uniform-grid broad phase; sorted candidates preserve tie order.
-use super::{Solid, V, RADIUS, SKIN};
+use super::{Solid, RADIUS, SKIN, V};
 use std::collections::{BTreeMap, BTreeSet};
 
 type Cell = (i32, i32, i32);
@@ -58,11 +58,7 @@ impl Grid {
     pub(super) fn candidates(&self, p: V, d: V, h: f64, total: usize) -> Vec<usize> {
         let q = p + d;
         let r = RADIUS + SKIN;
-        let a = cell(V(
-            p.0.min(q.0) - r,
-            p.1.min(q.1) - SKIN,
-            p.2.min(q.2) - r,
-        ));
+        let a = cell(V(p.0.min(q.0) - r, p.1.min(q.1) - SKIN, p.2.min(q.2) - r));
         let b = cell(V(
             p.0.max(q.0) + r,
             p.1.max(q.1) + h + SKIN,
