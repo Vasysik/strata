@@ -12,6 +12,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: a11-s1-${{ github.ref }}
   cancel-in-progress: false
@@ -34,9 +35,26 @@ jobs:
           rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown
           python -m pip install playwright==1.51.0 pillow==11.1.0
           python -m playwright install --with-deps chromium firefox
+      - name: Download exact frozen A10 legacy artifact
+        if: ${{ hashFiles('tools/qa/candidates/004-approved.json') != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46737609755
+          name: a10-pr15-7a5521580a9bd46827551979e8a97fdab707c2a1-ubuntu-24.04
+          path: ${{ runner.temp }}/s1-external/legacy
+      - name: Download exact accepted A09 browser artifact
+        if: ${{ hashFiles('tools/qa/candidates/004-approved.json') != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46748978927
+          name: a09-eb5dce2-native-wasm-browser
+          path: ${{ runner.temp }}/s1-external/storage
       - name: Stage immutable sources and run dependency gates
         env:
           RUSTUP_TOOLCHAIN: '1.85.1'
+          S1_EXTERNAL_ARTIFACTS: ${{ runner.temp }}/s1-external
         run: |
           pins=tools/qa/s1-pins.json
           if [[ -f tools/qa/candidates/004-approved.json ]]; then pins=tools/qa/candidates/004-approved.json; fi

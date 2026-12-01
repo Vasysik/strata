@@ -95,17 +95,25 @@ for agent,entry in sorted(pins["agents"].items()):
     export(sha,paths)
 assert not any(p.is_symlink() for p in src.rglob("*")), "symlink in subject"
 # Base legacy sources are separate from semantic generator closure.
-base=pins["base"]
-subprocess.run(["git","-C",str(repo),"fetch","--no-tags","--depth=1","origin",base],check=True)
-assert subprocess.check_output(["git","-C",str(repo),"rev-parse","FETCH_HEAD"],text=True).strip()==base
-p=subprocess.Popen(["git","-C",str(repo),"archive",base,"prototype"],stdout=subprocess.PIPE)
-subprocess.run(["tar","-xf","-","-C",str(src)],stdin=p.stdout,check=True)
-p.stdout.close();assert p.wait()==0
+if pins.get("review_only",True):
+    base=pins["base"]
+    subprocess.run(["git","-C",str(repo),"fetch","--no-tags","--depth=1","origin",base],check=True)
+    assert subprocess.check_output(["git","-C",str(repo),"rev-parse","FETCH_HEAD"],text=True).strip()==base
+    p=subprocess.Popen(["git","-C",str(repo),"archive",base,"prototype"],stdout=subprocess.PIPE)
+    subprocess.run(["tar","-xf","-","-C",str(src)],stdin=p.stdout,check=True)
+    p.stdout.close();assert p.wait()==0
 target=work/"target";target.mkdir()
+if not pins.get("review_only",True):
+    for name in ("s1_staged.py","s1_records.rs","s1_nature.rs"):
+        assert (qa/name).read_bytes()==(src/"tools/qa"/name).read_bytes(), "executing QA differs from reviewed gate: "+name
+    # The reviewed workspace is authoritative; legacy prototype is not a semantic input.
+    assert policy.get("approved_workspace_sha")==pins["agents"]["01"]["sha"], "workspace approval mismatch"
+
 env=dict(os.environ,CARGO_TARGET_DIR=str(target),RUSTUP_TOOLCHAIN="1.85.1",CARGO_TERM_COLOR="never")
 def cargo(*args):return ["cargo","+1.85.1",*args]
 gate("toolchain",["rustc","+1.85.1","-Vv"])
 gate("core-locked",cargo("build","--locked","--workspace"),src,env=env)
+gate("core-tests",cargo("test","--locked","--workspace"),src,requires=("core-locked",),env=env)
 gate("core-fmt",cargo("fmt","--all","--","--check"),src,env=env)
 gate("core-clippy",cargo("clippy","--locked","--workspace","--all-targets","--","-D","warnings"),src,env=env)
 gate("nature-tests",cargo("test","--locked","--manifest-path","experiments/agent-03/Cargo.toml"),src,env=env)
@@ -198,7 +206,7 @@ def rust(source,output,libs,extra=()):
     return ["rustc","+1.85.1","--edition=2021","-L","dependency="+str(target/"debug/deps"),*[f"--extern={lib}={target}/debug/lib{lib}.rlib" for lib in libs],*extra,str(source),"-o",str(output)]
 gate("manifest-build",cargo("build","--locked","-p","strata-world","--bin","s1_manifest"),src,requires=("core-locked",),env=env)
 gate("source-clean-before-genesis",["git","-C",str(src),"diff","--exit-code"],requires=("manifest-build",))
-gate("manifest-cli", [str(target/"debug/s1_manifest"),"build",str(src),str(reviewed),str(genesis)],requires=("manifest-build","source-inventory","source-review","source-closure","workspace-members","independent-source-review","source-clean-before-genesis","core-fmt","core-clippy"))
+gate("manifest-cli", [str(target/"debug/s1_manifest"),"build",str(src),str(reviewed),str(genesis)],requires=("manifest-build","source-inventory","source-review","source-closure","workspace-members","independent-source-review","source-clean-before-genesis","core-tests","core-fmt","core-clippy"))
 gate("manifest", [str(target/"debug/s1_manifest"),"verify",str(src),str(reviewed),str(genesis)],requires=("manifest-cli",))
 # Call producer-owned APIs, preserving upstream errors and exact same-world files.
 a03=src/"experiments/agent-03"
@@ -253,9 +261,19 @@ if all(state[k]["status"]=="pass" for k in ("parcel","building-canonical","mater
         doc=json.loads(graph.read_text())
         selected=next(p for p in doc["epochs"][-1]["parcels"] if p["id"]==index["selected_parcel"])
         history_record=records/next(x["file"] for x in index["graphs"] if x["region"]==selected["region"])
-        handoff=json.loads((records/"handoff.json").read_text())
-        tiles=[records/f'tile-{x["chunk"][0]}-{x["chunk"][1]}-1.bin' for x in handoff["engineered_tiles"]]
-        gate("materials",[sys.executable,str(a06/"integration/build_package.py"),str(graph),str(records/"handoff.json"),str(building/"building.c1"),str(records/"selected-terrain-query.bin"),str(records/"selected-parcel.bin"),str(history_record),str(manifest),str(generator),str(params),str(work/"a06-bridge/visual-seed"),str(materials),"--exposure","850","--tiles",*map(str,tiles)],a06,env=env)
+        tile_rows=list(csv.DictReader((building/"terrain-tiles.csv").read_text().splitlines()))
+        assert tile_rows and len(tile_rows)==len({(r["chunk_x"],r["chunk_z"]) for r in tile_rows})
+        tiles=[]
+        for row in tile_rows:
+            name=row["record"]
+            assert Path(name).name==name and re.fullmatch(r"[a-f0-9]{64}",row["source_hash"])
+            tile=building/name
+            assert tile.is_file() and not tile.is_symlink()
+            tiles.append(tile)
+        # 850 is an explicit reviewed visual exposure proxy, never a climate/seed override.
+        exposure=review.get("visual_review",{}).get("exposure")
+        assert type(exposure) is int and 0<=exposure<=1000, "A00 visual exposure review missing"
+        gate("materials",[sys.executable,str(a06/"integration/build_package.py"),str(graph),str(records/"handoff.json"),str(building/"building.c1"),str(records/"selected-terrain-query.bin"),str(records/"selected-parcel.bin"),str(history_record),str(manifest),str(generator),str(params),str(work/"a06-bridge/visual-seed"),str(materials),"--exposure",str(exposure),"--route-dir",str(building),"--tiles",*map(str,tiles)],a06,env=env)
     except Exception as e:
         state["materials"]={"status":"fail","error":str(e)};save()
 else:gate("materials",requires=("parcel","building-canonical","material-bridge","material-query-match"))
@@ -295,7 +313,11 @@ a10producer=work/"a10-producer";site=evidence/"s1-browser"
 if all(state[k]["status"]=="pass" for k in ("renderer-package","materials","parcel","route-parity","a10-projector")):
     gate("a10-prepare",[sys.executable,str(a10/"prepare-s1.py"),str(manifest),str(generator),str(params),str(render),str(building),str(records/"selected-parcel.bin"),str(history_record),str(graph),str(records/"handoff.json"),str(materials),str(work/"s1-project"),str(a07/"web/scene.mjs"),str(wasm),str(producers),str(a10producer)],a10,env=env)
 else:gate("a10-prepare",requires=("renderer-package","materials","parcel","continuous-route","a10-projector"))
-gate("browser-package",["node",str(a10/"stage-s1.mjs"),str(a10producer),str(site)],src,requires=("a10-prepare",))
+# A10 requires the two immutable reviewed artifacts, and verifies all copied bytes itself.
+external=Path(os.environ.get("S1_EXTERNAL_ARTIFACTS",str(work/"missing-external"))).resolve()
+legacy=external/"legacy"/"legacy-site"
+storage=external/"storage"/"site"
+gate("browser-package",["node",str(a10/"stage-s1.mjs"),str(a10producer),str(site),str(legacy),str(storage)],src,requires=("a10-prepare",))
 # A10 requires a measured keyboard/mouse replay for this exact route. A07's
 # controller-waypoint CSV is not a browser input sequence; never fabricate it.
 route_inputs=building/"route-inputs.json"
