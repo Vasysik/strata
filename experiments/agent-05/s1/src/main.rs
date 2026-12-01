@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 
 use strata_a02::c1 as render;
 use strata_a07_controller::{c1 as physics, scene as sim, Input};
+use strata_architecture::{project, Output};
 use strata_core::{commitment, hex, Hash, Manifest};
 use strata_math::{Grid, Vec3};
-use strata_architecture::{project, Output};
 use strata_world::{grid_id, records as rec, ChunkKey};
 
 type Cm = [i64; 3];
@@ -674,7 +674,11 @@ fn walk(
             if p.name.starts_with("road-roof") || p.name.starts_with("roof-road") {
                 report.roof = reason;
                 fs::write(dir.join("roof-route-status.txt"), &report.roof).map_err(err)?;
-                fs::write(dir.join("basement-route-status.txt"), "NOT RUN: roof route did not return to road\n").map_err(err)?;
+                fs::write(
+                    dir.join("basement-route-status.txt"),
+                    "NOT RUN: roof route did not return to road\n",
+                )
+                .map_err(err)?;
                 return Ok(report);
             }
             if p.name.starts_with("road-basement") || p.name.starts_with("basement-road") {
