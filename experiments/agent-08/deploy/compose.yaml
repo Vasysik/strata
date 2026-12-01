@@ -1,0 +1,53 @@
+# Linux local lab only: each process has its own container and port.
+# Host networking deliberately keeps Rust/TURN bound to 127.0.0.1.
+# No production TLS, real independent hosts or public exposure.
+services:
+  node-a:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    network_mode: host
+    command: ["8081", "${WORLD_ID:?set WORLD_ID}"]
+    environment:
+      A08_FEDERATION_PORT: "8082"
+      A08_FEDERATION_KEY: "${A08_FEDERATION_KEY:?generate a local random key}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  node-b:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    network_mode: host
+    command: ["8082", "${WORLD_ID:?set WORLD_ID}"]
+    environment:
+      A08_FEDERATION_PORT: "8081"
+      A08_FEDERATION_KEY: "${A08_FEDERATION_KEY:?generate a local random key}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  turn:
+    image: coturn/coturn:4.6.3
+    network_mode: host
+    command:
+      - "-n"
+      - "--listening-ip=127.0.0.1"
+      - "--relay-ip=127.0.0.1"
+      - "--listening-port=3478"
+      - "--min-port=49160"
+      - "--max-port=49200"
+      - "--realm=strata-a08.local"
+      - "--lt-cred-mech"
+      - "--user=${TURN_USER:?set TURN_USER}:${TURN_PASSWORD:?generate a local password}"
+      - "--fingerprint"
+      - "--no-tls"
+      - "--no-dtls"
+      - "--no-cli"
+      - "--no-multicast-peers"
+      - "--allow-loopback-peers"
+      - "--no-tcp-relay"
+      - "--total-quota=24"
+      - "--user-quota=12"
+      - "--log-file=stdout"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
