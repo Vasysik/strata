@@ -4,10 +4,10 @@ on:
     branches: [main]
     paths:
       - 'tools/qa/s1_staged.py'
-      - 'tools/qa/s1-pins.json'
       - 'tools/qa/candidates/004-approved.json'
       - 'tools/qa/s1_records.rs'
       - 'tools/qa/s1_nature.rs'
+      - 'tools/qa/check_004_approval.py'
       - '.github/workflows/a11-s1.yml'
   workflow_dispatch:
 permissions:
@@ -25,6 +25,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Require explicit approved 004 (no historical fallback)
+        run: |
+          mkdir -p evidence
+          python3 tools/qa/check_004_approval.py tools/qa/candidates/004-approved.json evidence/approval.json
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -36,7 +40,6 @@ jobs:
           python -m pip install playwright==1.51.0 pillow==11.1.0
           python -m playwright install --with-deps chromium firefox
       - name: Download exact frozen A10 legacy artifact
-        if: ${{ hashFiles('tools/qa/candidates/004-approved.json') != '' }}
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
@@ -44,7 +47,6 @@ jobs:
           name: a10-pr15-7a5521580a9bd46827551979e8a97fdab707c2a1-ubuntu-24.04
           path: ${{ runner.temp }}/s1-external/legacy
       - name: Download exact accepted A09 browser artifact
-        if: ${{ hashFiles('tools/qa/candidates/004-approved.json') != '' }}
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
@@ -56,9 +58,7 @@ jobs:
           RUSTUP_TOOLCHAIN: '1.85.1'
           S1_EXTERNAL_ARTIFACTS: ${{ runner.temp }}/s1-external
         run: |
-          pins=tools/qa/s1-pins.json
-          if [[ -f tools/qa/candidates/004-approved.json ]]; then pins=tools/qa/candidates/004-approved.json; fi
-          python tools/qa/s1_staged.py "$pins" "$RUNNER_TEMP/s1" evidence
+          python tools/qa/s1_staged.py tools/qa/candidates/004-approved.json "$RUNNER_TEMP/s1" evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:
