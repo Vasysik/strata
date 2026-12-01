@@ -1,5 +1,7 @@
 """Stage the actual A04 artifact for A05, with no synthetic fallback."""
 import argparse
+import csv
+import shutil
 import json
 from pathlib import Path
 import re
@@ -29,7 +31,41 @@ def point(value):
         raise ValueError("invalid C1 coordinates")
     return value
 
-def prepare(src, manifest):
+def terrain_records(root, manifest, required, staging):
+    if (root / "manifest.bin").read_bytes() != manifest:
+        raise ValueError("A03 manifest differs from A04/A01")
+    if len(required) > 64:
+        raise ValueError("A07 scene tile budget exceeded")
+    found = {}
+    seen = set()
+    for region in ("west","east"):
+        for layer in (0,1):
+            bin_path = root / f"{region}-{layer}.bin"
+            csv_path = root / f"{region}-{layer}.csv"
+            if bin_path.stat().st_size != 1600*1057 or csv_path.stat().st_size > 2_000_000:
+                raise ValueError("A03 region record length mismatch")
+            raw = bin_path.read_bytes()
+            with csv_path.open(newline="") as stream:
+                rows = list(csv.DictReader(stream))
+            if len(rows) != 1600:
+                raise ValueError("A03 region record count mismatch")
+            for i,row in enumerate(rows):
+                key = (int(row["cx"]),int(row["cz"]),layer)
+                if key in seen:
+                    raise ValueError("duplicate A03 tile")
+                seen.add(key)
+                if key[:2] not in required:
+                    continue
+                name = f"tile-{key[0]}-{key[1]}-{layer}.bin"
+                record = raw[i*1057:(i+1)*1057]
+                digest = checked_hex(row["hash"],32)
+                (staging/name).write_bytes(record)
+                found[key] = (name,digest,record)
+    if set(found) != {(x,z,l) for x,z in required for l in (0,1)}:
+        raise ValueError("missing actual A03 route/parcel terrain tile")
+    return found
+
+def prepare(src, manifest, terrain, staging):
     history = load(src / "history.json")
     handoff = load(src / "handoff.json")
     records = load(src / "records.json")
@@ -82,6 +118,17 @@ def prepare(src, manifest):
         raise ValueError("approach not anchored to historical road")
     if path[-1][::2] != entry[::2] or abs(path[-1][1] - entry[1]) > 5:
         raise ValueError("approach not connected to selected entrance")
+    required = set()
+    for x,_,z in path:
+        for dx in (-30,0,30):
+            for dz in (-30,0,30):
+                required.add(((x+dx)//10000,(z+dz)//10000))
+    for x in range((lo[0]-30)//10000,(hi[0]+30)//10000+1):
+        for z in range((lo[2]-30)//10000,(hi[2]+30)//10000+1):
+            required.add((x,z))
+            if len(required)>64:
+                raise ValueError("parcel exceeds scene budget")
+    selected = terrain_records(terrain,manifest,required,staging)
     lines = [
         f"world {world}",
         f"parcel {pid} {checked_hex(records['parcel_hash'],32)}",
@@ -90,24 +137,29 @@ def prepare(src, manifest):
         f"natural_y {natural}",
     ]
     lines.extend("point " + " ".join(map(str,p)) for p in path)
-    for field, kind, hash_field, max_count in [
-        ("tiles","tile","hash",512),
-        ("grade_bodies","grade","sha256",4096),
-    ]:
-        entries = records[field]
-        if not isinstance(entries,list) or not 1 <= len(entries) <= max_count:
-            raise ValueError(f"missing/oversize {field}")
-        for e in entries:
-            name = filename(e["file"])
-            if not (src / name).is_file():
-                raise ValueError(f"producer record missing: {name}")
-            lines.append(f"{kind} {name} {checked_hex(e[hash_field],32)}")
+    for entry in records["tiles"]:
+        name = filename(entry["file"])
+        match = [v for v in selected.values() if v[0] == name]
+        if len(match)!=1 or match[0][1]!=checked_hex(entry["hash"],32) or match[0][2]!=(src/name).read_bytes():
+            raise ValueError("A03 and A04 parcel tile bytes/hash disagree")
+    for _,(name,digest,_) in sorted(selected.items()):
+        lines.append(f"tile {name} {digest}")
+    entries=records["grade_bodies"]
+    if not isinstance(entries,list) or not 1<=len(entries)<=4096:
+        raise ValueError("missing A04 grade bodies")
+    for e in entries:
+        name=filename(e["file"])
+        shutil.copyfile(src/name,staging/name)
+        lines.append(f"grade {name} {checked_hex(e['sha256'],32)}")
+    for name in ("selected-parcel.bin",filename(graph["file"])):
+        shutil.copyfile(src/name,staging/name)
     return "\n".join(lines)+"\n"
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("a04_artifact",type=Path,help="A04 build.sh output directory")
     parser.add_argument("--manifest-dir",type=Path,required=True,help="A01 manifest tool output")
+    parser.add_argument("--terrain",type=Path,required=True,help="A03 full engineered region artifact")
     parser.add_argument("--out",type=Path,required=True)
     args = parser.parse_args()
     src=args.a04_artifact.resolve()
@@ -118,11 +170,13 @@ def main():
     out.mkdir(parents=True,exist_ok=True)
     manifest=shared/"manifest.bin"
     index=out/"handoff.tsv"
-    index.write_text(prepare(src,manifest.read_bytes()),encoding="ascii")
+    staging=out/"inputs"
+    staging.mkdir()
+    index.write_text(prepare(src,manifest.read_bytes(),args.terrain.resolve(),staging),encoding="ascii")
     cargo=Path(__file__).resolve().with_name("Cargo.toml")
     cmd=["cargo","+1.85.1","run","--locked","--release","--manifest-path",str(cargo),"--",
          str(manifest),str(shared/"S1-GENERATOR-v1.txt"),str(shared/"S1-PARAMS-v1.txt"),
-         str(src),str(index),str(out)]
+         str(staging),str(index),str(out)]
     result=subprocess.run(cmd,check=False)
     if result.returncode:
         raise SystemExit(result.returncode)
