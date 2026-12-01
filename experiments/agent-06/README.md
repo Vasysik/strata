@@ -4,7 +4,7 @@ Scope: P5-01, P5-02, P5-09; partial P5-08. Issue #7. This is a dependency-free e
 
 ## Reproduce
 
-From repository root, with Rust/Cargo (edition 2021; Rust >=1.63 for array::from_fn):
+From repository root, with Rust/Cargo (edition 2021; Rust >=1.88 for slice::as_chunks):
 ```sh
 cd experiments/agent-06
 cargo test --locked
@@ -26,8 +26,8 @@ Use --no-sandbox only in a disposable isolated CI runner; otherwise omit it. Ins
 ## Inputs and outputs / proposed handoff
 
 - Input: visual seed u64 (not world ID), material, age 0..300 years, moisture/exposure/maintenance 0..1000, abandonment boolean. Invalid values rejected before allocation. Scenario array exactly three rows. Age saturates at 100 for the visual score. Scores are heuristic, not engineering calculations.
-- Output: fixed 408 x 204 atlas, 6 columns (Concrete, PanelJoint, Asphalt, Steel, Glass, Paint), 3 rows. 64x64 texel interiors with 2-pixel periodic gutters, 68px stride. RGBA8 opaque albedo, row-major top-left origin, plus R8 roughness (0 smooth, 255 rough). Total raw payload 416160 bytes. Use nearest-neighbor and tile-local repeat; no unrestricted whole-atlas repeat, no mipmap claim. PPM/PGM for inspection, raw files for upload, embedded offline HTML.
-- Same seed and material across rows preserves the spatial pattern while decay parameters change. Integer hash and arithmetic with explicit wrapping only in visual hash. VISUAL_VERSION=1. Hash is not cryptographic or canonical. Production adapter must derive visual seed from A01-approved semantic IDs/world version with a distinct visual stage, not mesh order.
+- Output: fixed 408 x 204 atlas, 6 columns (Concrete, PanelJoint, Asphalt, Steel, Glass, Paint), 3 rows. 64x64 texel interiors with 2-pixel periodic gutters, 68px stride. RGBA8 sRGB opaque albedo, row-major top-left origin, plus R8 linear roughness (0 smooth, 255 rough). Total raw payload 416160 bytes. Use nearest-neighbor and tile-local repeat; no unrestricted whole-atlas repeat, no mipmap claim. PPM/PGM for inspection, raw files for upload, embedded offline HTML.
+- Same seed and material across rows preserves the spatial pattern while decay parameters change. Integer hash and arithmetic with explicit wrapping only in visual hash. VISUAL_VERSION=2 (runoff, fading and registry revision; previous visual hashes intentionally change). Hash is not cryptographic or canonical. Production adapter must derive visual seed from A01-approved semantic IDs/world version with a distinct visual stage, not mesh order.
 - A02: propose tile_origin and dimensions, albedo/roughness channels, renderer-owned lighting/fog. No shader/mesh changes here; color-space and physical UV scale to be agreed (preview colors are display RGB; do not assume linear light).
 - A04: history supplies construction age, maintenance and abandonment; environment supplies moisture/exposure. No independent invented historical timeline.
 - A05: OpeningEvent is explicit input to opening_variant; None remains intact regardless of material score. This is a boundary illustration, not canonical event encoding, validation, structural simulation or collision geometry. A05 owns mesh/collider variants; authoritative events must come from agreed history/architecture contracts.
@@ -35,8 +35,41 @@ Use --no-sandbox only in a disposable isolated CI runner; otherwise omit it. Ins
 
 ## Validation / status
 
-Tests cover invalid ranges, saturating monotonic age, maintenance and dry surfaces, fixed output size and alpha, seed reproducibility/variation, row order independence, periodic gutters and explicit semantic state, and HTML embedding. Local environment has no cargo/rustc; tests and screenshot generation are **not executed**. A11 requested to run native, WASM compile, repeat comparison and actual Chromium screenshot. WASM compile is not native/WASM byte equivalence; that requires an actual WASM execution harness after A01 contract. No production acceptance, performance claim or art approval.
+Previous exact head e46edb3468a8ac3168e3a3aeceeb8f7a4b04b425: [A11 run](https://github.com/Vasysik/strata/actions/runs/46730327371/job/142939595259), six tests, native build, WASM library build and raw atlas repeat succeeded; fmt and strict clippy failed. [Actual prior artifact](https://github.com/Vasysik/strata/actions/runs/46730327371/artifacts/15533910941). The observed rustfmt diff has been applied; both chunks_exact(4) lints replaced with as_chunks::<4>(). New changes need fresh CI.
+
+Tests cover invalid ranges, saturating monotonic age, maintenance and dry surfaces, fixed output size and alpha, seed reproducibility/variation, row order independence, periodic gutters and explicit semantic state, and HTML embedding. Local environment has no cargo/rustc and DNS access to GitHub is unavailable; new tests and screenshot generation are **not executed locally**. A11 requested to run native, WASM compile, repeat comparison and actual Chromium screenshot. WASM compile is not native/WASM byte equivalence; that requires an actual WASM execution harness after A01 contract. No production acceptance, performance claim or art approval.
 
 Known limitations: no normals/height/AO, physical scale mapping, temporal weather simulation, structural collapse, vegetation/props or real 3D integration; directional streak fields and repeating tiles may show visual repetition. Glass is opaque in this fixture; renderer determines transmissive policy. No runtime GPU benchmarks. No migration or rollback required: isolated directory can be reverted without affecting prototype.
 
 Next: validate CI and inspect real preview, agree A02/A05/A04 contracts, then add a separate production adapter PR after A00 accepts the workspace and interfaces. P5-03/04/05/06/07/10/11/13 remain open.
+
+
+## Iteration 2: C1 art-gallery adapter (P5-01/02/06/08/09/10/11, experimental)
+
+C1 section 3 type 8: explicit u16 IDs 1 Concrete, 2 PanelJoint, 3 Asphalt, 4 Steel, 5 Glass, 6 Paint; zero and unknown rejected. Atlas columns = ID - 1. Fixed 408×204 RGBA8 sRGB and R8 linear roughness, nearest sampling in 64×64 interior with 2px gutters. No alpha holes, mipmap or collision changes. A01 owns common MaterialId and stage 0x80000001 render-only sample; pass its approved visual sample as seed in S1. Current CLI seed 42 is fixture-only. A02 owns UV and renderer, gallery uses a 2.5m tile solely for review, not a production scale decision. VISUAL_VERSION=2 changes old cosmetic hashes intentionally.
+
+New Rust output environment.csv (vegetation/cloud/fog/rain, each 0..1000). These are deterministic heuristic *render-only* proxies, not dynamic weather simulation or canonical historical events. Gallery vegetation is bounded decorative crossed triangles along ground perimeter, not physical blockers. Static rain overlay is switchable, no motion required; fog and cloud preview are switchable. No structural geometry is removed without A05's explicit event/plan. P5-03/04 remain open until real plan changes, portal/collider consistency and A07 traversal.
+
+### Build comparative gallery with producer data
+
+Use separate checked-out directories at these exact historical experiment SHAs (not moving heads): A04 ccb8ffa5f021a6d82226cf12fa5c37c69d3598a0, A05 0210df76a9f3f9566eaf3551da5a116e5cdcbbbb. The legacy outputs are not C1 canonical records. Example from a clone of Vasysik/strata; no checkout of someone else's working branch:
+```sh
+git worktree add --detach /tmp/strata-a04 ccb8ffa5f021a6d82226cf12fa5c37c69d3598a0
+git worktree add --detach /tmp/strata-a05 0210df76a9f3f9566eaf3551da5a116e5cdcbbbb
+cargo run --locked --release --manifest-path /tmp/strata-a04/experiments/agent-04/Cargo.toml -- json > /tmp/a04-history.json
+cargo run --locked --release --manifest-path /tmp/strata-a05/experiments/agent-05/Cargo.toml -- /tmp/a05-buildings
+cd experiments/agent-06
+python3 gallery.py /tmp/a04-history.json /tmp/a05-buildings/parcel-102/building.obj /tmp/a06-gallery --ages 1 35 70 --moisture 750 --exposure 850
+python3 capture_gallery.py /tmp/a06-gallery/index.html /tmp/a06-gallery/screens
+```
+Capture requires Python Playwright + Chromium installed (A11 CI). It checks actual WebGL pixels and page errors before saving comparison.png, neutral.png, reverse-angle.png. If history has no surviving panel event, fail explicitly instead of substituting synthetic history.
+
+Gallery reads real A04 snapshot maintenance and final decay signal, checks predecessor lineage, and passes three explicit age labels and environment inputs to Rust. Age labels, moisture and exposure are review parameters, not inferred epoch durations or actual A03 climate. It uses actual A05 exported OBJ triangles, maps legacy concrete/metal balcony-rail groups to IDs 1/4 (as the pinned exporter omits material IDs), and adds only display asphalt ground/vegetation. No new building generator; no filled windows or invented structural damage. The A04 legacy event ID is NOT A05 parcel-102: this is a controlled comparison with one geometry and a separate real history, not a verified canonical parcel join. Source input SHA-256 values displayed in gallery. Actual C1 integration must match same history/parcel/building IDs and source hashes; request exact shared exports from A04/A05 and A01-approved visual sample.
+
+Output /tmp/a06-gallery/index.html is self-contained with real generated bytes and mesh; no external libraries/network, relative assets not needed. It can be staged as experiments/a06/index.html by HQ after A11 review, not deployed from this branch. WebGL2 only; unsupported is explicit. No FPS claims or production renderer replacement. Old flat preview.html remains for A11 compatibility and shows the same generated input bytes.
+
+### Acceptance status
+- P5-01/02/09: improved implementation, new CI required.
+- P5-06/10/11: bounded experimental cosmetic controls and browser rendering, no performance/transition acceptance yet.
+- P5-03/04/05/07/13: still open. No completed common backlog tasks.
+- Actual screenshots for this revision still require the producer builds and A11 run. Do not present this source or previous screenshots as latest gallery evidence.
