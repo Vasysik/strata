@@ -178,6 +178,13 @@
       const m={kind:8,region,round:hex(crypto.getRandomValues(new Uint8Array(16))),request:0,cursor:null,expected:null};
       this.ledger.start(m,"pull");this.emit(m);
     }
+    async restart(m){
+      const key=m.region.join(","),n=(this.restarts.get(key)||0)+1;
+      this.restarts.set(key,n);
+      if(n>3){this.onState?.("degraded",m.region);return;}
+      await new Promise(resolve=>setTimeout(resolve,100+Math.floor(Math.random()*150)));
+      await this.pull(m.region);
+    }
     async next(m,s){
       if(s.degraded){this.ledger.finish(m.round);this.onState?.("degraded",m.region);return;}
       const wants=await this.storage.wants(m.region,s.offered);
@@ -217,10 +224,8 @@
       }else if(m.kind===9){
         const s=this.ledger.page(m,"pull");
         if(!s){
-          const key=m.region.join(","),n=(this.restarts.get(key)||0)+1;this.restarts.set(key,n);
-          if(n>3||m.flags&4){this.onState?.("degraded",m.region);return;}
-          await new Promise(resolve=>setTimeout(resolve,100+Math.floor(Math.random()*150)));
-          await this.pull(m.region);return;
+          if(m.flags&4){this.onState?.("degraded",m.region);return;}
+          await this.restart(m);return;
         }
         await this.next(m,s);
       }else if(m.kind===10){
@@ -263,14 +268,19 @@
         const payload=await signReceipt(receipt,{world:this.world,issuer:this.localKey,recipient:this.remoteKey,recipientNonce:this.remoteNonce,issuerNonce:this.localNonce},this.privateKey);
         this.ledger.receipt(receipt,"pull");
         check(this.send(12,payload),"receipt backpressure");
-        if(entries.some(e=>e.persistence!==1)){this.ledger.finish(m.round);this.onState?.("degraded",m.region);return;}
+        if(entries.some(e=>e.persistence!==1)){
+          this.ledger.finish(m.round);
+          if(entries.every(e=>e.persistence===1||e.reason===6||e.reason===7))await this.restart(m);
+          else this.onState?.("degraded",m.region);
+          return;
+        }
         await this.next(m,s);
       }else if(m.kind===12){
         const s=this.ledger.get(m,"serve");
         check(s.phase==="batch"&&m.request===s.number,"receipt context");
         const verified=await verifyReceipt(encode(m),{world:this.world,issuer:this.remoteKey,recipient:this.localKey,recipientNonce:this.localNonce,issuerNonce:this.remoteNonce,operatorGroups:this.groups,round:m.round,request:m.request,region:s.region,lastCounter:this.ledger.counters.serve,entries:s.requested});
         this.ledger.receipt(verified,"serve");this.onReceipt?.(verified);
-        if(!s.more&&!s.offered.length)this.ledger.finish(m.round);
+        if(verified.entries.some(e=>e.persistence!==1)||!s.more&&!s.offered.length)this.ledger.finish(m.round);
       }else fail("unsupported kind");
     }
     close(){this.closed=true;this.ledger.rounds.clear();}
