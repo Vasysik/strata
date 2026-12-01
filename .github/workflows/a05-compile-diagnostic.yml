@@ -1,7 +1,10 @@
 name: A05 exact-head compile diagnostic
 on:
-  push:
-    branches: [work/a05-panel-nine]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experiments/agent-05/**'
+      - '.github/workflows/a05-compile-diagnostic.yml'
 permissions:
   contents: read
 concurrency:
@@ -9,11 +12,13 @@ concurrency:
   cancel-in-progress: true
 jobs:
   compile:
+    if: github.head_ref == 'work/a05-panel-nine'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Stage immutable dependency files for compile only
         shell: bash
