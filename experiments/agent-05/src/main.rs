@@ -6,7 +6,7 @@ fn floor_svg(p:&BuildingPlan,f:i32)->String {
     let mut svg=format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-180 -440 {} 1770"><rect x="-180" y="-440" width="{}" height="1770" fill="#222222"/><text x="0" y="-350" fill="white" font-size="55">Parcel {} / floor {}</text>"##,width+360,width+360,p.site.parcel,f);
     for r in p.rooms.iter().filter(|r|r.bounds.min[2]==f*FLOOR) {
         let [x,y,_]=r.bounds.min; let [a,b,_]=r.bounds.max;
-        let color=match r.kind {"corridor"|"stair_landing"=>"##828b88","balcony"=>"##59666a","roof"|"roof_access"=>"##828282",_=>"##b9b9b9"};
+        let color=match r.kind {"corridor"|"stair_landing"=>"#828b88","balcony"=>"#59666a","roof"|"roof_access"=>"#828282",_=>"#b9b9b9"};
         write!(svg,r##"<rect x="{x}" y="{y}" width="{}" height="{}" fill="{color}"/><text x="{}" y="{}" font-size="26" fill="#222222">{}</text>"##,a-x,b-y,x+10,y+42,r.kind).unwrap();
     }
     for s in p.solids.iter().filter(|s|s.bounds.min[2]<=z&&z<s.bounds.max[2]) {
@@ -15,7 +15,7 @@ fn floor_svg(p:&BuildingPlan,f:i32)->String {
     }
     for o in p.openings.iter().filter(|o|o.bounds.min[2]<=z&&z<o.bounds.max[2]) {
         let [x,y,_]=o.bounds.min; let [a,b,_]=o.bounds.max;
-        let color=if o.kind=="door" {"##e6b66e"}else{"##83c6d5"};
+        let color=if o.kind=="door" {"#e6b66e"}else{"#83c6d5"};
         write!(svg,r##"<rect x="{x}" y="{y}" width="{}" height="{}" fill="{color}"/>"##,a-x,b-y).unwrap();
     }
     // Draw the whole physical stair projection, including treads outside the slice.
@@ -29,7 +29,7 @@ fn export(p:&BuildingPlan,out:&Path)->Result<(),Box<dyn std::error::Error>> {
     validate(p)?;
     let dir=out.join(format!("parcel-{}",p.site.parcel));fs::create_dir_all(&dir)?;
     let mesh=p.mesh();
-    let mut obj=String::from("## A05 fixture, meters, Y up. Component IDs preserved.\n");
+    let mut obj=String::from("# A05 fixture, meters, Y up. Component IDs preserved.\n");
     for [x,y,z] in mesh.vertices { writeln!(obj,"v {:.2} {:.2} {:.2}",x as f64/100.0,z as f64/100.0,-(y as f64)/100.0)?; }
     for (i,(id,_material)) in mesh.components.iter().enumerate() {
         writeln!(obj,"g {}",id.replace('/',"_"))?;
