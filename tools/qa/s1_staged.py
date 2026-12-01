@@ -19,7 +19,7 @@ qa=Path(__file__).resolve().parent
 evidence.mkdir(parents=True,exist_ok=True)
 work.mkdir(parents=True,exist_ok=False)
 shutil.copyfile(pins_file,evidence/"pins.json")
-assert pins["candidate"]=="s1-stabilization-001"
+assert re.fullmatch(r"s1-stabilization-[0-9]{3}",pins["candidate"])
 (evidence/"candidate-id.txt").write_text(pins["candidate"]+" "+hashlib.sha256(pins_file.read_bytes()).hexdigest()+"\n")
 (evidence/"qa-execution.json").write_text(json.dumps({k:os.environ.get(k) for k in ("GITHUB_SHA","GITHUB_RUN_ID","GITHUB_RUN_ATTEMPT","GITHUB_WORKFLOW_SHA")},indent=2))
 state={}
@@ -59,6 +59,8 @@ for agent,entry in sorted(pins["agents"].items()):
         paths=["Cargo.toml","Cargo.lock","rust-toolchain.toml","crates","experiments/agent-01"]
     elif agent=="00":
         paths=["docs/coordination","experiments/agent-00"]
+    elif agent=="03":
+        paths=["experiments/agent-03","crates/strata-terrain"]
     elif agent=="04":
         paths=["experiments/agent-04","crates/strata-history"]
     else:
@@ -94,6 +96,7 @@ def owner(path):
     parts=Path(path).parts
     if parts[0]=="docs":return "00"
     if parts[0]=="experiments":return parts[1][-2:]
+    if parts[:2]==("crates","strata-terrain"):return "03"
     if parts[:2]==("crates","strata-history"):return "04"
     return "01"
 def semantic(path):
@@ -159,6 +162,7 @@ gate("nature-adapter",rust(a03/"integration/lib.rs",adapter,libs,("--crate-type"
 gate("nature-probe-build",rust(qa/"s1_nature.rs",work/"natural-probe",libs+["strata_a03_c1"],("-C","opt-level=2")),requires=("nature-adapter",))
 gate("natural-seam",["/usr/bin/time","-v",str(work/"natural-probe"),str(manifest),str(evidence)],requires=("manifest","nature-probe-build"))
 # A04 needs A01 membership and committed lock. Check actual package independently.
+gate("terrain-crate",cargo("test","--locked","-p","strata-terrain"),src,requires=("core-locked",),env=env)
 gate("history-crate",cargo("test","--locked","-p","strata-history"),src,requires=("core-locked",),env=env)
 records=evidence/"history"
 gate("history",["bash",str(a04/"s1/build.sh"),str(records),str(genesis),str(src),str(reviewed)],src,requires=("manifest","natural-seam","history-crate"),env=env)
@@ -178,11 +182,10 @@ gate("building-fmt",cargo("fmt","--manifest-path",str(a05/"Cargo.toml"),"--","--
 gate("building-clippy",cargo("clippy","--locked","--manifest-path",str(a05/"Cargo.toml"),"--all-targets","--","-D","warnings"),src,env=env)
 gate("building-tests",cargo("test","--locked","--manifest-path",str(a05/"Cargo.toml")),src,env=env)
 building=evidence/"building"
-# A05 currently reads the legacy artifact names. Aliases must be identical bytes,
-# outside the committed source tree, verified against official commitments.
+# A05 pinned bridge consumes the official canonical artifact names.
 if state["manifest"]["status"]=="pass":
-    for old,new in (("S1-GENERATOR-v1.txt",generator),("S1-PARAMS-v1.txt",params)):
-        shutil.copyfile(new,genesis/old);assert (genesis/old).read_bytes()==new.read_bytes()
+    assert generator.name=="generator.txt" and params.name=="params.txt"
+    # The pinned producer now consumes canonical filenames; no aliases.
 gate("building-route",[sys.executable,str(a05/"from_a04.py"),str(records),"--manifest-dir",str(genesis),"--terrain",str(terrain),"--out",str(building)],src,requires=("engineered-terrain","building-build","building-fmt","building-clippy","building-tests"),env=env)
 gate("building-canonical",[str(work/"records-probe"),"building",str(manifest),str(records),str(building)],requires=("building-route","records-probe-build"),stdout=evidence/"building-hash.tsv")
 gate("material-bridge",["bash",str(a06/"integration/build-seed.sh"),str(src),str(work/"a06-bridge")],requires=("core-locked",),env=env)
@@ -228,11 +231,17 @@ else:gate("a10-prepare",requires=("renderer-package","materials","parcel","conti
 gate("browser-package",["node",str(a10/"stage-s1.mjs"),str(a10producer),str(site)],src,requires=("a10-prepare",))
 # A10 requires a measured keyboard/mouse replay for this exact route. A07's
 # controller-waypoint CSV is not a browser input sequence; never fabricate it.
+route_inputs=building/"route-inputs.json"
 for browser in ("chromium","firefox"):
-    gate("browser-route-"+browser,requires=("browser-package",))
-    if state["browser-package"]["status"]=="pass":
-        state["browser-route-"+browser]["reason"]="exact physical browser input replay missing; A10/A07 must derive and verify it"
-state["scope"]={"status":"blocked","reason":"offline acceptance requires actual browser route; connected acceptance additionally requires A08/A09"}
+    if state["browser-package"]["status"]=="pass" and route_inputs.is_file():
+        gate("browser-route-"+browser,[sys.executable,str(a10/"s1-smoke.py"),str(site),str(route_inputs),str(evidence/("browser-"+browser)),"--browser",browser],requires=("browser-package","renderer-browser","continuous-route"))
+    else:
+        gate("browser-route-"+browser,requires=("browser-package",))
+        if state["browser-package"]["status"]=="pass":
+            state["browser-route-"+browser]["reason"]="exact producer physical browser input replay missing; A10/A07 must derive and verify it"
+offline=all(g["status"]=="pass" for g in state.values())
+state["scope"]={"status":"pass" if offline else "blocked","offline_accepted":offline,"connected_accepted":False,"reason":"connected acceptance separately requires A08/A09"}
+
 save()
 (evidence/"hashes.json").write_text(json.dumps({p.relative_to(evidence).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in evidence.rglob("*") if p.is_file() and p.name!="hashes.json"},indent=2))
 print(json.dumps(state,indent=2))

@@ -16,6 +16,9 @@ def main():
     if agent=="01":
         pairs=[(evidence/"c1"/name,name) for name in ("index.html","c1.mjs","strata_web.wasm","vectors.txt","native-vectors.txt","SHA256SUMS")]
         pairs += [(evidence/("c1-"+engine+".png"),engine+".png") for engine in ("chromium","firefox")]
+    elif agent=="02":
+        pairs=[(evidence/"preview-prefix/experiments/a02"/name,name) for name in ("index.html","renderer.js","records.mjs","demo.mjs","strata_a02.wasm","build.json")]
+        pairs.append((evidence/"renderer-packaged/webgl2.png","chromium.png"))
     elif agent=="04":
         pairs=[(evidence/"atlas.html","index.html"),(evidence/"graph.json","graph.json"),(evidence/"browser-chromium"/"screen.png","chromium.png")]
     elif agent=="06":

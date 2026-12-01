@@ -72,7 +72,14 @@ case "$id" in
     trap 'kill "$server" 2>/dev/null || true' EXIT
     run http-ready bash -c 'for i in {1..30}; do curl -fsS http://127.0.0.1:8082/ >/dev/null && exit 0; sleep 1; done; exit 1'
     run browser python3 smoke.py
-    if [[ -d artifacts ]]; then cp -r artifacts "$out/renderer"; fi ;;
+    if [[ -d artifacts ]]; then cp -r artifacts "$out/renderer"; fi
+    run pages-package python3 package_pages.py "$out/preview-prefix/experiments/a02"
+    python3 -m http.server 8083 --bind 127.0.0.1 --directory "$out/preview-prefix" > "$out/pages-http.log" 2>&1 &
+    pkg_server=$!
+    trap 'kill "$server" "$pkg_server" 2>/dev/null || true' EXIT
+    run pages-http bash -c 'for i in {1..20}; do curl -fsS http://127.0.0.1:8083/experiments/a02/ >/dev/null && exit 0; sleep 1; done; exit 1'
+    run packaged-browser python3 smoke.py --url 'http://127.0.0.1:8083/experiments/a02/?packaged=1'
+    if [[ -d artifacts ]]; then cp -r artifacts "$out/renderer-packaged"; fi ;;
   03)
     run wasm-target rustup target add wasm32-unknown-unknown
     run wasm-build cargo build --locked --lib --target wasm32-unknown-unknown

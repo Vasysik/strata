@@ -103,7 +103,7 @@ jobs:
           test "$(uname -m)" = "$EXPECT_ARCH"
           bash qa/tools/qa/run-experiment.sh "$AGENT" subject evidence
       - name: Stage successful browser candidate (not public)
-        if: success() && matrix.runner == 'ubuntu-24.04' && contains(fromJSON('["01","04","06","07","10"]'), matrix.agent)
+        if: success() && matrix.runner == 'ubuntu-24.04' && contains(fromJSON('["01","02","04","06","07","10"]'), matrix.agent)
         env:
           AGENT: ${{ matrix.agent }}
         run: python qa/tools/qa/stage_candidate.py "$AGENT" subject evidence evidence/candidate

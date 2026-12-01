@@ -1,8 +1,8 @@
 {
   "repository": "Vasysik/strata",
-  "candidate": "s1-stabilization-001",
+  "candidate": "s1-stabilization-002",
   "base": "202e42ebb6d316a8dd2879b2d46fdbaac43646af",
-  "qa_parent": "c469b63884e9d80f72abeb5a7ee7f50a0ad14c55",
+  "qa_parent": "1f8cd1729dd325777b0009ddefebe4d3c0d0dbbb",
   "toolchain": "1.85.1",
   "agents": {
     "10": {
@@ -49,5 +49,7 @@
       "pr": 19,
       "sha": "92636dbbe40ee022cccda6b4904728f276c3f982"
     }
-  }
+  },
+  "previous_candidate": "s1-stabilization-001",
+  "reason": "QA-only ownership extraction and browser packaging correction; producer pins unchanged"
 }
