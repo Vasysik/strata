@@ -10,7 +10,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 PINS = {
     "A01": "b10d1cf283fc936ee3e3c2b36e004a495b2fd455",
     "A07": "f8aee56bf7686a0b277de67567821b6c39860531",
-    "A09": "dc2267a6e8bab60cb9f71e515dd815b550b79f0d",
+    "A09": "eb5dce26048a5244f3135b7b0ac47738c75f62ea",
 }
 p = argparse.ArgumentParser()
 for name in PINS:
