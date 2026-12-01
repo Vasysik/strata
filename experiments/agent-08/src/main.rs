@@ -20,6 +20,7 @@ const LIMIT: i32 = 1_000_000;
 mod federation;
 const PAGE: &str = include_str!("../web/index.html");
 const JS: &str = include_str!("../web/client.js");
+const E1: &str = include_str!("../web/e1.js");
 type Reply = (u16, String);
 fn err(code: u16) -> Reply {
     (code, format!("error {code}"))
@@ -279,6 +280,7 @@ fn serve(mut s: TcpStream, node: &Mutex<Node>, start: Instant) {
             let (code, b, t) = match route.as_str() {
                 "GET /" => (200, PAGE.to_owned(), "text/html; charset=utf-8"),
                 "GET /client.js" => (200, JS.to_owned(), "text/javascript; charset=utf-8"),
+                "GET /e1.js" => (200, E1.to_owned(), "text/javascript; charset=utf-8"),
                 "GET /health" => (200, "ok".into(), "text/plain"),
                 "OPTIONS /lease" | "OPTIONS /poll" | "OPTIONS /signal" => {
                     (204, String::new(), "text/plain")
