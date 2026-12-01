@@ -55,7 +55,7 @@ fn main() {
         }
         return;
     }
-    eprintln!("Commands: w/s +/-X, a/d +/-Z, c crouch, l climb, j descend, f sprint; combine letters. Each line = 15 ticks. b blur, r recover, q quit.");
+    eprintln!("Commands: w/s +/-X, a/d +/-Z, c crouch, l climb, j descend, f sprint, k jump; combine letters. Each line = 15 ticks. b blur, r recover, q quit.");
     for line in io::stdin().lock().lines() {
         let line = line.expect("stdin");
         let s = line.trim();
@@ -82,6 +82,7 @@ fn main() {
                 climb: axis('l', 'j'),
                 sprint: s.contains('f'),
                 crouch: s.contains('c'),
+                jump: s.contains('k'),
             };
             for _ in 0..15 {
                 assert!(c.tick(&w, input));
