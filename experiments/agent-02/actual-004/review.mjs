@@ -47,6 +47,6 @@ try{
  for(const v of views){const button=document.createElement("button");button.textContent=v.name;button.onclick=()=>capture(v.name);$("views").append(button);}
  // The same exact GPU-bound geometry, atlas, and actual controller-derived eye
  // are used for each inspection; yaw/pitch are review look directions only.
- window.STRATA_004={engine,audit,views,capture,routeCsv:result.csv,route:JSON.parse(stable({ok:result.ok,reached:result.reached,last:result.last})),worldId:scene.worldId};
- await capture("facade");document.documentElement.dataset.ready="true";
-}catch(e){$("status").textContent=String(e);document.documentElement.dataset.ready="error";throw e;}
+ globalThis.STRATA_004={engine,audit,views,capture,routeCsv:result.csv,route:JSON.parse(stable({ok:result.ok,reached:result.reached,last:result.last})),worldId:scene.worldId};
+ await capture("facade");document.documentElement.dataset.reviewReady="true";
+}catch(e){$("status").textContent=String(e);document.documentElement.dataset.reviewReady="error";throw e;}

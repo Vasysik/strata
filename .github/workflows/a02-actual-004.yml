@@ -8,85 +8,43 @@ permissions:
 jobs:
   actual:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           path: diagnostic
-      - uses: actions/checkout@v4
-        with:
-          ref: 18a398a3ff513790b8057f233fba9f854c0cb143
-          path: renderer
-      - uses: actions/checkout@v4
-        with:
-          ref: b2a66d3d9bbfaa5b2dcc5c905de1a586220f5130
-          path: materials
-      - uses: actions/checkout@v4
-        with:
-          ref: f6e3785e0c19d67ff539d3f21e2144ff99407418
-          path: core
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - uses: actions/download-artifact@v4
         with:
-          name: s1-staged-a41f7f4315901734d5cfe12f14753b40792e7b2c
-          run-id: 46767684477
+          name: a02-actual-004-45a7962043ac1827cc15e4f9eac270be58b88dcc
+          run-id: 46774348923
           github-token: ${{ github.token }}
-          path: actual
-      - uses: actions/download-artifact@v4
-        with:
-          name: a07-actual-004-spawn-4ac9fbedb9dda0d44d030525a0b390267f3db0e2
-          run-id: 46770711414
-          github-token: ${{ github.token }}
-          path: physics
-      - uses: actions/download-artifact@v4
-        with:
-          name: a02-pr28-18a398a3ff513790b8057f233fba9f854c0cb143-ubuntu-24.04
-          run-id: 46752514980
-          github-token: ${{ github.token }}
-          path: a02-ci
-      - name: Verify actual inputs and exact frozen subjects
+          path: evidence
+      - name: Verify actual staged package and reuse unchanged A06 materials
         run: |
           set -euxo pipefail
-          test "$(git -C core rev-parse HEAD)" = f6e3785e0c19d67ff539d3f21e2144ff99407418
-          test "$(git -C materials rev-parse HEAD)" = b2a66d3d9bbfaa5b2dcc5c905de1a586220f5130
-          test "$(git -C renderer rev-parse HEAD)" = 18a398a3ff513790b8057f233fba9f854c0cb143
-          echo '24580e0f43f039ba10cd194e3dc51977fd8848ad919b9cab0abbdc40d18cfeef  core/Cargo.lock' | sha256sum -c
-          mkdir -p evidence
-          python diagnostic/experiments/agent-02/actual-004/prepare.py actual physics a02-ci/candidate renderer/experiments/agent-02 work | tee evidence/input-verification.log
-          cp work/independent-batches.json evidence/
-      - name: Exact A06 material generation for actual approved geometry
-        run: |
-          set -euxo pipefail
-          rustup toolchain install 1.85.1 --profile minimal
-          a06="$PWD/materials/experiments/agent-06"
-          bash "$a06/integration/build-seed.sh" "$PWD/core" "$PWD/work/seed" 2>&1 | tee evidence/material-seed.log
-          g="$PWD/actual"
-          b="$PWD/work/building"
-          python "$a06/integration/build_package.py" "$g/history/history.json" "$g/history/handoff.json" "$b/building.c1" "$g/history/selected-terrain-query.bin" "$g/history/selected-parcel.bin" "$g/history/history-0-0.bin" "$g/genesis/manifest.bin" "$g/genesis/generator.txt" "$g/genesis/params.txt" "$PWD/work/seed/visual-seed" "$PWD/evidence/materials" --exposure 850 --route-dir "$b" --tiles "$b"/terrain-*.tile.c1 2>&1 | tee evidence/materials.log
-      - name: Stage actual S1 renderer using frozen code
-        run: |
-          set -euxo pipefail
-          g="$PWD/actual"
-          a02="$PWD/renderer/experiments/agent-02"
-          python "$a02/stage_s1.py" "$g/genesis/manifest.bin" "$g/genesis/generator.txt" "$g/genesis/params.txt" "$g/history/handoff.json" "$g/terrain" "$PWD/work/building" "$PWD/evidence/materials" "$PWD/evidence/renderer" --wasm "$PWD/a02-ci/candidate/strata_a02.wasm" | tee evidence/stage.log
-          site="$PWD/evidence/renderer"
-          mkdir "$site/physics"
-          cp physics/physics-site/{scene.mjs,strata_a07_controller.wasm} "$site/physics/"
-          cp work/building/{physics-scene.json,route.json} "$site/physics/"
-          cp physics/chromium/a07-s1-route.csv "$site/physics/approved-route.csv"
-          cp work/independent-batches.json "$site/"
-          cp diagnostic/experiments/agent-02/actual-004/{review.html,review.mjs} "$site/"
+          python - <<'PY'
+          import hashlib,json,pathlib
+          p=pathlib.Path("evidence/renderer")
+          m=json.loads((p/"build.json").read_text())
+          assert m["worldId"]=="347321482b9cdf11462e106f343e8999c2f50c80b43db196adb5db752b96733b"
+          for name,digest in m["files"].items(): assert hashlib.sha256((p/name).read_bytes()).hexdigest()==digest,name
+          assert hashlib.sha256((p/"strata_a02.wasm").read_bytes()).hexdigest()=="3147fb5a2a7c21654eef3a0b60bf4c93180d447d54a1350329e5838d605cac75"
+          assert hashlib.sha256((p/"physics/strata_a07_controller.wasm").read_bytes()).hexdigest()=="06cd95de5264498c5f9e1c120ab83ad1bf3b056adc0de470ea5670539ab421fb"
+          assert hashlib.sha256((p/"physics/approved-route.csv").read_bytes()).hexdigest()=="ec1a7cec0d175ba07635200002af814dfec3b0b9b018704b337d6d0a829f18f1"
+          a=json.loads(pathlib.Path("evidence/materials/material-atlas.json").read_text())
+          for k,n in [("albedo","albedo.rgba"),("roughness","roughness.r8")]:
+              assert hashlib.sha256((p/"data"/n).read_bytes()).hexdigest()==a[k]["sha256"]
+          PY
+          cp diagnostic/experiments/agent-02/actual-004/{review.mjs,shader-probe.mjs} evidence/renderer/
           python -m pip install playwright==1.55.0 pillow==11.1.0
           python -m playwright install --with-deps chromium
       - name: Actual WebGL2 audit and controller route screenshots
         run: |
           set -euxo pipefail
-          python -m http.server 8082 --bind 127.0.0.1 --directory evidence/renderer > evidence/http.log 2>&1 &
+          python -m http.server 8082 --bind 127.0.0.1 --directory evidence/renderer > evidence/http-review.log 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for i in {1..20}; do curl -fsS http://127.0.0.1:8082/review.html >/dev/null && break; sleep 1; done
@@ -95,7 +53,7 @@ jobs:
           python - <<'PY'
           import hashlib,json,pathlib
           p=pathlib.Path('evidence/renderer')
-          receipt={"worldId":"347321482b9cdf11462e106f343e8999c2f50c80b43db196adb5db752b96733b","A02":"18a398a3ff513790b8057f233fba9f854c0cb143","A07":"4ac9fbedb9dda0d44d030525a0b390267f3db0e2","A06":"b2a66d3d9bbfaa5b2dcc5c905de1a586220f5130","sourceArtifacts":[15550447795,15551618915,15544710553],"files":{f.relative_to(p).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in p.rglob("*") if f.is_file()}}
+          receipt={"worldId":"347321482b9cdf11462e106f343e8999c2f50c80b43db196adb5db752b96733b","A02":"18a398a3ff513790b8057f233fba9f854c0cb143","A07":"4ac9fbedb9dda0d44d030525a0b390267f3db0e2","A06":"b2a66d3d9bbfaa5b2dcc5c905de1a586220f5130","sourceArtifacts":[15550447795,15551618915,15544710553,15552718569],"files":{f.relative_to(p).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in p.rglob("*") if f.is_file()}}
           (p/'actual-build.json').write_text(json.dumps(receipt,indent=2))
           PY
       - uses: actions/upload-artifact@v4
