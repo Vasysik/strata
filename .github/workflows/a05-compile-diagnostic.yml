@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'experiments/agent-05/**'
+      - 'crates/strata-architecture/**'
       - '.github/workflows/a05-compile-diagnostic.yml'
 permissions:
   contents: read
@@ -24,14 +25,23 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          for sha in b10d1cf283fc936ee3e3c2b36e004a495b2fd455 8362157aefbdec0ae31cd7784d1a73781bd4ebd0 92ffee4baee692fcfee72c29849fc3b5d74c2a27; do
+          for sha in b10d1cf283fc936ee3e3c2b36e004a495b2fd455 8362157aefbdec0ae31cd7784d1a73781bd4ebd0 f8aee56bf7686a0b277de67567821b6c39860531; do
             git fetch --no-tags --depth=1 origin "$sha"
           done
           git archive b10d1cf283fc936ee3e3c2b36e004a495b2fd455 Cargo.toml Cargo.lock crates rust-toolchain.toml | tar -xf -
           git archive 8362157aefbdec0ae31cd7784d1a73781bd4ebd0 experiments/agent-02 | tar -xf -
-          git archive 92ffee4baee692fcfee72c29849fc3b5d74c2a27 experiments/agent-07 | tar -xf -
+          git archive f8aee56bf7686a0b277de67567821b6c39860531 experiments/agent-07 | tar -xf -
           rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy
           rustc +1.85.1 -Vv
+          # Local checkout only: A01 owns the committed workspace and root lock.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("Cargo.toml")
+          s=p.read_text()
+          anchor='members = ["crates/strata-core", "crates/strata-math", "crates/strata-world", "crates/strata-web"]'
+          assert s.count(anchor)==1
+          p.write_text(s.replace(anchor,anchor[:-1]+', "crates/strata-architecture"]'))
+          PY
       - name: S1 compile and strict checks (not world acceptance)
         shell: bash
         run: |
@@ -47,6 +57,16 @@ jobs:
               clippy) args=(clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings);;
             esac
             cargo +1.85.1 "${args[@]}" 2>&1 | tee "evidence/$gate.log" || fail=1
+          done
+          # Generate an ephemeral root lock only after isolated lock deps have been fetched.
+          cargo +1.85.1 generate-lockfile --offline 2>&1 | tee evidence/root-lock.log || fail=1
+          for gate in test fmt clippy; do
+            case "$gate" in
+              test) args=(test --locked -p strata-architecture);;
+              fmt) args=(fmt -p strata-architecture -- --check);;
+              clippy) args=(clippy --locked -p strata-architecture --all-targets -- -D warnings);;
+            esac
+            cargo +1.85.1 "${args[@]}" 2>&1 | tee "evidence/architecture-$gate.log" || fail=1
           done
           exit "$fail"
       - uses: actions/upload-artifact@v4
