@@ -89,7 +89,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: dc2267a6e8bab60cb9f71e515dd815b550b79f0d
+          ref: eb5dce26048a5244f3135b7b0ac47738c75f62ea
           path: a09
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -165,13 +165,24 @@ jobs:
           export TURN_PASSWORD="$(python3 -c 'import secrets;print(secrets.token_hex(24))')"
           echo "::add-mask::$A08_FEDERATION_KEY"
           echo "::add-mask::$TURN_PASSWORD"
-          trap 'docker compose -f deploy/compose.yaml down' EXIT
+          cleanup() {
+            status=$?
+            docker compose -f deploy/compose.yaml ps -a > "$A08_EVIDENCE_DIR/compose-ps.txt" || true
+            # Redact even if coturn emits credential values; artifact upload bypasses Actions masking.
+            docker compose -f deploy/compose.yaml logs --no-color turn 2>&1 | sed "s/$TURN_PASSWORD/[redacted]/g" > "$A08_EVIDENCE_DIR/coturn.log" || true
+            docker compose -f deploy/compose.yaml down || true
+            exit "$status"
+          }
+          trap cleanup EXIT
           docker compose -f deploy/compose.yaml config --quiet
           docker compose -f deploy/compose.yaml up --build -d
           for port in 8081 8082; do
             for i in {1..30}; do curl -fsS "http://127.0.0.1:$port/health" && break; sleep 1; done
             curl -fsS "http://127.0.0.1:$port/health"
           done
+          docker compose -f deploy/compose.yaml ps
+          ip route get 172.30.8.2 | tee "$A08_EVIDENCE_DIR/turn-route.txt"
+          docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose -f deploy/compose.yaml ps -q turn)" | tee "$A08_EVIDENCE_DIR/turn-address.txt"
           python smoke.py --turn 2>&1 | tee "$A08_EVIDENCE_DIR/turn.log"
       - uses: actions/upload-artifact@v4
         if: always()
