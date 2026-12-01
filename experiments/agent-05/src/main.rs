@@ -4,7 +4,7 @@ fn floor_svg(p: &BuildingPlan, f: i32) -> String {
     let width = i32::from(p.site.sections) * p.site.width;
     let z = f * FLOOR + 100;
     let mut svg = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-180 -440 {} 1770"><rect x="-180" y="-440" width="{}" height="1770" fill="#222222"/><text x="0" y="-350" fill="white" font-size="55">Parcel {} / floor {}</text>"##,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="750" viewBox="-180 -440 {} 1770"><rect x="-180" y="-440" width="{}" height="1770" fill="#222222"/><text x="0" y="-350" fill="white" font-size="55">Parcel {} / floor {}</text>"##,
         width + 360,
         width + 360,
         p.site.parcel,
@@ -121,7 +121,7 @@ fn export(p: &BuildingPlan, out: &Path) -> Result<(), Box<dyn std::error::Error>
     let points = p.route_points(&path).ok_or("route points missing")?;
     let mut route = String::from("x_cm,y_cm,z_cm\n");
     let mut svg = String::from(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-450 -2300 1750 2450"><rect x="-450" y="-2300" width="1750" height="2450" fill="#222222"/>"##,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="750" viewBox="-450 -2300 1750 2450"><rect x="-450" y="-2300" width="1750" height="2450" fill="#222222"/>"##,
     );
     for f in 0..=8 {
         write!(
@@ -158,7 +158,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         export(&generate(fixture)?, out)?;
     }
     let mut svg = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-100 -50 1400 650"><rect x="-100" y="-50" width="1400" height="650" fill="#222222"/><text x="0" y="0" font-size="32" fill="white">Terrain fixture / depth {} cm</text>"##,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="750" viewBox="-100 -50 1400 650"><rect x="-100" y="-50" width="1400" height="650" fill="#222222"/><text x="0" y="0" font-size="32" fill="white">Terrain fixture / depth {} cm</text>"##,
         DEPTH
     );
     for s in terrace_fixture() {
@@ -174,5 +174,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     svg.push_str("</svg>");
     fs::write(out.join("terrain-terrace.svg"), svg)?;
+    fs::write(
+        out.join("index.html"),
+        include_str!("../preview.html"),
+    )?;
     Ok(())
 }
