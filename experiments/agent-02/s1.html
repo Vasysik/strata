@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STRATA / S1 producer scene</title>
+<style>body{margin:0;background:#171819;color:#ddd;font:14px monospace}main{max-width:1280px;margin:auto;padding:16px}canvas{width:100%;height:auto;aspect-ratio:16/9;image-rendering:pixelated;touch-action:none;background:#888}p{overflow-wrap:anywhere}button,select{font:inherit;padding:5px}input[type=range]{width:min(70vw,600px)}</style>
+<main><h1>STRATA / S1 geometry review</h1><p>Actual A03 terrain, A05 building and A06 textures. First-person render review; A04 sampled approach or recorded A07 trace, not live collision or a finished game.</p>
+<canvas id="view" width="640" height="360"></canvas>
+<p id="status">Loading verified producer data…</p><p id="metrics"></p><p>WorldId: <span id="world"></span></p>
+<label>Quality <select id="quality"><option value="640">640×360</option><option value="320">320×180</option></select></label>
+<label><input id="pause" type="checkbox"> Pause rendering</label>
+<label><input id="trace" type="checkbox"> Recorded A07 building trace</label>
+<p><button id="reset">Reset camera</button><button id="play">Play/pause sampled route</button><button id="reload">Replace same-world scene</button></p>
+<label>Route sample <input id="route" type="range" min="0" max="0" value="0"></label>
+<p>Drag to look. A10 supplies live A07 camera through createRenderer.setCamera.</p>
+<script type="module" src="s1.mjs"></script></main></html>
