@@ -5,9 +5,13 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use strata_core::{domain_hash, Manifest};
 use strata_math::Vec3;
-use strata_world::{ObjectKey, Stage};
+use strata_world::records::{
+    GradeOverlay as SharedGrade, MaterialId, TerrainQuery, TerrainRequest,
+    TerrainSample as SharedSample, TerrainTile as SharedTile,
+};
+use strata_world::{ChunkKey, ObjectKey, Stage};
 use strata_a03_terrain::c1::{
-    BasinTerrain, GradeOverlay, QueryError, TerrainTile, WorldContext,
+    BasinTerrain, GradeOverlay, GradePatch, QueryError, WorldContext,
 };
 use strata_a03_terrain::STEP_CM;
 
@@ -48,58 +52,70 @@ pub fn basin(manifest: &Manifest) -> Result<BasinTerrain, QueryError> {
     })
 }
 
-/// S1 type-10 fixture encoder; shared codec ownership remains with A01.
-/// The record hash uses A01's SHA-256, with C1 domain and type prefix.
-pub fn tile_record(
+/// No independent record codec: project the isolated producer DTO into A01 types.
+pub fn grade_from_shared(
     manifest: &Manifest,
-    tile: &TerrainTile,
-) -> Result<(Vec<u8>, [u8; 32]), QueryError> {
-    if tile.heights.len() != 121
-        || tile.step_cm != 1000
-        || tile.layer > 1
-        || ![1, 3].contains(&tile.material)
-        || tile.epoch > manifest.genesis().final_epoch
-    {
-        return Err(QueryError::UnknownKind);
+    terrain: &BasinTerrain,
+    through_epoch: u32,
+    patches: &[SharedGrade],
+) -> Result<GradeOverlay, QueryError> {
+    if terrain.world().id != manifest.world_id().bytes() {
+        return Err(QueryError::WorldMismatch);
     }
-    let x = tile.chunk.0.checked_mul(10_000).ok_or(QueryError::OutOfBounds)?;
-    let z = tile.chunk.1.checked_mul(10_000).ok_or(QueryError::OutOfBounds)?;
-    if tile.origin != (x, 0, z) {
-        return Err(QueryError::OutOfBounds);
+    let mut local = Vec::with_capacity(patches.len());
+    for patch in patches {
+        patch.encode_body(manifest).map_err(|_| QueryError::NonCanonical)?;
+        local.push(GradePatch {
+            parcel: patch.parcel,
+            min_x: patch.min_x,
+            min_z: patch.min_z,
+            max_x: patch.max_x,
+            max_z: patch.max_z,
+            epoch: patch.epoch,
+            delta_cm: patch.delta_cm,
+        });
     }
-    for (i, &y) in tile.heights.iter().enumerate() {
-        let px = x.checked_add((i % 11) as i64 * 1000).ok_or(QueryError::OutOfBounds)?;
-        let pz = z.checked_add((i / 11) as i64 * 1000).ok_or(QueryError::OutOfBounds)?;
-        Vec3 { x: px, y, z: pz }
-            .validate(manifest)
-            .map_err(|_| QueryError::OutOfBounds)?;
-    }
-    let mut record = Vec::with_capacity(1057);
-    record.extend(1u16.to_le_bytes());
-    record.extend(manifest.world_id().bytes());
-    record.extend(tile.chunk.0.to_le_bytes());
-    record.extend(tile.chunk.1.to_le_bytes());
-    record.extend(tile.epoch.to_le_bytes());
-    record.push(tile.layer);
-    for v in [tile.origin.0, tile.origin.1, tile.origin.2] {
-        record.extend(v.to_le_bytes());
-    }
-    record.extend(tile.step_cm.to_le_bytes());
-    record.extend(121u32.to_le_bytes());
-    for y in &tile.heights {
-        record.extend(y.to_le_bytes());
-    }
-    record.extend(tile.material.to_le_bytes());
-    let mut tagged = 10u16.to_le_bytes().to_vec();
-    tagged.extend(&record);
-    Ok((record, domain_hash(b"STRATA/record/C1", &tagged)))
+    GradeOverlay::new(terrain.world(), through_epoch, local)
 }
 
+pub fn produce_query(
+    manifest: &Manifest,
+    terrain: &BasinTerrain,
+    request: TerrainRequest,
+    grade: Option<&GradeOverlay>,
+) -> Result<TerrainQuery, QueryError> {
+    let world = manifest.world_id().bytes();
+    let (x, z, epoch, layer) = (request.x, request.z, request.epoch, request.layer);
+    let s = match grade {
+        Some(g) => terrain.query_with_grade(world, x, z, epoch, layer, g)?,
+        None => terrain.query(world, x, z, epoch, layer)?,
+    };
+    let query = TerrainQuery {
+        request,
+        sample: SharedSample {
+            natural_y: s.natural_y,
+            surface_y: s.surface_y,
+            water_y: s.water_y,
+            slope_permille: s.slope_permille,
+            biome: s.biome,
+            soil: s.soil,
+            resource: s.resource,
+            moisture: s.moisture,
+            flood_risk: s.flood_risk,
+            suitability: s.suitability,
+            drainage_to: s.drainage_to,
+            discharge: s.discharge,
+            quality: s.quality,
+        },
+    };
+    query.encode(manifest).map_err(|_| QueryError::NonCanonical)?;
+    Ok(query)
+}
 
 /// One producer-owned result consumed unchanged by renderer and physics.
 #[derive(Debug, PartialEq, Eq)]
 pub struct HashedTile {
-    pub tile: TerrainTile,
+    pub tile: SharedTile,
     pub record: Vec<u8>,
     pub source_hash: [u8; 32],
 }
@@ -119,7 +135,17 @@ pub fn produce_tile(
         Some(g) => terrain.tile_with_grade(world, chunk, epoch, g)?,
         None => terrain.tile(world, chunk, epoch, 0)?,
     };
-    let (record, source_hash) = tile_record(manifest, &tile)?;
+    let tile = SharedTile {
+        chunk: ChunkKey { cx: tile.chunk.0, cz: tile.chunk.1 },
+        epoch: tile.epoch,
+        layer: tile.layer,
+        origin: Vec3 { x: tile.origin.0, y: tile.origin.1, z: tile.origin.2 },
+        step_cm: tile.step_cm,
+        heights: tile.heights,
+        material: MaterialId::try_from(tile.material).map_err(|_| QueryError::UnknownKind)?,
+    };
+    let record = tile.encode(manifest).map_err(|_| QueryError::NonCanonical)?;
+    let source_hash = tile.hash(manifest).map_err(|_| QueryError::NonCanonical)?;
     Ok(HashedTile {
         tile,
         record,
@@ -175,7 +201,6 @@ pub fn read_s1_manifest(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use strata_a03_terrain::c1::GradePatch;
     use strata_world::fixture::dev_manifest;
 
     #[test]
@@ -185,10 +210,11 @@ mod tests {
         let a = basin(&m).unwrap();
         let b = basin(&m).unwrap();
         let id = m.world_id().bytes();
-        let grade = GradeOverlay::new(
-            a.world(),
+        let grade = grade_from_shared(
+            &m,
+            &a,
             6,
-            vec![GradePatch {
+            &[SharedGrade {
                 parcel: [1; 32],
                 min_x: -2_000,
                 min_z: 0,
@@ -208,6 +234,8 @@ mod tests {
         assert_eq!(left.record.len(), 1057);
         assert_eq!(&left.record[..2], &1u16.to_le_bytes());
         assert_eq!(&left.record[2..34], &id);
+        assert_eq!(SharedTile::decode(&left.record, &m).unwrap(), left.tile);
+        assert_eq!(SharedTile::indices(), strata_a03_terrain::c1::TerrainTile::indices());
         assert_ne!(left.source_hash, right.source_hash);
         for row in 0..11 {
             assert_eq!(left.tile.heights[row * 11 + 10], right.tile.heights[row * 11]);
