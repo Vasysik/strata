@@ -14,3 +14,8 @@
 - Pin Rust 1.85.1, apply remaining fmt diff and remove as_chunks dependency.
 - Visual v3 localized damp concrete and roughness; actual shared C1 records, MaterialId and visual_seed bridge.
 - Package selected S1 A04/A03/A05 inputs, A10 acoustic hints and real A02 renderer review harness. Node loader/neutral-baseline tests passed against verified Git blobs. Rust/GPU exact-SHA and integrated S1 inputs still pending A11; no screenshots or Pages release claimed.
+
+## Iteration 5
+- Move exact frozen v3 algorithm and all existing tests into crates/strata-decay; standalone experiment reexports the same source.
+- Move reusable C1 selected seed/material adapter to production crate; bridge links locked production package. Add golden fixture SHA256 regression test.
+- Root membership/lock owned by A01; new production CI and real S1 evidence pending. Preserve old verified gallery and no changes to visual behavior.
