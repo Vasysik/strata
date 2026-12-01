@@ -2,9 +2,6 @@ name: A10 S1 offline alpha
 on:
   push:
     branches: [work/a10-exploration]
-    paths:
-      - 'experiments/agent-10/**'
-      - '.github/workflows/a10-offline-alpha.yml'
 permissions:
   contents: read
   actions: read
