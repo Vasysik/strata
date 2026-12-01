@@ -1,35 +1,29 @@
-# A01 deterministic core (experimental)
+# A01 C1 deterministic core (experimental)
 
-Scope P0-02/05/06/07/08 and P1-02 parity spike; none accepted yet. A00 review required. This is not a second production engine or a released genesis. No shared files changed. The dev namespace must never be treated as production.
+P0-02/05/06/07/08, P1-02 parity spike; no acceptance claimed. This supersedes the earlier A01 80-byte manifest and proposes reconciliation with A00 #22 (C0 136 bytes). No root workspace or other agent files changed; C1 requires A00/owner review and independent cross-target evidence. Not a released format.
 
-## Candidate encoding
-Fixed 80-byte manifest, no maps, all integer fields little endian:
-- 0..8 ASCII STRATA01; 8..10 schema u16=1; 10..14 generator u32=1; 14..16 protocol u16=1.
-- 16..32 opaque nonzero namespace; 32..64 256-bit seed (all seeds including zero valid).
-- 64..72 inclusive absolute coordinate limit in signed i64 cm (1..=10^12); 72..76 nonzero final epoch u32; 76..80 region size u32=400000 cm.
-- SHA-256 is implicit in this schema; world ID is SHA-256 of exactly these 80 bytes. Reject other lengths, versions and invalid fields. No external authority or network agreement is implied.
-- Coordinate range is +/-10^12 cm (10 million km), with i128 widened arithmetic, overflow rejected, signed Euclidean division and floor rounding. This is a technical bound, not a promise of generated land area.
-- Key = world ID || stage u32 || x i64 || z i64 || semantic slot u64. Stage 0 invalid; nonzero stage registry and semantic slot allocation pending A00 agreement. Semantic slots must not depend on mesh order or exploration order. Sample = first 8 bytes of SHA-256("STRATA/sample/v1" + NUL || key || counter u64), interpreted LE. Object ID = full SHA-256("STRATA/object/v1" + NUL || key). Independent domains; no mutable PRNG state; not a secret RNG or unbiased bounded sampler.
-- No floats in canonical API. Namespace, epoch and coordinate limit affect world identity. More generator parameters and typed hierarchical IDs need schema review before production.
+## Single candidate: C1 (152 bytes)
+Fixed-width LE; no padding, maps, floats, host sizes, or trailing bytes. H(domain,payload)=SHA-256(ASCII domain || NUL || payload). No truncation for IDs.
+- 0..4 STGM; 4..6 schema major 0; 6..8 schema minor 2; 8..10 protocol major 0; 10..12 protocol minor 0.
+- 12..44 seed (all values valid); 44..76 nonzero immutable semantic generator digest (commits to version/artifact manifest, not GPU renderer).
+- 76..84 min horizontal cm i64=-2^40; 84..92 max exclusive i64=2^40; 92..96 region u32=409600; 96..100 chunk u32=6400.
+- 100..104 final epoch i32 (year); 104..136 nonzero parameter digest; 136..152 nonzero explicit namespace (16 opaque bytes).
+- Parameters commitment H("STRATA/params/C1", exact canonical parameter bytes, 1..65536 bytes). This is only the byte commitment, not the typed parameter schema. Verify generator and parameters against actual local artifacts before generating. Fixture parameters [1,0,0,0] and generator bytes 32..63 are dev-only. Production parameter schema and artifact manifest pending review; do not generate a production world using arbitrary opaque parameters.
+- WorldId H("STRATA/world/C1", exact 152 bytes). Older 80 and 136-byte experiments fail length validation; no automatic migration or network compatibility. Changes in namespace, seed, generator, epoch or parameter bytes change world identity.
+- x east, y up, z south; horizontal [-2^40,2^40) cm and vertical [-2^24,2^24) cm; checked translation and i128 widened arithmetic, nearest ties-to-even rounding for scaled centimeters. Region 4096m, chunk 64m (64x64 per region), half-open cells, Euclidean div/rem, outer cells clipped at domain.
+- Region/Chunk ID H("STRATA/region/C1" or "STRATA/chunk/C1", WorldId || ix:i64 || iz:i64). Edge ID H("STRATA/edge/C1", WorldId || min(RegionId A,B) || max(A,B)), reject non-cardinal neighbors and invalid grid.
+- Semantic payload = WorldId || stage:u16 || parent:32 || key_len:u32 || canonical semantic key (1..4096 bytes). Object ID H("STRATA/object/C1", payload). Sample H("STRATA/sample/C1", payload || draw:u64 || attempt:u32), first 8 bytes interpreted LE; attempt 0 for direct sample. Bounded draw uses rejection threshold 2^64 mod bound, independent retry counter (max 1024, explicit error, no biased fallback). Not a secret RNG.
+- Stage candidate: 1 nature, 2 history, 3 architecture, 4 decay, 5 gameplay; unknown and zero rejected. Parent and per-stage canonical key schemas still require agreement; duplicate object keys rejected by owning generator/registry, not by stateless hash primitive. Fixture key = global x:i64 || z:i64 || semantic slot:u64, parent region ID; no traversal or mesh order.
+- A00's C0 oracle remains an independent historical proposal; A01 C1 is a single replacement candidate, not an additional production protocol.
 
-## Reproduce
-From repository root, enter experiments/agent-01. Rust 1.85.1 (pinned locally), Python 3 and Node.js required.
-
-    cd experiments/agent-01
-    python3 scripts/oracle.py > /tmp/strata-a01-oracle.txt
-    cmp fixtures/vectors.txt /tmp/strata-a01-oracle.txt
+## Run and CI
+From experiments/agent-01 with Rust 1.85.1, Python and Node. First lock bootstrap (one time only, no hand-written checksums):
     cargo generate-lockfile
-    cargo test --locked
-    cargo run --locked --quiet --bin vectors > /tmp/strata-a01-native.txt
-    cmp fixtures/vectors.txt /tmp/strata-a01-native.txt
-    cargo build --locked --release --target wasm32-unknown-unknown --manifest-path wasm/Cargo.toml
-    node scripts/wasm-parity.mjs target/wasm32-unknown-unknown/release/strata_a01_wasm.wasm /tmp/strata-a01-native.txt fixtures/vectors.txt
-    cargo fmt --all -- --check
-    cargo clippy --locked --all-targets -- -D warnings
+Commit Cargo.lock. Subsequent CI must use:
+    bash scripts/check.sh
+Script checks independent golden bytes, rustfmt, clippy, workspace tests, native vectors, actual Node WebAssembly instantiation/exports and bytes equal native/golden. Run on x86_64 and native ARM64; compare fixture SHA-256 across runners. No workflow edits from A01; A11 owns runner integration. If rustfmt fails, use cargo fmt --all and commit actual formatting. Do not mask failures or claim a build from a baseline prototype job. WASM pointer/len ABI is fixture-only (<=8192 bytes), not a production semantic-to-mesh API.
 
-The Node script actually instantiates the WASM and invokes its exports, reads bounded bytes and compares both native and golden files. No fake JS generator in the parity path. Pointer/length ABI is a bounded fixture-only candidate, not an arbitrary-input mesh API; read after calling exports; no free needed. For ARM64 run native test/vector commands on actual ARM64 runner and compare fixture. Browser smoke and Rust-driven mesh remain separate tasks.
+## Production integration plan (blocked until contract acceptance)
+Move manifest/WorldId/commitment to strata-core, checked coordinates and key math to strata-math, region/chunk/edge and world semantic interfaces to strata-world, parity wrapper to strata-web. Single root workspace, single Cargo.lock, no copied implementations; keep independent oracle as regression test and retire experimental Rust paths after equivalent production coverage. A00 approves field/stage/key/parameter schema; A11 supplies actual lock/format/lint/native/WASM/ARM64 results; A02/A10 agree typed byte ABI. No prototype, deployment or common backlog changes. Rollback by reverting the C1 experiment (no released world exists).
 
-## Evidence and outstanding
-Golden values independently computed with Python hashlib/struct on x86_64. This is reference evidence only; Rust toolchain absent in agent runtime and DNS resolution for static.rust-lang.org failed. No native Rust or WASM compilation/execution, rustfmt or clippy results claimed. Lockfile not generated; must be committed after real Cargo resolution, before acceptance. A11 please run commands, preserve outputs and report ARM64. A00 please approve or revise schema, stage registry, object key contract, coordinate range and genesis migration strategy; A02/A10 review proposed WASM byte boundary. Root workspace integration after contracts accepted; remove experiment once production equivalents pass. No changes to prototype or shared backlog; rollback is simply dropping this experimental directory.
-
-Dependency: RustCrypto sha2 0.10.9, https://crates.io/crates/sha2 (MIT OR Apache-2.0; transitive audit pending real lockfile). Python and Node standard libraries only for scripts. No assets, keys, or network services.
+Local evidence: independently calculated golden vectors using Python hashlib/struct; Rust/Cargo absent, DNS unavailable, no Rust/native/WASM/ARM64 execution or lock generation claimed. sha2 0.10.9 (RustCrypto, MIT OR Apache-2.0), pinned direct dependency; actual transitive resolution/audit pending.
