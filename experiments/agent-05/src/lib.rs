@@ -515,12 +515,10 @@ pub fn generate(site: SiteFixture) -> Result<BuildingPlan, &'static str> {
                 p.wall(&id(f, "left-end"), (1, x), 5, 1195, z, &[]);
             }
             p.wall(&id(f, "right-end"), (1, end), 5, 1195, z, &[]);
-            let entry = if f == 0 {
-                vec![door(c - 60, c + 60)]
-            } else if f > 0 {
-                vec![window(c - 60, c + 60)]
-            } else {
-                vec![]
+            let entry = match f.cmp(&0) {
+                std::cmp::Ordering::Equal => vec![door(c - 60, c + 60)],
+                std::cmp::Ordering::Greater => vec![window(c - 60, c + 60)],
+                std::cmp::Ordering::Less => vec![],
             };
             let h = p.wall(&id(f, "core-front"), (0, 0), l, r, z, &entry);
             p.wall(&id(f, "core-rear"), (0, DEPTH), l, r, z, &[]);
