@@ -323,5 +323,58 @@
     "policy": "raw source commitments include this file; rustfmt changes its SHA256, generator digest and WorldId even if semantics equivalent. Do not edit frozen 004 or waive strict gate implicitly.",
     "recommendation": "Accept architecture and 004 reproducible diagnostic dev evidence separately. Continue same-world diagnostic pipeline with strict FAIL visible. For release, either explicit owner-approved scoped exception to formatting of this immutable historical source with transparent acceptance policy, or retain strict requirement and plan a separately approved future genesis with formatting-only changes, complete source review and full revalidation. No successor created by this iteration.",
     "release_waiver": false
+  },
+  "engineering_execution_revision": {
+    "approval_status": "approved_diagnostic_execution_only",
+    "commit": "e19abfa15c2c04738f24cbd28fe960f5bcaff05a",
+    "files": [
+      {
+        "path": "tools/qa/engineered_capture_004.py",
+        "git_blob": "c5c4adf66ecfcf00c8c0785e37c43b922f3ca8c4",
+        "sha256": "93a7338075879d4a65ac8379520e0d14283782c6156ce0da684d8c8d725da22a"
+      },
+      {
+        "path": "tools/qa/engineered_parity_004.py",
+        "git_blob": "ae174af0f3262277467ca104ad74b9b126b33855",
+        "sha256": "f4fd7290c0fc38d5a907d0970ca7a06870e1bcc75f853649b04d3b7e65270041"
+      },
+      {
+        "path": "tools/qa/s1_continue_004.py",
+        "git_blob": "ba426acdc6c6b4cf2b97dc7e7ce83d03966f3798",
+        "sha256": "a8ebed46164ebaee19a49f3b8b0a06527fd4ca61ea13b9e65ea77e6364176f87"
+      },
+      {
+        "path": ".github/workflows/a11-s1.yml",
+        "git_blob": "4c2c8942234925b6859b92910742fa6f1ab856c8",
+        "sha256": "6b610f556f7f63b951e2d42cec1268add5afccb770433f970919f32fbbd1f2c5"
+      },
+      {
+        "path": "tools/qa/finalize_evidence.py",
+        "git_blob": "a7d4a9da8be24278afe30e146a63e2186a1ccd19",
+        "sha256": "9f0ff3cc1e1ed5361315a1b29512f50597bb2df405bc541ad9dc0164e174bfb5"
+      },
+      {
+        "path": "tools/qa/s1_staged.py",
+        "git_blob": "99cfb32d1cfd3be222701505120d4b8143852c31",
+        "sha256": "8654a56b98872e9ebc98807ea0d5922dcc8283d57ecf796b2eb3aa0e35e320c4"
+      },
+      {
+        "path": "tools/qa/candidates/004-approved.json",
+        "git_blob": "65135c61c69fc742d8b028400d98495faf633a00",
+        "sha256": "0b44bf3e84d4755c01783d36ce73d3487e53a304a676eb1f19a8b2bd40f521b7"
+      }
+    ],
+    "run": 46765123830,
+    "upstream_artifact": 15547627902,
+    "conditions": [
+      "use exact reviewed assembly and original clean b10d1cf checkout",
+      "replace only four scratch Cargo.toml dependency paths; no canonical changes",
+      "same source target and unchanged lock for symlink and realpath Cargo metadata control",
+      "require full locked graph and original producer test/clippy/export/handoff checks",
+      "6400 actual C1 tile hashes, 3200 natural tile byte matches, eight A04 record byte matches, 239 approach samples and both seams before building",
+      "keep strict history FAIL and source receipt unchanged, no history/genesis rerun"
+    ],
+    "actual_result": "pending actual Cargo 1.85.1 run; no engineering or S1 acceptance inferred",
+    "review_notes": "initial 704b140 A/B control lacked lib target before first metadata; corrected e19abfa copies original shared.rs before both metadata commands. Exact lock bytes and names/version/source/edges and local manifest paths checked; explicit MSRV field comparison and registry checksum reporting requested for evidence; no claim of actual graph success until artifact."
   }
 }
