@@ -365,9 +365,7 @@ fn inventory_and_exact_durable_batch() {
     assert_eq!(first.entries.len(), 1);
     let request = target.wants(&first.entries).unwrap()[0];
     let frame = source.exact_frame(request).unwrap();
-    let result = target
-        .durable_batch(&path, &[(request, frame)])
-        .unwrap();
+    let result = target.durable_batch(&path, &[(request, frame)]).unwrap();
     assert_eq!(result[0].evidence, Evidence::Persisted(Status::Pending));
     source.ingest(a.bytes()).unwrap();
     let restart = source
@@ -384,7 +382,9 @@ fn inventory_and_exact_durable_batch() {
     assert_eq!(source.content_hash(), target.content_hash());
     assert_eq!(target.view().status[&b.id()], Status::Applied);
     source.ingest(c.bytes()).unwrap();
-    let entry = target.wants(&source.inventory(None, None).unwrap().entries).unwrap()[0];
+    let entry = target
+        .wants(&source.inventory(None, None).unwrap().entries)
+        .unwrap()[0];
     let frame = source.exact_frame(entry).unwrap();
     let old = target.content_hash();
     let bad_path = dir.path().join("missing").join("store");
@@ -435,8 +435,5 @@ fn same_unsigned_id_alternate_valid_signature() {
     left.sync_from(&right).unwrap();
     assert_eq!(left.content_hash(), right.content_hash());
     assert_eq!(left.view().status[&a.id()], Status::Applied);
-    assert_eq!(
-        left.frames(&[a.id()]).unwrap(),
-        vec![a.bytes().to_vec()]
-    );
+    assert_eq!(left.frames(&[a.id()]).unwrap(), vec![a.bytes().to_vec()]);
 }
