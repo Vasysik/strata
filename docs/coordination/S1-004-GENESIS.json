@@ -104,7 +104,7 @@
       "run": 46760292579,
       "job": 143046797792,
       "scope": "verify original approved inventory and frozen genesis, reuse natural, compile-only child override, mandatory reproduced natural equality before parcel; preserve all other gates; hash finalized outside tee",
-      "diagnostic_cause_status": "original LTO=true linker failure observed; corrected build and A/B object-format proof pending"
+      "diagnostic_cause_status": "operational fix proven: original GNU ld errors absent with scoped LTO=false, A04 linked and executed, A06 link PASS and retained ELF .o; original LTO=true object magic control still pending"
     }
   },
   "integration_status": {
@@ -114,5 +114,50 @@
     "offline_accepted": false,
     "connected_accepted": false
   },
-  "E1_enabled": false
+  "E1_enabled": false,
+  "resume_evidence": {
+    "run": 46760292579,
+    "job": 143046797792,
+    "artifact": 15546472986,
+    "zip_sha256": "d9dae00932b905b214414d7f348272c3d690111ac8f5b846a207b7de4e75f4e6",
+    "receipt_verified": 94,
+    "receipt_mismatches": 0,
+    "genesis_bytes_equal": 6,
+    "natural_bytes_equal": 12,
+    "history_reproduced_natural_extra": "diagnostics.json",
+    "history_reproduced_natural_byte_mismatches": 0,
+    "material_query_build": "pass",
+    "material_query_rlib_object_magic": "7f454c4602010100",
+    "history_link": "pass",
+    "history_actual_causality_test": "pass",
+    "history_strict": "fail: rustfmt --check on frozen semantic A04 adapter main.rs",
+    "selection_trace": {
+      "status": "selected twice; records not yet exported due to strict fmt failure and tmp cleanup",
+      "parcel_id": "4c05bcfe25fc2d96d9c7df8951ca3a93cdcf20c0ff5d036ebb276358325c54c7",
+      "lineage_id": "477845d885000e678fc84d18a1f5457571d64c30131e6b3bbfef203b59ec12c2",
+      "pair": [
+        [
+          -14,
+          9
+        ],
+        [
+          1,
+          6
+        ]
+      ],
+      "total_pairs": 39060,
+      "tried": 1,
+      "road_cells": 27,
+      "rail_cells": 27,
+      "west_candidates": 210,
+      "east_candidates": 186,
+      "report_sha256": "9a5be6e80bb00a1cb72c74ba3ae954520dd0277b996938148e6f9638f85e7c13",
+      "log_sha256": "2d09d3008fa4d07881713fa5d76bb3bdcffa133aaeab00126a5b0d7161a1d879"
+    },
+    "pass": 35,
+    "fail": 2,
+    "blocked": 18,
+    "offline_accepted": false,
+    "connected_accepted": false
+  }
 }
