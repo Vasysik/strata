@@ -3,7 +3,9 @@ use strata_world::Stage;
 
 fn number(value: &str, max: u64) -> Result<u64, &'static str> {
     let n: u64 = value.parse().map_err(|_| "invalid numeric slot")?;
-    if n > max { return Err("slot range"); }
+    if n > max {
+        return Err("slot range");
+    }
     Ok(n)
 }
 
@@ -20,19 +22,30 @@ fn label_slot(label: &str) -> Result<u64, &'static str> {
         tail = &tail[2..];
     }
     if tail.first() == Some(&"floor") {
-        let f: i32 = tail.get(1).ok_or("missing floor")?.parse().map_err(|_| "floor")?;
-        if !(-1..=9).contains(&f) { return Err("floor range"); }
+        let f: i32 = tail
+            .get(1)
+            .ok_or("missing floor")?
+            .parse()
+            .map_err(|_| "floor")?;
+        if !(-1..=9).contains(&f) {
+            return Err("floor range");
+        }
         floor = (f + 2) as u64;
         tail = &tail[2..];
     }
     let raw = *tail.first().ok_or("missing role")?;
     let role_name = if let Some(s) = raw.strip_prefix("left-") {
-        side = 1; s
+        side = 1;
+        s
     } else if let Some(s) = raw.strip_prefix("right-") {
-        side = 2; s
+        side = 2;
+        s
     } else if raw == "left" || raw == "right" {
-        side = if raw == "left" { 1 } else { 2 }; "roof-room"
-    } else { raw };
+        side = if raw == "left" { 1 } else { 2 };
+        "roof-room"
+    } else {
+        raw
+    };
     let (role, mut a, mut b) = match role_name {
         "outside" => (1, 0, 0),
         "approach-slab" => (2, 0, 0),
@@ -74,7 +87,9 @@ fn label_slot(label: &str) -> Result<u64, &'static str> {
                 (32, number(n, 8)?, 0)
             } else if let Some(n) = role_name.strip_prefix("parapet-") {
                 (33, number(n, 4)?, 0)
-            } else { return Err("unknown semantic role"); }
+            } else {
+                return Err("unknown semantic role");
+            }
         }
     };
     match tail.len() {
@@ -94,10 +109,12 @@ pub fn slot(stage: Stage, label: &str) -> Result<u64, &'static str> {
         Stage::Collider if label == "aabb" => Ok(0),
         Stage::Component | Stage::Room => label_slot(label),
         Stage::Portal => {
-            let (a,b) = label.split_once("->").ok_or("portal endpoints")?;
+            let (a, b) = label.split_once("->").ok_or("portal endpoints")?;
             let a = label_slot(a)?;
             let b = label_slot(b)?;
-            if a as u32 != 0 || b as u32 != 0 || a == b { return Err("portal endpoint slot"); }
+            if a as u32 != 0 || b as u32 != 0 || a == b {
+                return Err("portal endpoint slot");
+            }
             Ok(a | (b >> 32))
         }
         _ => Err("unsupported slot stage"),
@@ -114,7 +131,11 @@ mod tests {
             let plan = strata_a05_panel::generate(fixture).unwrap();
             let mut solids = BTreeSet::new();
             for s in &plan.solids {
-                assert!(solids.insert(slot(Stage::Component, &s.id).unwrap()), "{}", s.id);
+                assert!(
+                    solids.insert(slot(Stage::Component, &s.id).unwrap()),
+                    "{}",
+                    s.id
+                );
             }
             let mut rooms = BTreeSet::new();
             for r in &plan.rooms {
@@ -130,11 +151,26 @@ mod tests {
 
     #[test]
     fn stable_slots_and_rejection() {
-        assert_eq!(slot(Stage::Building,"panel-nine/v1"),Ok(0));
-        assert_eq!(slot(Stage::Room,"101/section/0/floor/0/left-front"),Ok(0x0102010800000000));
-        assert_eq!(slot(Stage::Room,"103/section/0/floor/0/left-front"),Ok(0x0102010800000000));
-        assert!(slot(Stage::Room,"101/section/0/floor/10/left-front").is_err());
-        assert!(slot(Stage::Component,"101/section/0/floor/0/undefined").is_err());
-        assert_ne!(slot(Stage::Portal,"101/section/0/floor/0/hall->101/section/0/floor/0/left-front"),slot(Stage::Portal,"101/section/0/floor/0/hall->101/section/0/floor/0/right-front"));
+        assert_eq!(slot(Stage::Building, "panel-nine/v1"), Ok(0));
+        assert_eq!(
+            slot(Stage::Room, "101/section/0/floor/0/left-front"),
+            Ok(0x0102010800000000)
+        );
+        assert_eq!(
+            slot(Stage::Room, "103/section/0/floor/0/left-front"),
+            Ok(0x0102010800000000)
+        );
+        assert!(slot(Stage::Room, "101/section/0/floor/10/left-front").is_err());
+        assert!(slot(Stage::Component, "101/section/0/floor/0/undefined").is_err());
+        assert_ne!(
+            slot(
+                Stage::Portal,
+                "101/section/0/floor/0/hall->101/section/0/floor/0/left-front"
+            ),
+            slot(
+                Stage::Portal,
+                "101/section/0/floor/0/hall->101/section/0/floor/0/right-front"
+            )
+        );
     }
 }
