@@ -1,0 +1,206 @@
+name: A08 local networking review
+# Temporary scoped acceptance gate, not a deployment or replacement for A11.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experiments/agent-08/**'
+      - '.github/workflows/a08-review.yml'
+permissions:
+  contents: read
+concurrency:
+  group: a08-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  browser:
+    if: github.head_ref == 'work/a08-discovery' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: experiments/agent-08
+    env:
+      RUSTUP_TOOLCHAIN: '1.85.1'
+      A08_EVIDENCE_DIR: ${{ github.workspace }}/a08-evidence
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exact source and toolchain
+        run: |
+          mkdir -p "$A08_EVIDENCE_DIR"
+          git rev-parse HEAD | tee "$A08_EVIDENCE_DIR/source.txt"
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy
+      - name: Strict native and E1 wire tests
+        run: |
+          cargo fmt --all -- --check
+          cargo test --locked --workspace
+          cargo build --locked --workspace
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          node --check web/client.js
+          node --check web/e1.js
+          node --check web/codec.js
+          node e1-test.cjs | tee "$A08_EVIDENCE_DIR/e1-codec.log"
+      - name: Supported browser
+        run: |
+          python -m pip install -r requirements-ci.txt
+          python -m playwright install --with-deps chromium
+      - name: Real browser Ed25519, bootstrap loss, federation and rejection
+        run: python smoke.py 2>&1 | tee "$A08_EVIDENCE_DIR/browser.log"
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a08-browser-${{ github.event.pull_request.head.sha }}
+          path: a08-evidence/
+  integration:
+    if: github.head_ref == 'work/a08-discovery' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: subject/experiments/agent-08
+    env:
+      RUSTUP_TOOLCHAIN: '1.85.1'
+      A08_EVIDENCE_DIR: ${{ github.workspace }}/a08-integration-evidence
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: subject
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b10d1cf283fc936ee3e3c2b36e004a495b2fd455
+          path: a01
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f8aee56bf7686a0b277de67567821b6c39860531
+          path: a07
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: eb5dce26048a5244f3135b7b0ac47738c75f62ea
+          path: a09
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Pinned tools
+        run: |
+          mkdir -p "$A08_EVIDENCE_DIR"
+          git rev-parse HEAD | tee "$A08_EVIDENCE_DIR/source.txt"
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown
+          python -m pip install -r requirements-ci.txt
+          python -m playwright install --with-deps chromium
+          cargo build --locked
+      - name: Build actual accepted A01, frozen A07 and A09
+        shell: bash
+        run: |
+          python integration/stage.py --a01 "$GITHUB_WORKSPACE/a01" --a07 "$GITHUB_WORKSPACE/a07" --a09 "$GITHUB_WORKSPACE/a09" --out "$RUNNER_TEMP/a08-stage" 2>&1 | tee "$A08_EVIDENCE_DIR/stage.log"
+          cp "$RUNNER_TEMP/a08-stage/Cargo.lock" "$A08_EVIDENCE_DIR/"
+          sha256sum "$RUNNER_TEMP/a08-stage/a09-proof.wasm" "$RUNNER_TEMP/a08-stage/target/wasm32-unknown-unknown/release/strata_a08_canonical_bridge.wasm" | tee "$A08_EVIDENCE_DIR/wasm.sha256"
+      - name: Actual A09 storage and signed receipt test
+        shell: bash
+        run: node integration/e1-storage-test.cjs "$RUNNER_TEMP/a08-stage" 2>&1 | tee "$A08_EVIDENCE_DIR/e1-storage.log"
+      - name: Native WebCrypto proof with actual WASM codecs
+        shell: bash
+        run: python integration/browser.py "$RUNNER_TEMP/a08-stage" 2>&1 | tee "$A08_EVIDENCE_DIR/native-proof.log"
+      - name: Actual A09 WASM proof provider
+        shell: bash
+        run: python integration/browser.py "$RUNNER_TEMP/a08-stage" --a09-proof 2>&1 | tee "$A08_EVIDENCE_DIR/a09-proof.log"
+      - name: E1 actual RTC and native A09 disk transactions
+        shell: bash
+        run: python integration/e1-browser.py "$RUNNER_TEMP/a08-stage" 2>&1 | tee "$A08_EVIDENCE_DIR/e1-browser.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a08-integration-${{ github.event.pull_request.head.sha }}
+          path: a08-integration-evidence/
+  turn:
+    if: github.head_ref == 'work/a08-discovery' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: experiments/agent-08
+    env:
+      RUSTUP_TOOLCHAIN: '1.85.1'
+      A08_EVIDENCE_DIR: ${{ github.workspace }}/a08-turn-evidence
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Supported browser and local Compose
+        run: |
+          mkdir -p "$A08_EVIDENCE_DIR"
+          git rev-parse HEAD | tee "$A08_EVIDENCE_DIR/source.txt"
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          python -m pip install -r requirements-ci.txt
+          python -m playwright install --with-deps chromium
+          docker compose version
+      - name: Local two-node and coturn gate
+        shell: bash
+        run: |
+          export WORLD_ID=921b08694aaaacf31288944d6e87a3c14b167a9d0f361b0c8d65958c3e0b511e
+          export A08_FEDERATION_KEY="$(python3 -c 'import secrets;print(secrets.token_hex(32))')"
+          export TURN_USER=a08lab
+          export TURN_PASSWORD="$(python3 -c 'import secrets;print(secrets.token_hex(24))')"
+          echo "::add-mask::$A08_FEDERATION_KEY"
+          echo "::add-mask::$TURN_PASSWORD"
+          cleanup() {
+            status=$?
+            docker compose -f deploy/compose.yaml ps -a > "$A08_EVIDENCE_DIR/compose-ps.txt" || true
+            id="$(docker compose -f deploy/compose.yaml ps -a -q turn)"
+            if [ -n "$id" ]; then
+              docker inspect --format 'status={{.State.Status}} running={{.State.Running}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} error={{.State.Error}} caps_add={{json .HostConfig.CapAdd}} caps_drop={{json .HostConfig.CapDrop}} security={{json .HostConfig.SecurityOpt}}' "$id" > "$A08_EVIDENCE_DIR/turn-state.txt" || true
+            fi
+            # Redact even if coturn emits credential values; artifact upload bypasses Actions masking.
+            docker compose -f deploy/compose.yaml logs --no-color turn 2>&1 | sed "s/$TURN_PASSWORD/[redacted]/g" > "$A08_EVIDENCE_DIR/coturn.log" || true
+            docker compose -f deploy/compose.yaml down || true
+            exit "$status"
+          }
+          trap cleanup EXIT
+          docker compose -f deploy/compose.yaml config --quiet
+          docker compose -f deploy/compose.yaml config | sed -e "s/$TURN_PASSWORD/[redacted]/g" -e "s/$A08_FEDERATION_KEY/[redacted]/g" > "$A08_EVIDENCE_DIR/compose-config.yaml"
+          docker compose -f deploy/compose.yaml pull turn
+          # Actual upstream image metadata and file caps, without running turnserver.
+          docker image inspect --format 'image={{.Id}} user={{.Config.User}} digests={{json .RepoDigests}}' coturn/coturn:4.6.3 | tee "$A08_EVIDENCE_DIR/turn-image.txt"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges:true --entrypoint /bin/sh coturn/coturn:4.6.3 -c 'getcap /usr/bin/turnserver; grep "^CapBnd:" /proc/self/status' | tee "$A08_EVIDENCE_DIR/turn-filecap.txt"
+          docker compose -f deploy/compose.yaml up --build -d
+          for port in 8081 8082; do
+            for i in {1..30}; do curl -fsS "http://127.0.0.1:$port/health" && break; sleep 1; done
+            curl -fsS "http://127.0.0.1:$port/health"
+          done
+          docker compose -f deploy/compose.yaml ps -a
+          id="$(docker compose -f deploy/compose.yaml ps -a -q turn)"
+          test -n "$id"
+          test "$(docker inspect --format '{{.State.Running}}' "$id")" = true || { echo "coturn stopped before readiness"; exit 1; }
+          ip route get 172.30.8.2 | tee "$A08_EVIDENCE_DIR/turn-route.txt"
+          docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$id" | tee "$A08_EVIDENCE_DIR/turn-address.txt"
+          test "$(cat "$A08_EVIDENCE_DIR/turn-address.txt")" = 172.30.8.2
+          docker exec "$id" /bin/sh -c 'grep -E "^Cap(Bnd|Eff|Prm):|^NoNewPrivs:" /proc/1/status' | tee "$A08_EVIDENCE_DIR/turn-process-caps.txt"
+          # The smoke begins with a bounded real UDP Binding readiness check.
+          python smoke.py --turn 2>&1 | tee "$A08_EVIDENCE_DIR/turn.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a08-turn-${{ github.event.pull_request.head.sha }}
+          path: a08-turn-evidence/
