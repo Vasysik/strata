@@ -73,7 +73,12 @@ document.documentElement.dataset.ready='true';
     html
 }
 fn parse_exposure(value: &str) -> Result<Exposure, io::Error> {
-    let bad = || io::Error::new(io::ErrorKind::InvalidInput, "expected five bounded u16 values");
+    let bad = || {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "expected five bounded u16 values",
+        )
+    };
     let values = value
         .split(',')
         .map(str::parse::<u16>)
@@ -120,8 +125,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("{e:?}")))?;
     fs::create_dir_all(&out)?;
     let mut ppm = format!("P6\n{WIDTH} {HEIGHT}\n255\n").into_bytes();
-    for px in a.rgba.as_chunks::<4>().0 {
-        ppm.extend_from_slice(&px[..3]);
+    for (i, &channel) in a.rgba.iter().enumerate() {
+        if i % 4 != 3 {
+            ppm.push(channel);
+        }
     }
     let mut pgm = format!("P5\n{WIDTH} {HEIGHT}\n255\n").into_bytes();
     pgm.extend_from_slice(&a.roughness);
@@ -163,9 +170,6 @@ mod tests {
         assert!(html.contains(&hex(&a.rgba)));
         assert!(html.contains(&hex(&a.roughness)));
         assert!(html.contains("03 / Abandoned"));
-        assert_eq!(
-            html,
-            preview(&atlas(42, SCENARIOS).unwrap(), 42, SCENARIOS)
-        );
+        assert_eq!(html, preview(&atlas(42, SCENARIOS).unwrap(), 42, SCENARIOS));
     }
 }
