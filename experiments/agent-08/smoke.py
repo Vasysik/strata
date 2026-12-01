@@ -89,6 +89,7 @@ class LinkProxy:
         self.open = True
         owner = self
         class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
             def log_message(self, *_):
                 pass
             def do_POST(self):
@@ -110,6 +111,8 @@ class LinkProxy:
                             raise ValueError("oversize")
                         self.send_response(response.status)
                         self.send_header("Content-Length", str(len(data)))
+                        self.send_header("Connection", "close")
+                        self.close_connection = True
                         self.end_headers()
                         self.wfile.write(data)
                 except (OSError, ValueError):
