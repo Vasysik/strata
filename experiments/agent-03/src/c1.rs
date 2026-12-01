@@ -322,6 +322,42 @@ impl BasinTerrain {
         Ok(sample)
     }
 
+    /// Evaluate the exact 10 m triangle surface used by type-10 tiles.
+    /// No new noise or collision-specific interpolation. Floor in cm;
+    /// physical consumers may retain the rational height for sub-cm precision.
+    pub fn mesh_surface_y(
+        &self,
+        world: [u8; 32],
+        x: i64,
+        z: i64,
+        epoch: u32,
+        grade: Option<&GradeOverlay>,
+    ) -> Result<i64, QueryError> {
+        let x0 = x.div_euclid(TILE_STEP_CM).checked_mul(TILE_STEP_CM)
+            .ok_or(QueryError::OutOfBounds)?;
+        let z0 = z.div_euclid(TILE_STEP_CM).checked_mul(TILE_STEP_CM)
+            .ok_or(QueryError::OutOfBounds)?;
+        let x1 = x0.checked_add(TILE_STEP_CM).ok_or(QueryError::OutOfBounds)?;
+        let z1 = z0.checked_add(TILE_STEP_CM).ok_or(QueryError::OutOfBounds)?;
+        let height = |px, pz| {
+            match grade {
+                Some(g) => self.query_with_grade(world, px, pz, epoch, 1, g),
+                None => self.query(world, px, pz, epoch, 0),
+            }.map(|s| i128::from(s.surface_y))
+        };
+        let tx = i128::from(x.rem_euclid(TILE_STEP_CM));
+        let tz = i128::from(z.rem_euclid(TILE_STEP_CM));
+        let step = i128::from(TILE_STEP_CM);
+        let b = height(x1, z0)?;
+        let c = height(x0, z1)?;
+        let numerator = if tx + tz <= step {
+            height(x0, z0)? * (step - tx - tz) + b * tx + c * tz
+        } else {
+            b * (step - tz) + c * (step - tx) + height(x1, z1)? * (tx + tz - step)
+        };
+        i64::try_from(numerator.div_euclid(step)).map_err(|_| QueryError::OutOfBounds)
+    }
+
     pub fn tile_with_grade(
         &self,
         world: [u8; 32],
@@ -404,6 +440,7 @@ pub struct GradeOverlay {
     world: WorldContext,
     through_epoch: u32,
     patches: Vec<GradePatch>,
+    ends: Vec<u32>,
 }
 
 impl GradeOverlay {
@@ -416,14 +453,18 @@ impl GradeOverlay {
         if patches.len() > 4096 {
             return Err(QueryError::ResourceLimit);
         }
-        if through_epoch > world.final_epoch || world.horizontal_limit <= 0 {
+        if through_epoch > world.final_epoch
+            || through_epoch > 1_000_000
+            || !(1..=LIMIT).contains(&world.horizontal_limit)
+            || !(1..=10_000_000).contains(&world.vertical_limit)
+        {
             return Err(QueryError::OutOfBounds);
         }
         let l = world.horizontal_limit;
         if patches.windows(2).any(|w| w[0] >= w[1]) {
             return Err(QueryError::NonCanonical);
         }
-        for (i, p) in patches.iter().enumerate() {
+        for p in &patches {
             if p.parcel == [0; 32]
                 || p.epoch == 0
                 || p.epoch > through_epoch
@@ -437,8 +478,26 @@ impl GradeOverlay {
             {
                 return Err(QueryError::OutOfBounds);
             }
-            if patches[..i].iter().any(|q| {
-                p.min_x < q.max_x
+        }
+        // Latest record per parcel at the requested epoch; overlap is rejected
+        // only while two patches are simultaneously active.
+        let mut order: Vec<_> = (0..patches.len()).collect();
+        order.sort_unstable_by_key(|&i| (patches[i].parcel, patches[i].epoch));
+        let mut ends = vec![through_epoch + 1; patches.len()];
+        for pair in order.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            if patches[a].parcel == patches[b].parcel {
+                if patches[a].epoch == patches[b].epoch {
+                    return Err(QueryError::Conflict);
+                }
+                ends[a] = patches[b].epoch;
+            }
+        }
+        for (i, p) in patches.iter().enumerate() {
+            if patches[..i].iter().enumerate().any(|(j, q)| {
+                p.epoch < ends[j]
+                    && q.epoch < ends[i]
+                    && p.min_x < q.max_x
                     && q.min_x < p.max_x
                     && p.min_z < q.max_z
                     && q.min_z < p.max_z
@@ -450,6 +509,7 @@ impl GradeOverlay {
             world,
             through_epoch,
             patches,
+            ends,
         })
     }
 
@@ -460,12 +520,13 @@ impl GradeOverlay {
     fn delta_at(&self, x: i64, z: i64, epoch: u32) -> i32 {
         self.patches
             .iter()
-            .find(|p| {
-                p.epoch <= epoch
+            .zip(&self.ends)
+            .find(|(p, end)| {
+                (p.epoch..**end).contains(&epoch)
                     && (p.min_x..p.max_x).contains(&x)
                     && (p.min_z..p.max_z).contains(&z)
             })
-            .map_or(0, |p| p.delta_cm)
+            .map_or(0, |(p, _)| p.delta_cm)
     }
 }
 
@@ -544,6 +605,17 @@ mod tests {
             let early = a.query_with_grade(world.id, x, 0, 1, 1, &grade).unwrap();
             assert_eq!(early.surface_y, natural.natural_y);
         }
+        // A later same-parcel revision supersedes, rather than adds to, the old delta.
+        let mut revised = patch;
+        revised.epoch = 4;
+        revised.delta_cm = 120;
+        let revisions = GradeOverlay::new(world, 6, vec![patch, revised]).unwrap();
+        assert_eq!(revisions.delta_at(0, 0, 3), -300);
+        assert_eq!(revisions.delta_at(0, 0, 4), 120);
+        assert_eq!(
+            a.mesh_surface_y(world.id, 0, 1_000, 6, Some(&grade)).unwrap(),
+            east.heights[11]
+        );
         let mut overlapping = patch;
         overlapping.parcel = [2; 32];
         assert!(matches!(

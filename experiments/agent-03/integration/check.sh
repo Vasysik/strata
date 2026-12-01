@@ -3,7 +3,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 a01="$(cd "${1:?path to A01 root checkout required}" && pwd)"
 a03="$(cd "$here/.." && pwd)"
-expected=0445e34ec7ee1d6a59dbf99d1f93dc04780723ba
+expected=b5281829c2a6494a02b4aa5acb66aec298115750
 test "$(git -C "$a01" rev-parse HEAD)" = "$expected"
 test -z "$(git -C "$a01" status --porcelain --untracked-files=no)"
 test -f "$a01/crates/strata-core/Cargo.toml"
