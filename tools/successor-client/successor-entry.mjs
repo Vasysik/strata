@@ -1,6 +1,6 @@
 import {openGeneratedArchitecture} from './generated-architecture.mjs';
 import {openArchitectureAssets} from './architecture-assets.mjs';
-import {pins,rawPins} from './successor-entry-pins.mjs';
+import {pins,rawPins,prismPins} from './successor-entry-pins.mjs';
 import {openRawDevelopmentProducer,assertRawNotPlayable} from './raw-development-producer.mjs';
 
 export const SUCCESSOR_STAGE='dev-city-successor';
@@ -19,12 +19,19 @@ const equal=(a,b)=>a instanceof Uint8Array&&b instanceof Uint8Array&&
 const digest=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join('');
 
 export async function prepareSuccessorEntry({
- pageURL=location.href,fetchAsset=fetch,rootPins=pins,rawProducerPins=rawPins,importSource=loadSource
+ pageURL=location.href,fetchAsset=fetch,rootPins=pins,rawProducerPins=rawPins,prismPilotPins=prismPins,importSource=loadSource
 }={}){
  const here=new URL(pageURL);
  must(here.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(here.hostname),
   'SUCCESSOR_DEV_ONLY','Новый мир доступен только на локальном DEV-сервере.');
- if(!rootPins&&rawProducerPins)await assertRawNotPlayable(openRawDevelopmentProducer(rawProducerPins,{baseURL:pageURL,fetchAsset}));
+ if(!rootPins&&rawProducerPins){
+  const raw=openRawDevelopmentProducer(rawProducerPins,{baseURL:pageURL,fetchAsset});
+  if(prismPilotPins){
+   const {makePrismEntry}=await import('./successor-prism-runtime.mjs');
+   return makePrismEntry({raw,pins:prismPilotPins,pageURL,fetchAsset});
+  }
+  await assertRawNotPlayable(raw);
+ }
  must(rootPins?.schema==='strata-a10-successor-entry-pins-v1'&&id(rootPins.sceneSha256),
   'SUCCESSOR_PRODUCER_MISSING','Нет закреплённого пакета нового мира. Старый город не будет загружен.');
  const path=n=>new URL('./successor-input/'+n,import.meta.url);
