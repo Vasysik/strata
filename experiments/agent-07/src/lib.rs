@@ -5,6 +5,7 @@ pub mod bridge;
 pub mod c1;
 mod index;
 pub mod scene;
+pub mod successor_prism;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 #[cfg(target_arch = "wasm32")]
