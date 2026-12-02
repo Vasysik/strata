@@ -8,7 +8,7 @@ from stage_successor_renderer import patch_a02
 from stage_agc2_renderer import patch_agc2
 
 INDEX_SHA="954d2031edcb4b38227626eec90b88a67a54b39185eef68eb6c2babfa76ff7da"
-A07_SHA="d81ccd7c2674daa7176e4ae775a4f16f6f4e1a9f69ada999d7e8e6b461551853"
+A07_SHA="91fdc0f9eccb15dd1e4a7d9450334560b0112255eb93dc5a4f4197550d39cef4"
 
 def build(legacy, out, terrain, index, wasm):
     for source, expected, max_len in ((terrain,PRISM_TERRAIN_SHA,100000),(index,INDEX_SHA,32000),(wasm,A07_SHA,16*1024*1024)):
