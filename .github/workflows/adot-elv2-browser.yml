@@ -1,0 +1,94 @@
+name: STRATA exact East two entrances browser and fixed contacts
+on:
+  push:
+    branches: [work/adot-a10-elv2-east-browser]
+    paths: [.github/workflows/adot-elv2-browser.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  real-east:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix: {browser: [chromium, firefox]}
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: client
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 9efef156577031a8eacc47d08b418d9c144c4685
+          path: source-model
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 40845bd9dfba98f6e49140738bea2426a9905148
+          path: reserve
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 99419c3a017dae243df506389ba55152fd51e305
+          path: carrier
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: a1ecc41c628da91b6a9082eaae4ebdd79b9cfbc4
+          path: physics
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Rebuild the original East carrier, ledger-bound two-section house and exact Wasm
+        shell: bash
+        run: |
+          mkdir -p evidence
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15664577697/zip" > app-artifact.zip
+          echo "7c0ae4acce2d8da6828e8482cc5cecb54aac8f98be6155502fbab5a0d541943c  app-artifact.zip" | sha256sum -c
+          unzip -q app-artifact.zip STRATA-AGW1-local-dev.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15641783493/zip" > source47.zip
+          echo "1b3d72ae124ba2fb871f1c0491a7fa7917b1568ffc4ce4440e3db254124b4c17  source47.zip" | sha256sum -c
+          d=client/tools/successor-client
+          t="$d/east-0_0-native-assignments.tsv"
+          echo "4a1ef459d24114a1ae978749cd6420fe80889df8ea2c9b84ecda934f02f399a2  $t" | sha256sum -c
+          python3 -B carrier/tools/metro/export_dev_terrain_c1.py source47.zip 5 3 5 3 > east-terrain.json
+          r=reserve/tools/metro/east-99c-planned-housing-reserve.json
+          echo "d6d6d75896fdf016ba3468e3c12428f25fe709ddfaf66b8225da13efe78f0e83  $r" | sha256sum -c
+          python3 -B source-model/tools/metro/export_dev_els_clear_passage.py source47.zip "$t" "$r" > wide-line.json
+          python3 -c 'from pathlib import Path; Path("wide.json").write_bytes(Path("wide-line.json").read_bytes().removesuffix(bytes([10])))'
+          echo "2e0b36e3a85dabed89ccc2b87db5c4982112acbc9759e9b17c59238d227a029a  wide.json" | sha256sum -c
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          common=/tmp/strata-elv2-repro-v1
+          mkdir -p "$common"
+          cp -a physics "$common/source"
+          export CARGO_HOME="$common/cargo" CARGO_TARGET_DIR="$common/target" CARGO_INCREMENTAL=0
+          export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=/canonical/cargo --remap-path-prefix=$common/source=/canonical/strata"
+          p="$common/source/experiments/agent-07/integration"
+          cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown --manifest-path "$p/east-large-live-v2/Cargo.toml"
+          cp "$common/target/wasm32-unknown-unknown/release/strata_a07_east_large_live_v2.wasm" east.wasm
+          echo "11c863dd9f4f667cf57e8a5e3cef748fe8bd2f5dd576308269e66c6ab00c4af4  east.wasm" | sha256sum -c
+          python3 "$d/stage_east_large.py" STRATA-AGW1-local-dev.zip east-terrain.json "$r" wide.json east.wasm player
+          cargo +1.85.1 run --locked --release --manifest-path "$p/east-large-wide-proof-v2/Cargo.toml" -- player/successor-input/east-manifest.bin player/successor-input/east-5-3.bin "$r" wide.json > evidence/native.json
+      - name: Actual S1 browser shows wide authentic building, both entries, stairs and fixed contact
+        shell: bash
+        run: |
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps "$BROWSER"
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          python -u -m http.server --bind 127.0.0.1 --directory player 0 > evidence/server.log 2>&1 &
+          process=$!
+          trap 'kill "$process" 2>/dev/null || true' EXIT
+          for i in {1..100}; do test -s evidence/server.log && break; kill -0 "$process"; sleep .15; done
+          port="$(sed -n '1s/.*port \([0-9]*\).*/\1/p' evidence/server.log)"
+          test -n "$port"
+          xvfb-run -a -s '-screen 0 1600x1000x24' python client/tools/successor-client/east-large-browser-smoke.py "http://127.0.0.1:$port/" evidence/native.json evidence/browser --browser "$BROWSER"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-actual-east-fixed-${{ matrix.browser }}
+          path: evidence
+          if-no-files-found: warn
