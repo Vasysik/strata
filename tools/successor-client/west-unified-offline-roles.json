@@ -1,0 +1,73 @@
+{
+  "agw1-north-paving.json": [
+    "north/export_dev_agw1_north_paving.py",
+    "f63791c830fad8a515213106ca675b0c1452844c6fc291a21da87f8e28ab6ddf",
+    [
+      "source/source47.zip",
+      "source/assignments.tsv",
+      "source/north/agc2-cluster-index.json",
+      "player/successor-input/dev-terrain.json",
+      "source/north/west-one-world-preflight.json"
+    ],
+    null
+  ],
+  "authored-interiors.json": [
+    "apartments/export_dev_heavy_apartments.py",
+    "be5a91ff96ed2f9026c9c8d2e2093a48c7bbca125836533a30a6fedb30ad08b2",
+    [
+      "source/source47.zip",
+      "source/assignments.tsv",
+      "source/apartments/agc2-cluster-index.json"
+    ],
+    null
+  ],
+  "hillside-cut.json": [
+    "cut/export_dev_hillside_excavation.py",
+    "c38937d4a1d9ff13729516badc50741e17c996ac2c27adc1bf7ba189f9fec1a9",
+    [
+      "source/source47.zip",
+      "source/assignments.tsv",
+      "player/successor-input/dev-terrain.json"
+    ],
+    null
+  ],
+  "hillside-lower.json": [
+    "cut/export_dev_hillside_podval.py",
+    "0074a670f99608d7c573d84bfd111ac56f38efa3b56f1fc6f7932646d8d56c5b",
+    [
+      "source/source47.zip",
+      "source/assignments.tsv",
+      "player/successor-input/dev-terrain.json"
+    ],
+    null
+  ],
+  "hillside-upper.json": [
+    "upper/export_dev_hillside_living_floor.py",
+    "fd67d131a374737b7cedca580d34b020f99eb3fe58496a94b8d6cc41a7f76305",
+    [
+      "source/source47.zip",
+      "source/assignments.tsv",
+      "player/successor-input/dev-terrain.json"
+    ],
+    null
+  ],
+  "historic-08da.json": [
+    "historic/export_dev_historic_houses.py",
+    "319eca39726fe777d9788a9fc397ac6a5595351f71df2da4601ba0ab170bce32",
+    [
+      "source/source47.zip",
+      "source/assignments.tsv",
+      "source/historic/agc2-cluster-index.json"
+    ],
+    "08da54c5495f5852d091f155dcefa7540ee701d6be7b9e2893ad702fe63cd6e3"
+  ],
+  "street-rational.json": [
+    "street/export_dev_rational_street.py",
+    "dfa3e13c9388561d19c2650a3228babb823b96a39a7faf491ba6f841f7b55c1c",
+    [
+      "source/source47.zip",
+      "source/assignments.tsv"
+    ],
+    null
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "north": {
+    "entries": [
+      "export_dev_agw1_north_paving"
+    ],
+    "tables": [
+      "agc2-cluster-index.json",
+      "west-one-world-preflight.json"
+    ]
+  },
+  "street": {
+    "entries": [
+      "export_dev_rational_street"
+    ],
+    "tables": []
+  }
+}

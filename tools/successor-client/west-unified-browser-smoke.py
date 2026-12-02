@@ -122,6 +122,9 @@ with sync_playwright() as pw:
     assert v['engine']['windowWest']==-10
     audit(-10,'middle')
     page.screenshot(path=str(a.out/'street-middle.png'))
+    orient(.54);page.wait_for_timeout(110);page.screenshot(path=str(a.out/'district-inward-east.png'))
+    orient(-.45);page.wait_for_timeout(110);page.screenshot(path=str(a.out/'district-inward-west.png'))
+    orient(math.pi/2)
   east=out[-1];assert east['engine']['windowWest']==-9 and east['engine']['doorNonce']==1 and east['engine']['historicalLatch']==2 and east['engine']['cutActive']
   audit(-9,'east')
   mark('cellar-route')
