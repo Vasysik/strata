@@ -6,14 +6,14 @@ const $=id=>document.getElementById(id),menu=$('menu'),canvas=$('view'),input=in
 const kind=['','Поселение','Промышленность','Магистраль','Улица','Участок','Строительство','Реконструкция','Закрытие','Упадок'];
 const causes=['','Пригодность территории','Спрос','Ресурсы','Доступность','Обслуживание','Истощение','Замещение'];
 const objectives=['Ожидание появления','Исследуйте улицу и найдите вход','Войдите на лестницу','Поднимитесь к комнате','Изучите историческую находку','Запишите наблюдение в блокнот','Вернитесь через проход','Спуститесь по лестнице','Выйдите наружу','Вернитесь на улицу','Маршрут завершён'];
-let runtime,bound,exploration,run=M.newRun(),playing=false,entered=false,last=0,locked=false,drag=null,sound=false,lastFoot=null,walk=0,storageBlocked=false,saving=false,notebook=null,bootReady=false,stored=[],cellSet=new Set(),lastSample=null,qaTrace=[],qaOverflow=false,qaFrames={count:0,maxGapMs:0,stallFrames:0,lastAt:0,lastTick:-1,lastProgressAt:0};
+let runtime,bound,exploration,model=M,run=M.newRun(),playing=false,entered=false,last=0,locked=false,drag=null,sound=false,lastFoot=null,walk=0,storageBlocked=false,saving=false,notebook=null,bootReady=false,stored=[],cellSet=new Set(),lastSample=null,qaTrace=[],qaOverflow=false,qaFrames={count:0,maxGapMs:0,stallFrames:0,lastAt:0,lastTick:-1,lastProgressAt:0};
 let settings={fov:60,quality:320,volume:.35,contrast:false,dragLook:false,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,subtitles:true,keys:['KeyW','KeyA','KeyS','KeyD']};
 function add(list,text){const li=document.createElement('li');li.textContent=text;list.append(li);}
 function status(text){$('status').textContent=text;}
 function error(text){$('error').textContent=text;}
 function storageStatus(){ $('storage').textContent='Подписано и сохранено локально: '+stored.length+'. Реплицировано: 0. Сеть отключена.'; }
 const cell=p=>Math.floor(p[0]/1000)+','+Math.floor(p[2]/1000);
-const routeDiscovery=()=>run.phase===4&&run.room===bound?.route.room;
+const routeDiscovery=()=>run.phase===4&&run.room===bound?.route?.room;
 const canDiscover=()=>!!exploration&&(routeDiscovery()||exploration.canDiscover());
 const canNote=()=>!!exploration&&exploration.canNote()&&stored.length<128;
 function showMap(){const p=run.feet,grid=$('map');grid.replaceChildren();if(!p){$('map-info').textContent='Сначала войдите в мир.';return;}
@@ -21,7 +21,7 @@ function showMap(){const p=run.feet,grid=$('map');grid.replaceChildren();if(!p){
  for(let z=cz-5;z<=cz+5;z++)for(let x=cx-5;x<=cx+5;x++){const k=x+','+z,e=document.createElement('span');if(cellSet.has(k))e.classList.add('seen');if(marked.has(k)){e.classList.add('marker');e.textContent='•';}if(x===cx&&z===cz){e.classList.add('here');e.textContent='@';}grid.append(e);}
 }
 function showNotes(){const list=$('notes');list.replaceChildren();for(const n of stored)add(list,'['+n.feet.join(', ')+' см] '+n.text+' · подписано локально · реплик 0');$('save-note').disabled=!bound||!notebook||storageBlocked||saving||!canNote();}
-function showHistory(){const list=$('history');list.replaceChildren();const found=exploration?.history();if(!found){add(list,'Свидетельства открываются при посещении здания.');return;}add(list,'Исследовано зданий: '+exploration.discovered().length+' · Возраст: '+(found.age??'не установлен')+' · '+(found.abandoned?'заброшено':'историческое состояние'));for(const e of found.history)add(list,e.era+' ('+e.year+') · '+kind[e.kind]+' · '+causes[e.cause]+' · '+e.id);}
+function showHistory(){const list=$('history');list.replaceChildren();const found=exploration?.history();if(!found){add(list,'Свидетельства открываются при посещении здания.');return;}add(list,'Исследовано зданий: '+exploration.discovered().length+' · Возраст: '+(found.age??'не установлен')+' · '+(found.abandoned?'заброшено':'историческое состояние'));for(const e of found.history)add(list,typeof e.kind==='string'?'Эпоха '+e.epoch+' · '+e.kind+' · '+e.id:e.era+' ('+e.year+') · '+kind[e.kind]+' · '+causes[e.cause]+' · '+e.id);}
 function showSettings(){for(const k of ['fov','quality','volume'])$(k).value=settings[k];for(const k of ['contrast','reduced','subtitles','dragLook'])$(k).checked=settings[k];settings.keys.forEach((v,i)=>$('key'+i).value=v);}
 function tab(name){for(const x of menu.querySelectorAll('section'))x.hidden=x.id!=='tab-'+name;if(name==='atlas')showMap();if(name==='notebook')showNotes();if(name==='history')showHistory();if(name==='settings')showSettings();$('route-status').textContent='Исследуйте город в своём темпе. История открывается в посещённых зданиях.';}
 function safePause(name='home'){
@@ -66,7 +66,7 @@ for(const b of document.querySelectorAll('[data-action]')){b.addEventListener('p
 $('discover').onclick=()=>{try{if(!canDiscover())return;exploration.discover();if(routeDiscovery())run=M.discover(bound,run);safePause('history');}catch(e){safePause();error(e.message);}};
 $('note-form').onsubmit=async e=>{
  e.preventDefault();if(saving||storageBlocked||!notebook||playing||!canNote())return;
- let next=run,draft;try{const text=$('note').value.trim();if(!text)throw Error('Введите наблюдение.');if(run.phase===5&&run.room===bound.route.room){next=M.note(bound,run,text);draft=next.notes.at(-1);}else draft={feet:exploration.current().feet,text};}catch(e){error(e.message);return;}saving=true;showNotes();$('play').disabled=true;
+ let next=run,draft;try{const text=$('note').value.trim();if(!text)throw Error('Введите наблюдение.');if(run.phase===5&&run.room===bound.route?.room){next=M.note(bound,run,text);draft=next.notes.at(-1);}else draft={feet:exploration.current().feet,text};}catch(e){error(e.message);return;}saving=true;showNotes();$('play').disabled=true;
  try{
   const committed=await notebook.append(draft.feet,draft.text);
   // Only successful A09 IDB transaction completion advances the route. No unsigned fallback.
@@ -75,12 +75,12 @@ $('note-form').onsubmit=async e=>{
  }catch(e){storageBlocked=true;$('storage').textContent='Подписанное сохранение не подтверждено. Перезагрузите, чтобы проверить локальную историю.';error(e.message);}
  finally{saving=false;$('play').disabled=false;showNotes();$('route-status').textContent=objectives[run.phase];}
 };
-$('export').onclick=()=>{if(!bound||saving)return;const url=URL.createObjectURL(new Blob([JSON.stringify({world:bound.world,replicated:0,notes:stored},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='strata-s1-signed-notebook.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+$('export').onclick=()=>{if(!bound||saving)return;const url=URL.createObjectURL(new Blob([JSON.stringify({...(bound.canonicalWorld===false?{canonicalWorld:false,contextId:bound.contextId,sourceWorld:bound.sourceWorld}:{world:bound.world}),replicated:0,notes:stored},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='strata-s1-signed-notebook.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 function frame(now){
  if(playing){
   if(qaEnabled){const gap=qaFrames.lastAt?now-qaFrames.lastAt:0;qaFrames.count++;qaFrames.maxGapMs=Math.max(qaFrames.maxGapMs,gap);if(gap>250)qaFrames.stallFrames++;qaFrames.lastAt=now;}
   try{const sample=input.sample(last?Math.round((now-last)*1e6):0);last=now;
-   const snapshot=runtime.advance(sample);lastSample={yaw:sample.yaw,pitch:sample.pitch};if(!snapshot){requestAnimationFrame(frame);return;}const previous=run.lastTick;run=M.observe(bound,run,snapshot);exploration.observe(snapshot);if(qaEnabled&&run.lastTick!==previous){qaFrames.lastTick=run.lastTick;qaFrames.lastProgressAt=now;if(qaTrace.length<120000)qaTrace.push({tick:run.lastTick,feet:[...run.feet],phase:run.phase,room:run.room,grounded:snapshot.grounded,crossings:snapshot.crossings.map(e=>({...e}))});else qaOverflow=true;}
+   const snapshot=runtime.advance(sample);lastSample={yaw:sample.yaw,pitch:sample.pitch};if(!snapshot){requestAnimationFrame(frame);return;}const previous=run.lastTick;run=model.observe(bound,run,snapshot);exploration.observe(snapshot);if(qaEnabled&&run.lastTick!==previous){qaFrames.lastTick=run.lastTick;qaFrames.lastProgressAt=now;if(qaTrace.length<120000)qaTrace.push({tick:run.lastTick,feet:[...run.feet],phase:run.phase,room:run.room,planHash:run.planHash??bound.planHash??null,grounded:snapshot.grounded,portalEvents:snapshot.portalEvents??[],crossings:snapshot.crossings.map(e=>({...e}))});else qaOverflow=true;}
    runtime.draw({snapshot,yaw:sample.yaw,pitch:sample.pitch,fov:settings.fov,reducedMotion:settings.reduced});
    runtime.observePresence?.();
    const k=cell(run.feet);if(cellSet.size<4096)cellSet.add(k);
@@ -101,15 +101,23 @@ async function boot(){
   const {openS1}=await import('./runtime.mjs');if(typeof openS1!=='function')throw Error('Producer runtime absent');
   runtime=await openS1({canvas,scene});for(const f of ['metadata','advance','draw','pause','resume','setQuality'])if(typeof runtime[f]!=='function')throw Error('Missing producer API '+f);
   // metadata() must be derived from loaded A01/A02/A07/A06 data, not echoed from scene.json.
-  const actual=await runtime.metadata();bound=M.bind(actual,graph);
-  const expected=M.bind(scene,graph);
-  const sameHashes=(a,b)=>a.length===b.length&&a.every(v=>b.includes(v));
-  if(actual.world!==scene.world||bound.planHash!==expected.planHash||bound.parcel!==expected.parcel||bound.building!==expected.building||actual.materials.atlasHash!==scene.materials.atlasHash||!sameHashes(actual.render.terrainHashes,scene.render.terrainHashes)||['entryPortal','stairPortal','roomPortal','room'].some(k=>bound.route[k]!==expected.route[k])||bound.route.spawnFeet.some((v,i)=>v!==expected.route.spawnFeet[i]))throw Error('Loaded producer scene differs from packaged scene');
-  const v=runtime.initialView?.();if(v)input.orient(v.yaw,v.pitch);runtime.pause();exploration=createExploration(bound.world,graph,runtime.explorationPlans());notebook=await runtime.openNotebook();stored=await notebook.pending();exploration.restore(stored);bootReady=true;showSettings();$('play').disabled=false;status('Rust/WASM · WebGL2 · offline. Сеть не подключена.');storageStatus();
+  const actual=await runtime.metadata();
+  if(scene.stage==='dev-city-offline'){
+   if(actual.stage!==scene.stage||actual.canonicalWorld!==false||actual.contextId!==scene.contextId||actual.sourceWorld!==scene.sourceWorld||actual.citySha256!==scene.citySha256||actual.grammarSha256!==scene.grammarSha256||actual.planCount!==63)throw Error('Development city receipt mismatch');
+   const {cityModel,createCityExploration}=await import('./city-exploration.mjs');model=cityModel;run=model.newRun();bound=actual;
+   exploration=createCityExploration(bound,graph,runtime.explorationPlans());
+  }else{
+   bound=M.bind(actual,graph);const expected=M.bind(scene,graph);
+   const sameHashes=(a,b)=>a.length===b.length&&a.every(v=>b.includes(v));
+   if(actual.world!==scene.world||bound.planHash!==expected.planHash||bound.parcel!==expected.parcel||bound.building!==expected.building||actual.materials.atlasHash!==scene.materials.atlasHash||!sameHashes(actual.render.terrainHashes,scene.render.terrainHashes)||['entryPortal','stairPortal','roomPortal','room'].some(k=>bound.route[k]!==expected.route[k])||bound.route.spawnFeet.some((v,i)=>v!==expected.route.spawnFeet[i]))throw Error('Loaded producer scene differs from packaged scene');
+   exploration=createExploration(bound.world,graph,runtime.explorationPlans());
+  }
+  const v=runtime.initialView?.();if(v)input.orient(v.yaw,v.pitch);runtime.pause();notebook=await runtime.openNotebook();stored=await notebook.pending();exploration.restore(stored);bootReady=true;showSettings();$('play').disabled=false;
+  status(bound.canonicalWorld===false?'DEV-CITY-v1 · 63 здания · локальный неофициальный контекст · offline':'Rust/WASM · WebGL2 · offline. Сеть не подключена.');storageStatus();
  }catch(e){try{notebook?.close();runtime?.dispose?.();}catch{}bootReady=false;bound=null;status('S1 недоступен: отсутствует или несовместима обязательная подсистема.');error(e.message);$('play').disabled=true;}
  requestAnimationFrame(frame);
 }
 // Read-only evidence probe, enabled only for QA. It cannot change inputs, pose or route.
 const qaEnabled=new URLSearchParams(location.search).get('qa')==='1';
-if(qaEnabled){window.STRATA_S1_TRACE=(limit=120000)=>{if(!Number.isInteger(limit)||limit<1||limit>120000)throw Error('trace read limit');return {overflow:qaOverflow,samples:qaTrace.slice(-limit).map(s=>({...s,feet:[...s.feet],crossings:s.crossings.map(e=>({...e}))}))};};window.STRATA_S1_QA=()=>({ready:bootReady&&!!bound&&!!notebook,playing,world:bound?.world??null,planHash:bound?.planHash??null,phase:run.phase,feet:run.feet?[...run.feet]:null,tick:run.lastTick,view:lastSample?{...lastSample}:null,room:run.room,engine:runtime?.evidence?.()??null,notes:stored.length,signed:stored.map(n=>({id:n.id,counter:n.counter,frameHex:n.frameHex,replicated:n.replicated})),replicated:0,discoveries:exploration?.discovered().map(b=>b.planHash)??[]});window.STRATA_S1_GPU_AUDIT=()=>runtime.auditGpu();window.STRATA_S1_STREAM=()=>runtime.streamEvidence?.()??null;window.STRATA_S1_HEARTBEAT=()=>({now:performance.now(),...qaFrames,stream:runtime.streamHeartbeat?.()??null,playing,visibility:document.visibilityState,focus:document.hasFocus()});}
+if(qaEnabled){window.STRATA_S1_TRACE=(limit=120000)=>{if(!Number.isInteger(limit)||limit<1||limit>120000)throw Error('trace read limit');return {overflow:qaOverflow,samples:qaTrace.slice(-limit).map(s=>({...s,feet:[...s.feet],crossings:s.crossings.map(e=>({...e}))}))};};window.STRATA_S1_QA=()=>({ready:bootReady&&!!bound&&!!notebook,playing,world:bound?.world??null,planHash:run.planHash??bound?.planHash??null,contextId:bound?.contextId??null,sourceWorld:bound?.sourceWorld??null,canonicalWorld:bound?.canonicalWorld??true,phase:run.phase,feet:run.feet?[...run.feet]:null,tick:run.lastTick,view:lastSample?{...lastSample}:null,room:run.room,engine:runtime?.evidence?.()??null,notes:stored.length,signed:stored.map(n=>({id:n.id,counter:n.counter,frameHex:n.frameHex,replicated:n.replicated})),replicated:0,discoveries:exploration?.discovered().map(b=>b.planHash)??[]});window.STRATA_S1_GPU_AUDIT=()=>runtime.auditGpu();window.STRATA_S1_STREAM=()=>runtime.streamEvidence?.()??null;window.STRATA_S1_HEARTBEAT=()=>({now:performance.now(),...qaFrames,stream:runtime.streamHeartbeat?.()??null,playing,visibility:document.visibilityState,focus:document.hasFocus()});}
 boot();

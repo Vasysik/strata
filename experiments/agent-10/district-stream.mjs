@@ -15,7 +15,7 @@ export async function createDistrictStream({renderer,sim,source,initial}){
   let prepared,physicsPrepared=false,committed=false;
   const revision=++generation; // never reuse a burned preparation generation
   try{
-   mark('fetch');const next=await source.build(feet,revision);
+   mark('fetch');const next=await source.build(feet,revision,active);
    if(closed)return;
    if(next.key===active.key)return;
    busy=true;renderer.pause(true);mark('gpu-prepare');
@@ -39,7 +39,7 @@ export async function createDistrictStream({renderer,sim,source,initial}){
  }
  function update(feet){
   if(closed||error||working)return;
-  if(source.windowKey(feet)===active.key){
+  if(source.windowKey(feet,active)===active.key){
    if(sim.streamStatus().blocked){error='A07 blocked inside complete admitted window';renderer.pause(true);}
    return;
   }
