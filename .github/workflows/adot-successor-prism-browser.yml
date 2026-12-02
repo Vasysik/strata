@@ -86,8 +86,14 @@ jobs:
       - name: Compile exact A07 and generate source-bound C1 carrier
         run: |
           set -euo pipefail
-          manifest=controller/experiments/agent-07/integration/successor-admission/Cargo.toml
-          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/a07-target" cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown --manifest-path "$manifest"
+          export CARGO_HOME="$GITHUB_WORKSPACE/.prism-cargo"
+          export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/a07-target"
+          (
+            cd controller
+            export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=/canonical/cargo --remap-path-prefix=$(pwd)=/canonical/strata"
+            cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown --manifest-path experiments/agent-07/integration/successor-admission/Cargo.toml
+          )
+          sha256sum a07-target/wasm32-unknown-unknown/release/strata_a07_successor_admission.wasm | tee evidence/a07-built-sha256.txt
           python3 carrier/tools/metro/export_dev_terrain_c1.py source47.zip -11 4 -8 5 > dev-terrain.json
           cat <<'HASHES' | sha256sum --check --strict
           cd6f9a119979f75947fdc41da9b6315ad6c1a9f0333f3ffbc2719b93c826542a  a07-target/wasm32-unknown-unknown/release/strata_a07_successor_admission.wasm
