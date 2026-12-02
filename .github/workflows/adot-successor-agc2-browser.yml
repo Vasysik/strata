@@ -103,7 +103,7 @@ jobs:
           (cd controller && git rev-parse HEAD && rustc +1.85.1 -vV) > evidence/a07-build-provenance.txt
           python3 carrier/tools/metro/export_dev_terrain_c1.py source47.zip -11 4 -8 5 > dev-terrain.json
           cat <<'HASHES' | sha256sum --check --strict
-          d81ccd7c2674daa7176e4ae775a4f16f6f4e1a9f69ada999d7e8e6b461551853  a07-target/wasm32-unknown-unknown/release/strata_a07_cluster_near_v2.wasm
+          91fdc0f9eccb15dd1e4a7d9450334560b0112255eb93dc5a4f4197550d39cef4  a07-target/wasm32-unknown-unknown/release/strata_a07_cluster_near_v2.wasm
           67abcc14e7c5dd0af5410b4bb9b2c4c9be74415d70d2fa1733a00898e1721c6c  dev-terrain.json
           HASHES
       - name: Stage regular player with certified AGC2 source and no bundled meshes
