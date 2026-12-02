@@ -44,8 +44,8 @@ impl RuntimeWorld {
         if package.len() < 200 || package.len() > MAX_INPUT {
             return Err(RuntimeError::Input);
         }
-        let manifest = Manifest::decode(&package[32..32 + MANIFEST_LEN])
-            .map_err(|_| RuntimeError::Genesis)?;
+        let manifest =
+            Manifest::decode(&package[32..32 + MANIFEST_LEN]).map_err(|_| RuntimeError::Genesis)?;
         if manifest.world_id().bytes() != package[..32] {
             return Err(RuntimeError::World);
         }
@@ -127,7 +127,10 @@ impl RuntimeWorld {
         if tile.chunk != key
             || tile.epoch != epoch
             || u32::from(tile.layer) != layer
-            || tile.hash(&self.manifest).map_err(|_| RuntimeError::Record)? != expected
+            || tile
+                .hash(&self.manifest)
+                .map_err(|_| RuntimeError::Record)?
+                != expected
         {
             return Err(RuntimeError::Mismatch);
         }
@@ -141,7 +144,11 @@ impl RuntimeWorld {
             return Err(RuntimeError::Limit);
         }
         let parcel = ParcelPlan::decode(bytes, &self.manifest).map_err(|_| RuntimeError::Record)?;
-        if parcel.hash(&self.manifest).map_err(|_| RuntimeError::Record)? != expected {
+        if parcel
+            .hash(&self.manifest)
+            .map_err(|_| RuntimeError::Record)?
+            != expected
+        {
             return Err(RuntimeError::Mismatch);
         }
         let b = parcel.footprint;
