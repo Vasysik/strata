@@ -260,7 +260,26 @@ def main():
         # Existing natural trunk corridor: use existing exact union mesh
         # rather than independent overlapping road sections.
         road_polys.append((a,b))
-    roadmesh,_=n.mesh({str(i):eng.bounds(a,b,400) for i,(a,b) in enumerate(road_polys)},[(t["trunk_attachment_cm"][0],t["trunk_attachment_cm"][2]) for t in terminals])
+    # Union local and trunk pavement in a single exact natural-surface mesh.
+    # Shared intersections have a single face with multiple source owners.
+    streets={r["id"]:r for t in city["frames"][-1]["towns"] for r in t["streets"]}
+    local={k:eng.bounds(r["a_cm"],r["b_cm"],400) for k,r in streets.items()}
+    mainline={"trunk:"+str(i):eng.bounds(a,b,400) for i,(a,b) in enumerate(road_polys)}
+    required=[(t["trunk_attachment_cm"][0],t["trunk_attachment_cm"][2]) for t in terminals]
+    for r in streets.values():
+        required.extend((p[0],p[2]) for p in r["path_cm"])
+    for t in city["frames"][-1]["towns"]:
+        required.extend((l["road_attachment_cm"][0],l["road_attachment_cm"][2]) for l in t["lots"])
+    roadmesh,index=n.mesh(mainline|local,required)
+    require(set(roadmesh["faces_by_owner"])==set(mainline)|set(local),"road owner coverage")
+    overlap=0
+    for f in roadmesh["faces"]:
+        if any(k.startswith("trunk:") for k in f["owners"]) and any(k in local for k in f["owners"]):
+            a,b,c=[roadmesh["vertices_x_y1000_z_cm"][i] for i in f["v"]]
+            overlap-=eng.area2((a[0],a[2]),(b[0],b[2]),(c[0],c[2]))
+    require(overlap>0 and overlap%2==0,"missing exact trunk/local junctions")
+    junction_receipt={"shared_trunk_local_area_cm2":overlap//2,"unique_faces":len(roadmesh["faces"]),"local_street_owners":len(local),"trunk_segment_owners":len(mainline),"terminal_attachment_vertex_indices":[index[t["trunk_attachment_cm"][0],t["trunk_attachment_cm"][2]] for t in terminals],"lot_attachment_vertex_indices":{l["id"]:index[l["road_attachment_cm"][0],l["road_attachment_cm"][2]] for t in city["frames"][-1]["towns"] for l in t["lots"]}}
+    require(len(junction_receipt["lot_attachment_vertex_indices"])==63,"lot attachments")
     rail_path=[[x,n.numerator(x,z),z] for x,z in path]
     length_mm=sum(math.isqrt(dot(sub(b,a),sub(b,a))*100) for a,b in zip(path,path[1:]))
     max_grade=0
@@ -269,12 +288,12 @@ def main():
         run=math.isqrt((dx*dx+dz*dz)*10**6)
         max_grade=max(max_grade,eng.ceildiv(abs(a[1]-b[1])*1000,run))
     require(ballast["max_natural_gradient_permille"]<=60,"rail natural grade exceeds provisional game envelope")
-    summary={"source_overlap_segments":21,"source_overlap_cm":525000,"candidate_trunk_rail_conflicts":0,"candidate_local_street_conflicts":0,"candidate_parcel_conflicts":0,"candidate_coarse_wet_conflicts":0,"signed_offset_cm":side,"conservative_gaps_cm":gaps,"rail_length_mm":length_mm,"rail_points":len(path),"rail_max_centerline_grade_permille":max_grade,"rail_max_strip_grade_permille":ballast["max_natural_gradient_permille"],"ballast_triangles":len(ballast["faces"]),"railhead_triangles":len(rail_left["faces"])+len(rail_right["faces"]),"trunk_triangles":len(roadmesh["faces"]),"terminals":len(terminals),"terminal_approach_samples":sum(len(t["approach_cm"]) for t in terminals),"natural_grade_changes":0,"physical_transport_accepted":False}
+    summary={"source_overlap_segments":21,"source_overlap_cm":525000,"candidate_trunk_rail_conflicts":0,"candidate_local_street_conflicts":0,"candidate_parcel_conflicts":0,"candidate_coarse_wet_conflicts":0,"signed_offset_cm":side,"conservative_gaps_cm":gaps,"rail_length_mm":length_mm,"rail_points":len(path),"rail_max_centerline_grade_permille":max_grade,"rail_max_strip_grade_permille":ballast["max_natural_gradient_permille"],"ballast_triangles":len(ballast["faces"]),"railhead_triangles":len(rail_left["faces"])+len(rail_right["faces"]),"road_union_triangles":len(roadmesh["faces"]),"road_union_area_cm2":roadmesh["area_cm2"],"shared_trunk_local_area_cm2":junction_receipt["shared_trunk_local_area_cm2"],"terminals":len(terminals),"terminal_approach_samples":sum(len(t["approach_cm"]) for t in terminals),"natural_grade_changes":0,"physical_transport_accepted":False}
     context={"schema":"strata-a03-transport-development-v1","canonical_world":False,"source_world":eng.WORLD,"source_city_sha256":eng.CITY_SHA,"design_city_sha256":DESIGN_CITY,"source_runtime_zip_sha256":eng.RUNTIME_ZIP,"source_engineering_zip_sha256":ENGINEERING_ZIP,"source_design_review_zip_sha256":REVIEW_ZIP,"candidate_policy":"Keep trunk and all lots unchanged; offset retained railway by 50m to dry side, trim 50m at terminals, rounded 50m tangent corners. A04 causal alignment approval pending. Rail gauge 152cm and 6cm head strips, render-only 12cm lift, ground-level terminal approaches. No train/structural/railhead collision certification. Coarse hydrology quality=0."}
     out.mkdir(parents=True,exist_ok=False)
-    eng.dump(out/"transport.json",{"context":context,"original_trunk_cm":trunk,"original_rail_cm":city["rail_cm"],"original_retained_rail_cm":retained,"candidate_rail_x_y1000_z_cm":rail_path,"candidate_comparison":candidates,"terminals":terminals,"summary":summary})
+    eng.dump(out/"transport.json",{"context":context,"original_trunk_cm":trunk,"original_rail_cm":city["rail_cm"],"original_retained_rail_cm":retained,"candidate_rail_x_y1000_z_cm":rail_path,"candidate_comparison":candidates,"terminals":terminals,"road_union_receipt":junction_receipt,"summary":summary})
     eng.dump(out/"rail-mesh.json",{"bed":ballast,"left_railhead":rail_left,"right_railhead":rail_right})
-    eng.dump(out/"trunk-mesh.json",roadmesh)
+    eng.dump(out/"road-union.json",roadmesh)
     eng.dump(out/"summary.json",summary)
     eng.dump(out/"SHA256SUMS.json",{p.name:eng.sha(p.read_bytes()) for p in sorted(out.iterdir())})
     print(json.dumps(summary,indent=2,sort_keys=True))
