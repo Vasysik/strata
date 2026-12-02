@@ -1,0 +1,138 @@
+name: STRATA exact HEN2 historical front and stairs
+on:
+  push:
+    branches: [work/adot-a10-hen2-historic-front]
+    paths: [.github/workflows/adot-hen2-browser.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  historical-front:
+    if: github.repository == 'Vasysik/strata' && github.ref == 'refs/heads/work/adot-a10-hen2-historic-front'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: client
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 4a19b2cb8b27755450f08aafed6d6e2bdc4a023b
+          path: native-lots
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 99419c3a017dae243df506389ba55152fd51e305
+          path: carrier
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2f55fdbeeaf18b800a245e1b96cea16a5e21d3ca
+          path: historic
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 19575a5d9e5e89ad9128fec4267da8d7e6097b0c
+          path: controller
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Fetch and verify exact original artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p staged evidence
+          download() {
+            local id="$1" out="$2"
+            for attempt in 1 2 3 4; do
+              if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$out.part"; then
+                mv "$out.part" "$out"
+                return 0
+              fi
+              sleep "$((2*attempt))"
+            done
+            return 1
+          }
+          download 15643351911 legacy.zip
+          download 15641783493 source47.zip
+          cat <<'HASHES' | sha256sum --check --strict
+          5e3816b12c2d8563587fbe6b7ce82672801df3e1a51531235c0ce2b9a39505a8  legacy.zip
+          1b3d72ae124ba2fb871f1c0491a7fa7917b1568ffc4ce4440e3db254124b4c17  source47.zip
+          HASHES
+          unzip -q legacy.zip 'city/*' -d staged
+      - name: Install pinned Rust and calculate authentic lot assignments
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          cd native-lots
+          terrain=abb22b4b014b0c7b4fa5cf1818a21738b3a61c8d
+          history=1ff6e77ad485a3d9fae6f1e2a154e15536ecf074
+          git fetch origin --depth 1 "$terrain" "$history"
+          mkdir -p crates/strata-terrain/src/successor crates/strata-terrain/examples
+          for p in lib.rs successor.rs successor/water.rs; do
+            git show "$terrain:crates/strata-terrain/src/$p" > "crates/strata-terrain/src/$p"
+          done
+          git show "$history:crates/strata-history/src/organic.rs" > crates/strata-history/src/organic.original.rs
+          python3 tools/metro/instrument_lot_assignments.py organic crates/strata-history/src/organic.original.rs > crates/strata-history/src/organic.rs
+          cp tools/metro/economy.rs crates/strata-terrain/examples/hq_economy.rs
+          cp tools/metro/hq_metro.rs crates/strata-terrain/examples/hq_metro.original.rs
+          python3 tools/metro/instrument_lot_assignments.py metro tools/metro/hq_metro.rs > crates/strata-terrain/examples/hq_metro.rs
+          cargo +1.85.1 run --locked --release -p strata-terrain --example hq_metro -- "$GITHUB_WORKSPACE/lot-output" forward -1 0 economy
+          python3 tools/metro/audit_lot_assignments.py "$GITHUB_WORKSPACE/lot-output"
+          cd "$GITHUB_WORKSPACE"
+          printf '%s  %s\n' 941f6c874369ad999f7a02a90fef3839bad7102dd9eabb970fd5a07a1d3b6e63 lot-output/lot-assignments.tsv | sha256sum --check --strict
+      - name: Compile independently pinned HEN2 and regenerate actual 08da inputs
+        run: |
+          set -euo pipefail
+          common=/tmp/strata-hen2-repro-v1
+          mkdir "$common"
+          cp -a controller "$common/source"
+          (
+            cd "$common/source"
+            export CARGO_HOME="$common/cargo" CARGO_TARGET_DIR="$common/target" CARGO_INCREMENTAL=0
+            export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=/canonical/cargo --remap-path-prefix=$(pwd)=/canonical/strata"
+            cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown --manifest-path experiments/agent-07/integration/historic-live-v2/Cargo.toml
+          )
+          cp "$common/target/wasm32-unknown-unknown/release/strata_a07_historic_live_v2.wasm" evidence/hen2.wasm
+          sha256sum evidence/hen2.wasm | tee evidence/hen2-sha256.txt
+          python3 -B carrier/tools/metro/export_dev_terrain_c1.py source47.zip -11 4 -8 5 > dev-terrain.json
+          metro=historic/tools/metro
+          python3 -B "$metro/export_dev_historic_houses.py" source47.zip lot-output/lot-assignments.tsv "$metro/agc2-cluster-index.json" > collective.json
+          python3 -c 'from pathlib import Path; import json; x=json.loads(Path("collective.json").read_text()); p=[a for a in x["houses"] if a["parcel_id"].startswith("08da54c5")]; assert len(p)==1; Path("house.json").write_text(json.dumps(p[0],ensure_ascii=True,separators=(",",":"),sort_keys=True))'
+          python3 -B "$metro/export_dev_heavy_ensemble.py" source47.zip lot-output/lot-assignments.tsv --parcel 08da54c5495f5852d091f155dcefa7540ee701d6be7b9e2893ad702fe63cd6e3 > base-line.json
+          python3 -c 'from pathlib import Path; Path("base.json").write_bytes(Path("base-line.json").read_bytes().removesuffix(bytes([10])))'
+          python3 client/tools/successor-client/stage_historic_entry.py staged/city hen2-player dev-terrain.json base.json house.json evidence/hen2.wasm
+      - name: Actual S1 street, exterior door, vestibule, stairs and upper kitchen
+        env:
+          BROWSER: ${{ matrix.browser }}
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
+        run: |
+          set -euo pipefail
+          python3 -m pip install playwright==1.55.0
+          python -m playwright install --with-deps "$BROWSER"
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          python3 -u -m http.server --bind 127.0.0.1 --directory hen2-player 0 > evidence/server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..100}; do test ! -s evidence/server.log || break; kill -0 "$pid"; sleep .1; done
+          port="$(sed -n '1s/.*port \([0-9]*\).*/\1/p' evidence/server.log)"
+          test -n "$port"
+          xvfb-run -a -s '-screen 0 1600x1000x24' python3 client/tools/successor-client/historic-entry-browser-smoke.py "http://127.0.0.1:$port/" evidence/browser --browser "$BROWSER"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-hen2-historic-${{ matrix.browser }}
+          path: evidence
+          if-no-files-found: warn
+          retention-days: 7
