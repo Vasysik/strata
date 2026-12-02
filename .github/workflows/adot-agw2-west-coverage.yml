@@ -84,3 +84,5 @@ jobs:
           if-no-files-found: warn
 
 # Gate prefetch and commit on certified natural street support and preserve one neutral candidate.
+
+# Let a genuine stair descent settle on support before disk fitness checks.
