@@ -20,6 +20,34 @@ STREET_COMMIT="76394658396ec3325e43446f6f990aaee11c44f3"
 STREET_SHA="dfa3e13c9388561d19c2650a3228babb823b96a39a7faf491ba6f841f7b55c1c"
 STREET_PATH="/successor-input/street-rational.json"
 
+INTERIOR_PATH="/successor-input/authored-interiors.json"
+INTERIOR_COMMIT="ea45c8a6092ad72ea70c27d3193263c9b782cfb2"
+INTERIOR_SHA="be5a91ff96ed2f9026c9c8d2e2093a48c7bbca125836533a30a6fedb30ad08b2"
+
+def open_interior(checkout, source_path, assignments_path):
+    def git(*args):
+        return subprocess.check_output(["git","-C",str(checkout),*args],text=True).strip()
+    require(git("rev-parse","HEAD")==INTERIOR_COMMIT and not git("status","--porcelain","--untracked-files=all","--","tools/metro"),
+            "Require exact authored interior checkout")
+    metro=checkout/"tools/metro"
+    raw=read_bounded(source_path,32*1024*1024)
+    assignments=read_bounded(assignments_path,4*1024*1024)
+    baseline=read_bounded(metro/"agc2-cluster-index.json",32*1024)
+    result=None
+    def load():
+        nonlocal result
+        if result is None:
+            sys.path.insert(0,str(metro))
+            try:
+                m=importlib.import_module("export_dev_heavy_apartments")
+                data=m.canonical(m.build(raw,assignments,baseline))
+            finally:
+                sys.path.pop(0)
+            require(len(data)==483175 and sha(data)==INTERIOR_SHA,"Generated tower interiors fail independent source digest")
+            result=data
+        return result
+    return load
+
 def open_street(checkout, source_path, assignments_path):
     def git(*args):
         return subprocess.check_output(["git","-C",str(checkout),*args],text=True).strip()
@@ -98,12 +126,14 @@ def main():
     for n in ("root","producer","source","assignments","index"):
         p.add_argument(n,type=Path)
     p.add_argument("--street-producer",type=Path,required=False)
+    p.add_argument("--interior-producer",type=Path,required=False)
     p.add_argument("--port",type=int,default=8080)
     a=p.parse_args()
     root=a.root.resolve()
     require((root/"index.html").is_file() and (root/"successor-entry.mjs").is_file(),"stage the shared player first")
     get=open_source(a.producer.resolve(),a.source,a.assignments,a.index)
     street=open_street(a.street_producer.resolve(),a.source,a.assignments) if a.street_producer else None
+    interior=open_interior(a.interior_producer.resolve(),a.source,a.assignments) if a.interior_producer else None
 
     class Handler(SimpleHTTPRequestHandler):
         extensions_map={**SimpleHTTPRequestHandler.extensions_map,".mjs":"text/javascript",".js":"text/javascript",".wasm":"application/wasm"}
@@ -117,11 +147,12 @@ def main():
                 self.send_error(403,"Matching loopback host required")
                 return
             url=urlsplit(self.path)
-            if url.path==STREET_PATH:
-                if street is None or head or url.query:
-                    self.send_error(404,"Street overlay not enabled")
+            if url.path in (STREET_PATH,INTERIOR_PATH):
+                build=street if url.path==STREET_PATH else interior
+                if build is None or head or url.query:
+                    self.send_error(404,"Overlay source not enabled")
                     return
-                try:data=street()
+                try:data=build()
                 except ValueError as e:
                     self.log_error("Street overlay source digest rejected: %s",e)
                     self.send_error(409,"Source terrain rejected")
