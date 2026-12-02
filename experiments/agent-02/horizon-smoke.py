@@ -55,8 +55,30 @@ def main():
      assert all(s["engine"]["horizon"]["frame"]["resident"]<=240 for s in shots)
      # Actual resident GPU audit remains separate from collision proof.
      assert all(m["kind"]!=4 or m["meshHash"] in {m["hash"] for p in catalog["plans"].values() for m in p["meshes"]} for m in near["batches"])
+    movement=None
+    if not a.baseline:
+     # The actual spawn is on the x=-350000 chunk boundary. After the real
+     # 360-degree mouse turn, A/D travel west/east along the natural street.
+     # No pose writes, no camera substitution. Hysteresis must prevent idle
+     # cm drift but admit a genuine new window at 15m clearance.
+     initial=snap();g0=initial["engine"]["horizon"]["generation"];assert g0==1,initial["engine"]["horizon"]
+     steps=[]
+     for key,target,west in [("a",-352000,True),("d",-348000,False)]:
+      page.keyboard.down(key)
+      try:page.wait_for_function("(q)=>{const s=STRATA_S1_QA();return s.playing&&Array.isArray(s.feet)&&(q.west?s.feet[0]<=q.target:s.feet[0]>=q.target);}",arg={"target":target,"west":west},timeout=120000)
+      finally:page.keyboard.up(key)
+      page.wait_for_function("()=>{const h=STRATA_S1_QA().engine.horizon;return h?.settled&&h?.frame?.resident===h.resident;}",timeout=180000)
+      st=snap();h=st["engine"]["horizon"];assert not h["failures"] and h["desired"]==h["resident"],h
+      assert h["evictions"]>0 and h["gpu"]["meshBytes"]+h["gpu"]["textureBytes"]<=40000000
+      assert st["engine"]["recoveries"]==st["engine"]["droppedEvents"]=="0"
+      audit=page.evaluate("STRATA_S1_HORIZON_AUDIT()");nearAudit=page.evaluate("STRATA_S1_GPU_AUDIT()")
+      step={"feet":st["feet"],"tick":st["tick"],"horizon":h,"near":nearAudit["nearSourceCatalog"],"audit":audit}
+      steps.append(step);page.screenshot(path=str(out/("moved-west.png" if west else "moved-east.png")))
+     assert steps[0]["horizon"]["generation"]>g0 and steps[1]["horizon"]["generation"]>steps[0]["horizon"]["generation"],steps
+     movement={"start":initial["feet"],"steps":steps}
+     dump("movement.json",movement)
     assert not errors and not external,(errors,external)
-    dump("result.json",dict(browser=browser.version,baseline=a.baseline,contextId=build["contextId"],shots=shots,nearUnchanged=True,errors=errors,external=external,requests=requests))
+    dump("result.json",dict(browser=browser.version,baseline=a.baseline,contextId=build["contextId"],shots=shots,nearUnchanged=True,movement=movement is not None,errors=errors,external=external,requests=requests))
    except Exception:
     dump("partial.json",dict(shots=shots,errors=errors,external=external,last=snap()));page.screenshot(path=str(out/"failed.png"));raise
    finally:browser.close()
