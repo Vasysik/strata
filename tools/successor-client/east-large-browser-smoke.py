@@ -49,7 +49,7 @@ with sync_playwright() as t:
     assert leaf['doorState']==target
    dump(name+'-gpu',audit)
    page.locator('[data-tab=settings]').click();page.locator('#dragLook').check();page.locator('#quality').select_option("640")
-   page.locator('#fov').fill('100');page.locator('#settings-form button[type=submit], #settings-form button:not([type])').last.click()
+   assert page.locator('#fov').is_disabled();page.locator('#settings-form button[type=submit], #settings-form button:not([type])').last.click()
    page.locator('#play').click();page.wait_for_function('STRATA_S1_QA().playing && STRATA_S1_QA().feet && STRATA_S1_QA().engine.frames>5')
    yield page,snap,goto,screenshot,requests,errors
   finally:
