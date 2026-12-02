@@ -19,7 +19,7 @@ with sync_playwright() as t:
    for _ in range(28):
     cur=snap()['feet'][axis];dif=target-cur
     if abs(dif)<=tol:return
-    key=(('d' if dif>0 else 'a') if axis==0 else ('w' if dif>0 else 's'))
+    key=(('a' if dif>0 else 'd') if axis==0 else ('w' if dif>0 else 's'))
     page.keyboard.down(key)
     try:
      if abs(dif)<18:page.wait_for_timeout(23)
