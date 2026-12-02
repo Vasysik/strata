@@ -204,7 +204,11 @@ fn event(
     id
 }
 fn ordered(a: Point, b: Point) -> (Point, Point) {
-    if a < b { (a, b) } else { (b, a) }
+    if a < b {
+        (a, b)
+    } else {
+        (b, a)
+    }
 }
 fn perimeter(p: Point) -> [(Point, Point); 4] {
     let a = p;
@@ -219,7 +223,9 @@ fn segment_distance(p: Point, a: Point, b: Point) -> i64 {
     (xmin - p.0).max(0).max(p.0 - xmax) + (zmin - p.1).max(0).max(p.1 - zmax)
 }
 fn on_route(p: Point, route: &[Point]) -> bool {
-    route.windows(2).any(|s| segment_distance(p, s[0], s[1]) == 0)
+    route
+        .windows(2)
+        .any(|s| segment_distance(p, s[0], s[1]) == 0)
 }
 fn line(
     a: Point,
@@ -295,8 +301,16 @@ fn prepare(
             let xsign = if dx == 2500 { -1 } else { 1 };
             let zsign = if dz == 2500 { -1 } else { 1 };
             let choices = [
-                (if xsign < 0 { 3 } else { 1 }, add(center, (xsign * 2500, 0)), add(center, (xsign * HALF_LOT, 0))),
-                (if zsign < 0 { 0 } else { 2 }, add(center, (0, zsign * 2500)), add(center, (0, zsign * HALF_LOT))),
+                (
+                    if xsign < 0 { 3 } else { 1 },
+                    add(center, (xsign * 2500, 0)),
+                    add(center, (xsign * HALF_LOT, 0)),
+                ),
+                (
+                    if zsign < 0 { 0 } else { 2 },
+                    add(center, (0, zsign * 2500)),
+                    add(center, (0, zsign * HALF_LOT)),
+                ),
             ];
             for (edge, from, to) in choices {
                 // A reserved rail frontage is never used as a pedestrian entrance.
@@ -310,7 +324,12 @@ fn prepare(
                 if (floor - min).abs().max((max - floor).abs()) > 100 {
                     continue;
                 }
-                sites.push(Site { center, edge, approach, relief: (max - min) as u32 });
+                sites.push(Site {
+                    center,
+                    edge,
+                    approach,
+                    relief: (max - min) as u32,
+                });
                 break;
             }
         }
@@ -318,7 +337,10 @@ fn prepare(
     if sites.is_empty() {
         return Ok(None);
     }
-    Ok(Some(Prepared { paths: paths.try_into().map_err(|_| "perimeter")?, sites }))
+    Ok(Some(Prepared {
+        paths: paths.try_into().map_err(|_| "perimeter")?,
+        sites,
+    }))
 }
 
 struct District {
@@ -335,7 +357,10 @@ impl District {
     fn new(world: &Hash, seed: TownSeed) -> Self {
         Self {
             town_id: key(world, seed.town, "town", seed.origin, 0),
-            metrics: Metrics { ore_remaining: seed.ore, ..Metrics::default() },
+            metrics: Metrics {
+                ore_remaining: seed.ore,
+                ..Metrics::default()
+            },
             seed,
             last: None,
             blocks: BTreeMap::new(),
@@ -358,7 +383,10 @@ impl District {
         self.lots.values().map(|l| l.use_kind.housing()).sum()
     }
     fn count(&self, use_kind: Use) -> u32 {
-        self.lots.values().filter(|l| l.use_kind == use_kind).count() as u32
+        self.lots
+            .values()
+            .filter(|l| l.use_kind == use_kind)
+            .count() as u32
     }
     fn inside(&self, p: Point) -> bool {
         let r = self.seed.origin.0.div_euclid(400_000);
@@ -389,8 +417,21 @@ impl District {
     }
     fn rank(&self, p: Point, use_kind: Use, input: &Input) -> (i64, i64, Point) {
         let center_distance = (p.0 - self.seed.origin.0).abs() + (p.1 - self.seed.origin.1).abs();
-        let route_distance = input.trunk.windows(2).map(|s| segment_distance(p, s[0], s[1])).min().unwrap_or(center_distance);
-        (if use_kind == Use::Workshop { route_distance } else { center_distance }, center_distance, p)
+        let route_distance = input
+            .trunk
+            .windows(2)
+            .map(|s| segment_distance(p, s[0], s[1]))
+            .min()
+            .unwrap_or(center_distance);
+        (
+            if use_kind == Use::Workshop {
+                route_distance
+            } else {
+                center_distance
+            },
+            center_distance,
+            p,
+        )
     }
     fn allocate(
         &mut self,
@@ -447,30 +488,89 @@ impl District {
                 let road = self.roads.entry((a, b)).or_insert_with(|| {
                     let axis = if a.0 == b.0 { "street-z" } else { "street-x" };
                     let id = key(&input.source_world, self.seed.town, axis, a, 0);
-                    let ev = event(events, self.seed.town, epoch, 2, "street", id, self.last.into_iter().collect());
-                    let rail_intersection = plan.paths[i].iter().any(|v| on_route((v[0], v[2]), &input.rail));
-                    Street { id, event: ev, born: epoch, a, b, samples: plan.paths[i].clone(), rail_intersection }
+                    let ev = event(
+                        events,
+                        self.seed.town,
+                        epoch,
+                        2,
+                        "street",
+                        id,
+                        self.last.into_iter().collect(),
+                    );
+                    let rail_intersection = plan.paths[i]
+                        .iter()
+                        .any(|v| on_route((v[0], v[2]), &input.rail));
+                    Street {
+                        id,
+                        event: ev,
+                        born: epoch,
+                        a,
+                        b,
+                        samples: plan.paths[i].clone(),
+                        rail_intersection,
+                    }
                 });
                 street_ids[i] = road.id;
                 causes.push(road.event);
             }
             let id = key(&input.source_world, self.seed.town, "block", p, 0);
             let ev = event(events, self.seed.town, epoch, 3, "block", id, causes);
-            self.blocks.insert(p, Block { id, event: ev, born: epoch, corner: p, streets: street_ids });
+            self.blocks.insert(
+                p,
+                Block {
+                    id,
+                    event: ev,
+                    born: epoch,
+                    corner: p,
+                    streets: street_ids,
+                },
+            );
             self.metrics.expansion += 1;
             (p, site)
         };
         let block = &self.blocks[&corner];
         let id = key(&input.source_world, self.seed.town, "lot", site.center, 0);
-        let building = key(&input.source_world, self.seed.town, "building", site.center, epoch);
-        let ev = event(events, self.seed.town, epoch, 4, "construction", building, vec![block.event, self.last.unwrap()]);
-        self.lots.insert(site.center, Lot {
-            id, building, event: ev, block: block.id, street: block.streets[site.edge],
-            use_kind, born: epoch, renovated: epoch,
-            bounds: [site.center.0-HALF_LOT,site.center.1-HALF_LOT,site.center.0+HALF_LOT,site.center.1+HALF_LOT],
-            entrance: *site.approach.last().unwrap(), approach: site.approach, pad_relief_cm: site.relief,
-            occupancy: 0, maintenance: 1000, abandoned: false,
-        });
+        let building = key(
+            &input.source_world,
+            self.seed.town,
+            "building",
+            site.center,
+            epoch,
+        );
+        let ev = event(
+            events,
+            self.seed.town,
+            epoch,
+            4,
+            "construction",
+            building,
+            vec![block.event, self.last.unwrap()],
+        );
+        self.lots.insert(
+            site.center,
+            Lot {
+                id,
+                building,
+                event: ev,
+                block: block.id,
+                street: block.streets[site.edge],
+                use_kind,
+                born: epoch,
+                renovated: epoch,
+                bounds: [
+                    site.center.0 - HALF_LOT,
+                    site.center.1 - HALF_LOT,
+                    site.center.0 + HALF_LOT,
+                    site.center.1 + HALF_LOT,
+                ],
+                entrance: *site.approach.last().unwrap(),
+                approach: site.approach,
+                pad_relief_cm: site.relief,
+                occupancy: 0,
+                maintenance: 1000,
+                abandoned: false,
+            },
+        );
         Ok(true)
     }
     fn advance(
@@ -491,52 +591,110 @@ impl District {
             5 => old + access,
             6 => old / 5,
             _ => return Err("epoch outside development contract".into()),
-        }.min(capacity);
+        }
+        .min(capacity);
         self.metrics.target_population = target;
         self.metrics.infill = 0;
         self.metrics.expansion = 0;
         self.metrics.replacements = 0;
         self.metrics.mined = 0;
-        let kind = match epoch { 1 => "settlement", 2 => "road-market", 3 => "rail-market", 4 => "growth", 5 => "modernization", _ => "decline" };
-        self.last = Some(event(events, self.seed.town, epoch, 1, kind, self.town_id, self.last.into_iter().collect()));
+        let kind = match epoch {
+            1 => "settlement",
+            2 => "road-market",
+            3 => "rail-market",
+            4 => "growth",
+            5 => "modernization",
+            _ => "decline",
+        };
+        self.last = Some(event(
+            events,
+            self.seed.town,
+            epoch,
+            1,
+            kind,
+            self.town_id,
+            self.last.into_iter().collect(),
+        ));
         if epoch < 6 {
             if epoch == 5 && self.housing() < target {
-                let early: Vec<_> = self.lots.iter().filter(|(_, l)| l.use_kind.housing() > 0 && l.born <= 2).map(|(p, _)| *p).collect();
+                let early: Vec<_> = self
+                    .lots
+                    .iter()
+                    .filter(|(_, l)| l.use_kind.housing() > 0 && l.born <= 2)
+                    .map(|(p, _)| *p)
+                    .collect();
                 for p in early.iter().take(early.len() / 2) {
-                    if self.housing() >= target { break; }
+                    if self.housing() >= target {
+                        break;
+                    }
                     let l = self.lots.get_mut(p).unwrap();
                     l.building = key(&input.source_world, self.seed.town, "building", *p, epoch);
-                    l.event = event(events, self.seed.town, epoch, 4, "replacement", l.building, vec![l.event, self.last.unwrap()]);
+                    l.event = event(
+                        events,
+                        self.seed.town,
+                        epoch,
+                        4,
+                        "replacement",
+                        l.building,
+                        vec![l.event, self.last.unwrap()],
+                    );
                     l.use_kind = Use::Panel;
                     l.renovated = epoch;
                     self.metrics.replacements += 1;
                 }
             }
-            let residential = match epoch { 1 => Use::Cottage, 2 => Use::Worker, _ => Use::Panel };
+            let residential = match epoch {
+                1 => Use::Cottage,
+                2 => Use::Worker,
+                _ => Use::Panel,
+            };
             while self.housing() < target {
-                if !self.allocate(input, epoch, residential, events, sample)? { break; }
+                if !self.allocate(input, epoch, residential, events, sample)? {
+                    break;
+                }
             }
             let housed = target.min(self.housing());
             if epoch == 1 && housed == 0 {
-                return Err(format!("town {}: no dry connected settlement frontage", self.seed.town));
+                return Err(format!(
+                    "town {}: no dry connected settlement frontage",
+                    self.seed.town
+                ));
             }
             // Market and transport demand can support workshops without ore.
             // No extraction is attributed unless actual source reserves exist.
-            let workshop_target = if epoch >= 2 { housed / 8 + access / 2 } else { 0 };
+            let workshop_target = if epoch >= 2 {
+                housed / 8 + access / 2
+            } else {
+                0
+            };
             while self.count(Use::Workshop) * Use::Workshop.jobs() < workshop_target {
-                if !self.allocate(input, epoch, Use::Workshop, events, sample)? { break; }
+                if !self.allocate(input, epoch, Use::Workshop, events, sample)? {
+                    break;
+                }
             }
             self.metrics.workshop_jobs = self.count(Use::Workshop) * Use::Workshop.jobs();
-            self.metrics.unmet_workshop_jobs = workshop_target.saturating_sub(self.metrics.workshop_jobs);
-            self.metrics.mined = self.metrics.ore_remaining.min(self.count(Use::Workshop) * 10);
+            self.metrics.unmet_workshop_jobs =
+                workshop_target.saturating_sub(self.metrics.workshop_jobs);
+            self.metrics.mined = self
+                .metrics
+                .ore_remaining
+                .min(self.count(Use::Workshop) * 10);
             self.metrics.ore_remaining -= self.metrics.mined;
             for (use_kind, threshold, service_capacity) in [
-                (Use::School, 120, 240), (Use::Clinic, 240, 400),
-                (Use::Heat, 160, 320), (Use::Substation, 200, 500),
+                (Use::School, 120, 240),
+                (Use::Clinic, 240, 400),
+                (Use::Heat, 160, 320),
+                (Use::Substation, 200, 500),
             ] {
-                let need = if housed >= threshold { housed.div_ceil(service_capacity) } else { 0 };
+                let need = if housed >= threshold {
+                    housed.div_ceil(service_capacity)
+                } else {
+                    0
+                };
                 while self.count(use_kind) < need {
-                    if !self.allocate(input, epoch, use_kind, events, sample)? { break; }
+                    if !self.allocate(input, epoch, use_kind, events, sample)? {
+                        break;
+                    }
                 }
             }
         } else {
@@ -554,10 +712,24 @@ impl District {
             if epoch == 6 {
                 l.maintenance = 150;
                 l.abandoned = l.occupancy == 0;
-                l.event = event(events, self.seed.town, epoch, 4, if l.abandoned { "closure" } else { "decay" }, l.building, vec![l.event, self.last.unwrap()]);
+                l.event = event(
+                    events,
+                    self.seed.town,
+                    epoch,
+                    4,
+                    if l.abandoned { "closure" } else { "decay" },
+                    l.building,
+                    vec![l.event, self.last.unwrap()],
+                );
             }
         }
-        self.metrics.jobs = self.lots.values().filter(|l| !l.abandoned).map(|l| l.use_kind.jobs()).sum::<u32>().min(self.metrics.population);
+        self.metrics.jobs = self
+            .lots
+            .values()
+            .filter(|l| !l.abandoned)
+            .map(|l| l.use_kind.jobs())
+            .sum::<u32>()
+            .min(self.metrics.population);
         Ok(())
     }
 }
@@ -569,39 +741,73 @@ pub fn grow(
     reverse: bool,
     mut terrain: impl FnMut(Point) -> Result<Ground, String>,
 ) -> Result<City, String> {
-    if input.towns[0].town != 0 || input.towns[1].town != 1
-        || input.towns.iter().any(|s| s.catchment == 0 || s.catchment > 256 || s.ore > 5120 || s.origin.0 % 5000 != 0 || s.origin.1 % 5000 != 0 || !(0..400_000).contains(&s.origin.1))
+    if input.towns[0].town != 0
+        || input.towns[1].town != 1
+        || input.towns.iter().any(|s| {
+            s.catchment == 0
+                || s.catchment > 256
+                || s.ore > 5120
+                || s.origin.0 % 5000 != 0
+                || s.origin.1 % 5000 != 0
+                || !(0..400_000).contains(&s.origin.1)
+        })
         || !(-400_000..0).contains(&input.towns[0].origin.0)
         || !(0..400_000).contains(&input.towns[1].origin.0)
     {
         return Err("invalid bounded town seeds".into());
     }
     for route in [&input.trunk, &input.rail] {
-        if route.len() < 2 || route.len() > 512 || route.iter().any(|&(x,z)| !(-400_000..400_000).contains(&x) || !(0..400_000).contains(&z)) || route.first() != Some(&input.towns[0].origin) || route.last() != Some(&input.towns[1].origin)
-            || route.windows(2).any(|s| (s[0].0-s[1].0).abs()+(s[0].1-s[1].1).abs() != 25_000 || s[0].0 != s[1].0 && s[0].1 != s[1].1)
+        if route.len() < 2
+            || route.len() > 512
+            || route
+                .iter()
+                .any(|&(x, z)| !(-400_000..400_000).contains(&x) || !(0..400_000).contains(&z))
+            || route.first() != Some(&input.towns[0].origin)
+            || route.last() != Some(&input.towns[1].origin)
+            || route.windows(2).any(|s| {
+                (s[0].0 - s[1].0).abs() + (s[0].1 - s[1].1).abs() != 25_000
+                    || s[0].0 != s[1].0 && s[0].1 != s[1].1
+            })
         {
             return Err("invalid coarse transport path".into());
         }
     }
-    let mut towns = input.towns.clone().map(|s| District::new(&input.source_world, s));
+    let mut towns = input
+        .towns
+        .clone()
+        .map(|s| District::new(&input.source_world, s));
     let mut cache = BTreeMap::new();
     let mut sample = |p| {
-        if let Some(&v) = cache.get(&p) { return Ok(v); }
+        if let Some(&v) = cache.get(&p) {
+            return Ok(v);
+        }
         let v = terrain(p)?;
-        if !(-10_000_000..=10_000_000).contains(&v.y) { return Err("terrain height outside development limits".into()); }
+        if !(-10_000_000..=10_000_000).contains(&v.y) {
+            return Err("terrain height outside development limits".into());
+        }
         cache.insert(p, v);
         Ok(v)
     };
     let mut events = Vec::new();
-    let mut frames = vec![Frame { epoch: 0, towns: towns.iter().map(District::snapshot).collect() }];
+    let mut frames = vec![Frame {
+        epoch: 0,
+        towns: towns.iter().map(District::snapshot).collect(),
+    }];
     for epoch in 1..=6 {
         for i in if reverse { [1, 0] } else { [0, 1] } {
             towns[i].advance(input, epoch, &mut events, &mut sample)?;
         }
-        frames.push(Frame { epoch, towns: towns.iter().map(District::snapshot).collect() });
+        frames.push(Frame {
+            epoch,
+            towns: towns.iter().map(District::snapshot).collect(),
+        });
     }
     events.sort_unstable_by_key(|e| (e.epoch, e.stage, e.id));
-    Ok(City { source_world: input.source_world, frames, events })
+    Ok(City {
+        source_world: input.source_world,
+        frames,
+        events,
+    })
 }
 
 #[cfg(test)]
@@ -610,13 +816,33 @@ mod tests {
     fn input() -> Input {
         let path: Vec<_> = (-4..=4).map(|x| (x * 25_000, 100_000)).collect();
         Input {
-            source_world: [7;32],
-            towns: [TownSeed { town: 0, origin: path[0], catchment: 180, ore: 100 }, TownSeed { town: 1, origin: path[8], catchment: 180, ore: 0 }],
-            trunk: path.clone(), rail: path,
+            source_world: [7; 32],
+            towns: [
+                TownSeed {
+                    town: 0,
+                    origin: path[0],
+                    catchment: 180,
+                    ore: 100,
+                },
+                TownSeed {
+                    town: 1,
+                    origin: path[8],
+                    catchment: 180,
+                    ore: 0,
+                },
+            ],
+            trunk: path.clone(),
+            rail: path,
         }
     }
     fn flat(_: Point) -> Result<Ground, String> {
-        Ok(Ground { y: 20000, water: false, slope: 0, flood: 0, suitability: 600 })
+        Ok(Ground {
+            y: 20000,
+            water: false,
+            slope: 0,
+            flood: 0,
+            suitability: 600,
+        })
     }
     #[test]
     fn growth_is_order_independent_and_causal() {
@@ -628,11 +854,14 @@ mod tests {
             for p in &e.predecessors {
                 assert!(seen[p] < (e.epoch, e.stage));
             }
-            assert!(seen.insert(e.id, (e.epoch,e.stage)).is_none());
+            assert!(seen.insert(e.id, (e.epoch, e.stage)).is_none());
         }
         for f in &a.frames {
             for t in &f.towns {
-                assert_eq!(t.metrics.population, t.lots.iter().map(|l| l.occupancy).sum::<u32>());
+                assert_eq!(
+                    t.metrics.population,
+                    t.lots.iter().map(|l| l.occupancy).sum::<u32>()
+                );
                 assert!(t.metrics.population <= t.metrics.housing);
                 assert!(t.metrics.jobs <= t.metrics.population);
                 let mut connected = BTreeSet::from([t.origin]);
@@ -640,40 +869,61 @@ mod tests {
                     let n = connected.len();
                     for s in &t.streets {
                         if connected.contains(&s.a) || connected.contains(&s.b) {
-                            connected.extend([s.a,s.b]);
+                            connected.extend([s.a, s.b]);
                         }
                     }
-                    if connected.len()==n { break; }
+                    if connected.len() == n {
+                        break;
+                    }
                 }
-                assert!(t.streets.iter().all(|s| connected.contains(&s.a)&&connected.contains(&s.b)));
+                assert!(t
+                    .streets
+                    .iter()
+                    .all(|s| connected.contains(&s.a) && connected.contains(&s.b)));
                 for l in &t.lots {
-                    assert!(t.streets.iter().any(|s| s.id==l.street));
+                    assert!(t.streets.iter().any(|s| s.id == l.street));
                     assert_eq!(l.approach.last(), Some(&l.entrance));
                 }
-                for (i,l) in t.lots.iter().enumerate() {
-                    for other in &t.lots[i+1..] {
-                        assert!(l.bounds[2] <= other.bounds[0] || other.bounds[2] <= l.bounds[0] || l.bounds[3] <= other.bounds[1] || other.bounds[3] <= l.bounds[1]);
+                for (i, l) in t.lots.iter().enumerate() {
+                    for other in &t.lots[i + 1..] {
+                        assert!(
+                            l.bounds[2] <= other.bounds[0]
+                                || other.bounds[2] <= l.bounds[0]
+                                || l.bounds[3] <= other.bounds[1]
+                                || other.bounds[3] <= l.bounds[1]
+                        );
                     }
                 }
             }
         }
         for t in &a.frames[5].towns {
-            assert!(t.lots.len()>20 && t.blocks.len()>1 && t.metrics.housing>=t.metrics.population);
-            assert!(t.lots.iter().any(|l| l.use_kind==Use::Workshop));
-            assert!(t.lots.iter().any(|l| l.use_kind==Use::School));
-            assert!(t.lots.iter().any(|l| l.born==1));
+            assert!(
+                t.lots.len() > 20
+                    && t.blocks.len() > 1
+                    && t.metrics.housing >= t.metrics.population
+            );
+            assert!(t.lots.iter().any(|l| l.use_kind == Use::Workshop));
+            assert!(t.lots.iter().any(|l| l.use_kind == Use::School));
+            assert!(t.lots.iter().any(|l| l.born == 1));
         }
-        assert!(a.frames[6].towns.iter().all(|t| t.lots.iter().any(|l| l.abandoned)));
-        assert!(a.frames.iter().all(|f| f.towns[1].metrics.mined==0));
+        assert!(a.frames[6]
+            .towns
+            .iter()
+            .all(|t| t.lots.iter().any(|l| l.abandoned)));
+        assert!(a.frames.iter().all(|f| f.towns[1].metrics.mined == 0));
     }
     #[test]
     fn rejects_water_without_fallback() {
-        assert!(grow(&input(), false, |p| Ok(Ground { water: true, ..flat(p)? })).is_err());
+        assert!(grow(&input(), false, |p| Ok(Ground {
+            water: true,
+            ..flat(p)?
+        }))
+        .is_err());
     }
     #[test]
     fn rejects_bad_transport() {
         let mut i = input();
         i.trunk[1].1 += 1;
-        assert!(grow(&i,false,flat).is_err());
+        assert!(grow(&i, false, flat).is_err());
     }
 }
