@@ -1,0 +1,61 @@
+name: A03 city terrain runtime
+on:
+  push:
+    branches: [work/a03-city-terrain]
+  pull_request:
+    paths:
+      - crates/strata-terrain/examples/city_stream.rs
+      - crates/strata-terrain/examples/city_support/**
+      - experiments/agent-03/city-stream/**
+      - .github/workflows/a03-city-terrain.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  terrain-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.85.1
+        with:
+          components: rustfmt, clippy
+      - name: Fetch immutable 004 data and exact renderer decoder
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/Vasysik/strata/actions/artifacts/15549667377/zip > producer.zip
+          git fetch origin 18a398a3ff513790b8057f233fba9f854c0cb143
+          git show 18a398a3ff513790b8057f233fba9f854c0cb143:experiments/agent-02/records.mjs > records.mjs
+          python3 experiments/agent-03/city-stream/stage.py extract producer.zip producer
+      - name: Strict native build and tests
+        run: |
+          mkdir -p evidence
+          cargo test --locked -p strata-terrain --example city_stream
+          cargo clippy --locked -p strata-terrain --example city_stream -- -D warnings
+          rustfmt --edition 2021 --check crates/strata-terrain/examples/city_stream.rs
+      - name: Package actual game terrain
+        run: |
+          cargo run --locked --release -p strata-terrain --example city_stream -- producer site | tee evidence/pack.log
+          python3 experiments/agent-03/city-stream/stage.py catalog site producer records.mjs
+          git diff --exit-code -- Cargo.lock crates/strata-terrain/src
+      - name: Browser runtime regression
+        run: |
+          python3 -m pip install playwright==1.55.0
+          python3 -m playwright install --with-deps chromium firefox
+          python3 -m http.server 8765 --directory site > evidence/http.log 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          for i in {1..20}; do curl -fsS http://127.0.0.1:8765/manifest.bin -o /dev/null && break; sleep 1; done
+          python3 experiments/agent-03/city-stream/smoke.py http://127.0.0.1:8765 evidence
+          git rev-parse HEAD > evidence/source.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a03-city-terrain-evidence
+          path: evidence
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a03-city-terrain-runtime
+          path: site
