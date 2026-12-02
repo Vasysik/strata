@@ -115,14 +115,19 @@ try:
                 count=after[i]["presence"]["network"]["metrics"]["poses"]
                 page.wait_for_function("n=>STRATA_A08_QA().network.metrics.poses>n",arg=count,timeout=15000)
                 check(get(page));shot(page,f"{i}-bootstrap-loss")
-            final=[get(page) for page in pages]
+            # getStats sampling is asynchronous. Require an actual selected pair
+            # with traffic on BOTH clients, not a nomination/bytes heuristic.
+            final=[wait(page,"STRATA_A08_QA().network.metrics.rtc.length===1&&STRATA_A08_QA().network.metrics.rtc.every(r=>r.bytesSent>0&&r.bytesReceived>0)",timeout=15000) for page in pages]
             for s in final:
                 assert s["presence"]["network"]["e1Peers"]==0
                 assert s["presence"]["network"]["metrics"]["poses"]>0
                 assert s["presence"]["network"]["metrics"]["rtc"]
                 assert all(r["bytesSent"]>0 and r["bytesReceived"]>0 for r in s["presence"]["network"]["metrics"]["rtc"])
-            # Explicit disconnect in existing menu, then continue offline in the same game.
-            page=pages[0];page.locator("#pause").click()
+            (a.out/"actual-presence-progress.json").write_text(json.dumps({"world":WORLD,"browser":a.browser,"start":start,"moving":moving_matches,"initial":initial_matches,"after":final,"stage":"verified pose exchange and bootstrap loss; disconnect not yet tested","E1":False,"replicated":0},indent=2))
+            # Real Escape is the supported gameplay menu action during pointer lock.
+            # Do not force-click, dispatch DOM events or manipulate the controller.
+            page=pages[0];page.keyboard.press("Escape")
+            wait(page,"!STRATA_S1_QA().playing&&document.querySelector('#menu').open",timeout=10000)
             page.locator('[data-tab="network"]').click();page.locator("#a08-leave").click()
             wait(page,"!STRATA_A08_QA().active");shot(page,"disconnect-menu")
             page.locator("#play").click();wait(page,"STRATA_S1_QA().playing")
