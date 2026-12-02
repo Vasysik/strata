@@ -1,0 +1,82 @@
+name: STRATA isolated 08da GPU slice / ordinary input
+on:
+  push:
+    branches: [work/adot-door-perf-sliced-proof]
+    paths: ['.github/workflows/adot-door-perf-slice.yml', 'tools/successor-client/door-perf-proof/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  one-body:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix: {browser: [firefox, chromium]}
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: client
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b4f447a1feb01189e2ee55fe4e7dc2ecb87f5d98
+          path: physics
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 3b5974800fb1559f61171651d9ad7953a828160e
+          path: housing
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Verify known Windows patch, regenerate exact houses and compile pinned four-band controller
+        shell: bash
+        run: |
+          mkdir -p evidence
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15665667536/zip" > original.zip
+          echo "2b049d7a5a2ab66479ae4fb4c039f43b33be2e41f225894c3c00adf046b56ea6  original.zip" | sha256sum -c
+          unzip -q original.zip STRATA-AGW1-Windows-start.zip
+          echo "673df5c2922c3ecd282b8d622e1ea46cda51a45e0e30333ffe172b3b5f1d7984  STRATA-AGW1-Windows-start.zip" | sha256sum -c
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          common=/tmp/strata-agw2-repro-v1
+          mkdir "$common"
+          cp -a physics "$common/source"
+          export CARGO_HOME="$common/cargo" CARGO_TARGET_DIR="$common/target" CARGO_INCREMENTAL=0
+          export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=/canonical/cargo --remap-path-prefix=$common/source=/canonical/strata"
+          cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown --manifest-path "$common/source/experiments/agent-07/integration/west-unified-v2/Cargo.toml"
+          cp "$common/target/wasm32-unknown-unknown/release/strata_a07_west_unified_v2.wasm" agw2.wasm
+          echo "c89a485de0b31435cec52042265f6472ee9f25124cfc86368b396bfef5ad5f73  agw2.wasm" | sha256sum -c
+          python3 client/tools/successor-client/agw2/stage-width-proof.py STRATA-AGW1-Windows-start.zip agw2.wasm housing stage > proof-server.path
+      - uses: actions/checkout@v4
+        with:
+          ref: f06d1b9117eb9953aef361a0c332339360705379
+          path: profile
+          persist-credentials: false
+      - name: Real AGW2 WASM, same door, close/open/close, then corruption rejection with fresh live GPU proof
+        shell: bash
+        run: |
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps "$BROWSER"
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export INDOOR_PROFILE="$PWD/profile/tools/successor-client/indoor-profile/profile.mjs"
+          test -f "$INDOOR_PROFILE"
+          export DOOR_PERF_WORK="$PWD/door-perf-work"
+          p=chrome
+          if test "$BROWSER" = firefox; then p=ff; fi
+          for variant in base candidate fault; do
+            xvfb-run -a -s '-screen 0 1600x1000x24' python client/tools/successor-client/door-perf-proof/run.py "$p-agw2-$variant" "$(dirname "$(cat proof-server.path)")"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isolated-door-proof-${{ matrix.browser }}
+          path: |
+            door-perf-work/*.json
+            door-perf-work/*.png
+            door-perf-work/*.launch.log
+          if-no-files-found: warn
