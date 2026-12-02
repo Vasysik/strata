@@ -426,7 +426,10 @@ fn approach_steps(
         let end = -400 + 400 * (n + 1) / count;
         let support = natural[n as usize].div_euclid(1000)
             + i64::from(natural[n as usize].rem_euclid(1000) != 0);
-        let top = (n * 10 - rise).min(0).max(i32::try_from(support - threshold).map_err(err)?).max(previous);
+        let top = (n * 10 - rise)
+            .min(0)
+            .max(i32::try_from(support - threshold).map_err(err)?)
+            .max(previous);
         if top > 0 || top - previous > 10 {
             return Err("natural profile exceeds approach clearance/riser limit".into());
         }
@@ -482,9 +485,15 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
         }
     }
     let rise = i32::try_from(l.threshold_y - l.entrance.y).map_err(err)?;
-    let steps = approach_steps(&mut p, rise, bottom, l.threshold_y, &l.approach_max_y1000_cm)?;
+    let steps = approach_steps(
+        &mut p,
+        rise,
+        bottom,
+        l.threshold_y,
+        &l.approach_max_y1000_cm,
+    )?;
     let center = l.design.width_cm * i32::from(l.design.sections) / 2;
-    p.nodes.insert("101/outside".into(), [center, -400, -rise]);
+    p.nodes.insert("101/outside".into(), [center, -400, steps[0].2]);
     for (name, point) in &mut p.nodes {
         if name != "101/outside" && point[1] < 0 && name.ends_with("approach") {
             point[2] = step_height(&steps, point[1]);
@@ -633,7 +642,8 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
                 .waypoints
                 .first()
                 .ok_or("exterior door waypoint missing")?[0];
-            let mut path = vec![[center, -400, -rise], [center, -400, steps[0].2], [door_x, -400, steps[0].2]];
+            let first_mid = (steps[0].0 + steps[0].1) / 2;
+            let mut path = vec![[center, -400, -rise], [center, first_mid, steps[0].2]];
             for &(start, end, top) in &steps {
                 path.push([door_x, (start + end) / 2, top]);
             }
@@ -647,9 +657,7 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
             }
             entry_paths.insert(pid, global);
             // The runtime portal uses the same staircase and boundary point.
-            waypoints = vec![vec3(local([center, -400, -rise], turn))];
-            waypoints.push(vec3(local([center, -400, steps[0].2], turn)));
-            waypoints.push(vec3(local([door_x, -400, steps[0].2], turn)));
+            waypoints = vec![vec3(local([center, first_mid, steps[0].2], turn))];
             waypoints.extend(
                 steps
                     .iter()
