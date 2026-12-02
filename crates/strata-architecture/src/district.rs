@@ -6,7 +6,7 @@ use strata_core::{Hash, Manifest};
 use strata_math::{Aabb, Vec3};
 use strata_world::{records as rec, ObjectKey, Stage};
 
-use super::{aabb, add, box_c1, cm, err, local, panel, union, vec3, ZERO};
+use super::{aabb, add, box_c1, cm, design, err, local, panel, union, vec3, ZERO};
 
 const MAX_LOTS: usize = 4096;
 const MAX_ROADS: usize = 8192;
@@ -25,18 +25,6 @@ pub enum Kind {
     Civic = 5,
     Industrial = 6,
 }
-impl Kind {
-    pub fn floors(self) -> u16 {
-        match self {
-            Self::Worker => 2,
-            Self::PanelFive => 5,
-            Self::PanelNine => 9,
-            Self::PanelSixteen => 16,
-            Self::Civic | Self::Industrial => 1,
-        }
-    }
-}
-
 /// Proposed A04/A03 integration input. The history event and road refer to
 /// upstream graphs; no local history or grade generation.
 #[derive(Clone, Debug)]
@@ -46,16 +34,14 @@ pub struct Lot {
     pub road: Hash,
     pub birth_epoch: u32,
     pub retirement_epoch: Option<u32>,
-    pub kind: Kind,
+    pub brief: design::Brief,
+    pub design: design::Design,
     pub footprint: Aabb,
     pub entrance: Vec3,
     pub natural_anchor: Vec3,
     /// Extrema of engineered terrain under the building footprint, from A03.
     pub grade_min_cm: i64,
     pub grade_max_cm: i64,
-    pub width_cm: i32,
-    pub depth_cm: i32,
-    pub sections: u8,
     pub maintenance: u16,
     pub abandoned: bool,
     /// Exact upstream street point to entrance, inclusive.
@@ -185,6 +171,9 @@ impl District {
             if !road.points.contains(&lot.approach[0]) || lot.approach.last() != Some(&lot.entrance) {
                 return Err("approach not connected to road and entrance".into());
             }
+            if design::choose(lot.footprint, lot.entrance, &lot.brief)? != lot.design {
+                return Err("design does not match causal brief".into());
+            }
             placement(&lot)?;
             if map.contains_key(&lot.id) { return Err("duplicate lot".into()); }
             if active(&lot, epoch) {
@@ -208,11 +197,11 @@ impl District {
             footprint_area_cm2: 0, storeys: 0, abandoned: 0 };
         for l in self.lots.values().filter(|l| active(l, self.epoch)) {
             m.lots += 1;
-            m.by_kind[l.kind as usize - 1] += 1;
+            m.by_kind[l.design.kind as usize - 1] += 1;
             m.parcel_area_cm2 += (l.footprint.max.x - l.footprint.min.x) as u128
                 * (l.footprint.max.z - l.footprint.min.z) as u128;
-            m.footprint_area_cm2 += l.width_cm as u128 * u128::from(l.sections) * l.depth_cm as u128;
-            m.storeys += u64::from(l.kind.floors());
+            m.footprint_area_cm2 += l.design.width_cm as u128 * u128::from(l.design.sections) * l.design.depth_cm as u128;
+            m.storeys += u64::from(l.design.floors);
             m.abandoned += usize::from(l.abandoned);
         }
         m
@@ -259,16 +248,16 @@ impl BuildingDraft {
     }
 }
 fn placement(l: &Lot) -> Result<([i64;3],u8),String> {
-    let hall = matches!(l.kind,Kind::Civic|Kind::Industrial);
+    let hall = matches!(l.design.kind,Kind::Civic|Kind::Industrial);
     let valid = if hall {
-        l.sections == 1 && (1200..=3000).contains(&l.width_cm) && (1200..=4000).contains(&l.depth_cm)
+        l.design.sections == 1 && (1200..=3000).contains(&l.design.width_cm) && (1200..=4000).contains(&l.design.depth_cm)
     } else {
-        (1..=4).contains(&l.sections) && (1200..=1800).contains(&l.width_cm)
-            && l.width_cm % 100 == 0 && l.depth_cm == panel::DEPTH
+        (1..=4).contains(&l.design.sections) && (1200..=1800).contains(&l.design.width_cm)
+            && l.design.width_cm % 100 == 0 && l.design.depth_cm == panel::DEPTH
     };
     if !valid { return Err("invalid historical dimensions".into()); }
-    let w = i64::from(l.width_cm)*i64::from(l.sections);
-    let depth = i64::from(l.depth_cm);
+    let w = i64::from(l.design.width_cm)*i64::from(l.design.sections);
+    let depth = i64::from(l.design.depth_cm);
     let (a,b) = (l.footprint.min,l.footprint.max);
     let x = (a.x+b.x).div_euclid(2);
     let z = (a.z+b.z).div_euclid(2);
@@ -285,17 +274,18 @@ fn placement(l: &Lot) -> Result<([i64;3],u8),String> {
 }
 fn project(m: &Manifest,l: &Lot)->Result<BuildingDraft,String>{
     let (origin,turn)=placement(l)?;
-    let site=panel::SiteFixture{parcel:101,sections:l.sections,width:l.width_cm};
-    let mut p=match l.kind {
-        Kind::Civic|Kind::Industrial=>panel::generate_hall(site,l.depth_cm,l.kind==Kind::Industrial),
-        _=>panel::generate_levels(site,i32::from(l.kind.floors()),false),
+    let site=panel::SiteFixture{parcel:101,sections:l.design.sections,width:l.design.width_cm};
+    let mut p=match l.design.kind {
+        Kind::Civic|Kind::Industrial=>panel::generate_hall(site,l.design.depth_cm,l.design.kind==Kind::Industrial),
+        Kind::Worker=>panel::generate_worker(site),
+        _=>panel::generate_levels(site,i32::from(l.design.floors),false),
     }?;
     // Foundation only under building footprint, no flat parcel or excavation.
     let bottom=i32::try_from((l.grade_min_cm-l.entrance.y).min(-60)).map_err(err)?;
     for s in &mut p.solids {
         if s.id.ends_with("/footing") { s.bounds.min[2]=bottom; }
     }
-    p.nodes.insert("101/outside".into(),[l.width_cm*i32::from(l.sections)/2,-400,0]);
+    p.nodes.insert("101/outside".into(),[l.design.width_cm*i32::from(l.design.sections)/2,-400,0]);
     panel::validate(&p)?;
     let mut seen=BTreeSet::new();
     let mut key=|stage,parent,slot|->Result<Hash,String>{
@@ -360,7 +350,7 @@ fn project(m: &Manifest,l: &Lot)->Result<BuildingDraft,String>{
     components.sort_by_key(|c|c.id);rooms.sort_by_key(|r|r.id);portals.sort_by_key(|p|p.id);
     Ok(BuildingDraft{
         plan:rec::BuildingPlan{id,parcel:l.id,history:l.construction,origin:vec3(origin),
-            bounds:aabb(lo,hi),typology:l.kind as u16,floors:l.kind.floors(),components,rooms,portals},
+            bounds:aabb(lo,hi),typology:l.design.kind as u16,floors:l.design.floors,components,rooms,portals},
         room_kinds,road:l.road,approach:l.approach.clone(),maintenance:l.maintenance,abandoned:l.abandoned,
     })
 }
@@ -372,23 +362,32 @@ mod tests {
 
     fn data() -> (Manifest,Vec<Lot>,Vec<Street>,BTreeSet<Hash>) {
         let m=dev_manifest([42;32]);
-        let kinds=[Kind::Worker,Kind::PanelFive,Kind::PanelNine,Kind::PanelSixteen,Kind::Civic,Kind::Industrial];
+        let briefs=[(design::Purpose::Housing,design::Technology::LowRise,2),
+            (design::Purpose::Housing,design::Technology::Panel,8),
+            (design::Purpose::Housing,design::Technology::Panel,14),
+            (design::Purpose::Housing,design::Technology::AdvancedFrame,28),
+            (design::Purpose::School,design::Technology::Frame,20),
+            (design::Purpose::Workshop,design::Technology::Frame,30)];
         let mut lots=Vec::new();
         let mut points=Vec::new();
         let mut events=BTreeSet::new();
-        for (i,kind) in kinds.into_iter().enumerate() {
+        for (i,(purpose,technology,capacity)) in briefs.into_iter().enumerate() {
             let x=(i as i64-3)*3600;
             let id=[(i+1) as u8;32];
             let event=[(i+21) as u8;32];
             events.insert(event);
             let road=vec3([x,100,-500]);
             points.push(road);
+            let footprint=aabb([x-1700,0,0],[x+1700,1000,3600]);
+            let entrance=vec3([x,100,0]);
+            let brief=design::Brief{purpose,technology,capacity,min_unit_area_cm2:if i<4{500_000}else{60_000},
+                gross_area_budget_cm2:100_000_000,max_storeys:16,max_height_cm:5000,max_span_cm:3000,
+                max_sections:1,access_width_cm:300,lineage:event};
+            let design=design::choose(footprint,entrance,&brief).unwrap();
             lots.push(Lot{
-                id,construction:event,road:[80;32],birth_epoch:(i+1) as u32,retirement_epoch:None,kind,
-                footprint:aabb([x-1700,0,0],[x+1700,1000,3600]),
-                entrance:vec3([x,100,0]),natural_anchor:vec3([x,50,1800]),
-                grade_min_cm:40,grade_max_cm:100,width_cm:if i>=4{2400}else{1400},
-                depth_cm:if i>=4{2400}else{1200},sections:1,maintenance:500,
+                id,construction:event,road:[80;32],birth_epoch:(i+1) as u32,retirement_epoch:None,brief,design,
+                footprint,entrance,natural_anchor:vec3([x,50,1800]),
+                grade_min_cm:40,grade_max_cm:100,maintenance:500,
                 abandoned:i==5,approach:vec![road,vec3([x,100,0])],
             });
         }
@@ -403,7 +402,7 @@ mod tests {
         let d=District::new(&m,6,lots,roads,&events).unwrap();
         assert_eq!(d.metrics().by_kind,[1;6]);
         assert_eq!(d.metrics().abandoned,1);
-        assert_eq!(d.metrics().storeys,34);
+        assert_eq!(d.metrics().storeys,28);
         assert_eq!(d.near(-10800,0,100).unwrap(),vec![[1;32]]);
         let mut all=BTreeSet::new();
         for i in 1..=6 {

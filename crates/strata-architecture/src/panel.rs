@@ -341,7 +341,7 @@ pub(crate) fn generate_levels(
     floors: i32,
     basement: bool,
 ) -> Result<BuildingPlan, &'static str> {
-    if !matches!(floors, 2 | 5 | 9 | 16) {
+    if !(3..=16).contains(&floors) {
         return Err("unsupported floor count");
     }
     if !(1..=4).contains(&site.sections)
@@ -912,5 +912,54 @@ pub(crate) fn generate_hall(
     p.wall_height(&id("core-rear"), (0, depth), 0, w, 0,
         &[window(a - 80, a + 80), window(b - 80, b + 80)], h);
     p.solid(id("roof-core"), "concrete", bounds(-5, -5, h, w + 5, depth + 5, h + 25));
+    Ok(p)
+}
+
+/// One-storey worker housing. Direct street-facing household entries and no
+/// shared high-rise core. Reuses the same wall/opening primitive.
+pub(crate) fn generate_worker(site: SiteFixture) -> Result<BuildingPlan, &'static str> {
+    if !(1..=4).contains(&site.sections) || !(1200..=1800).contains(&site.width)
+        || site.width % 100 != 0
+    { return Err("unsupported worker dimensions"); }
+    let mut p = BuildingPlan { site: site.clone(), rooms: vec![], openings: vec![],
+        solids: vec![], portals: vec![], nodes: BTreeMap::new() };
+    let total = i32::from(site.sections)*site.width;
+    let out = format!("{}/outside",site.parcel);
+    p.nodes.insert(out.clone(),[total/2,-400,0]);
+    p.solid(format!("{}/approach-slab",site.parcel),"concrete",
+        bounds(-100,-400,-15,total+100,0,0));
+    for sec in 0..i32::from(site.sections) {
+        let start=sec*site.width;
+        let end=start+site.width;
+        let mid=(start+end)/2;
+        let prefix=format!("{}/section/{sec}",site.parcel);
+        let id=|name:&str|format!("{prefix}/floor/0/{name}");
+        p.solid(format!("{prefix}/footing"),"concrete",
+            bounds(start,0,-60,end,DEPTH,-15));
+        p.solid(id("core-slab"),"concrete",bounds(start,0,-15,end,DEPTH,0));
+        p.solid(id("roof-core"),"concrete",bounds(start-5,-5,255,end+5,DEPTH+5,270));
+        for (side,a,b) in [("left",start,mid),("right",mid,end)] {
+            let c=(a+b)/2;
+            let front=id(&format!("{side}-front"));
+            let rear=id(&format!("{side}-rear"));
+            p.room(front.clone(),"worker_living",bounds(a+5,5,0,b-5,595,255));
+            p.room(rear.clone(),"worker_kitchen",bounds(a+5,605,0,b-5,DEPTH-5,255));
+            let ids=p.wall(&id(&format!("{side}-front-facade")),(0,0),a,b,0,
+                &[door(c-55,c+55),window(a+25,a+155)]);
+            // At width 1200, the window and entrance are disjoint.
+            let approach=id(&format!("{side}-approach"));
+            p.nodes.insert(approach.clone(),[c,-200,0]);
+            p.connect(out.clone(),approach.clone(),None,vec![[c,-300,0]]);
+            p.doorway(approach,front.clone(),ids[0].clone());
+            let ids=p.wall(&id(&format!("{side}-partition")),(0,600),a+5,b-5,0,
+                &[door(c-50,c+50)]);
+            p.doorway(front,rear,ids[0].clone());
+            p.wall(&id(&format!("{side}-rear-facade")),(0,DEPTH),a,b,0,
+                &[window(c-65,c+65)]);
+        }
+        p.wall(&id("left-core-wall"),(1,mid),5,DEPTH-5,0,&[]);
+        if sec==0 { p.wall(&id("left-end"),(1,start),5,DEPTH-5,0,&[]); }
+        p.wall(&id("right-end"),(1,end),5,DEPTH-5,0,&[]);
+    }
     Ok(p)
 }
