@@ -34,7 +34,7 @@ export async function loadScene(url, signal) {
     const page=async a=>({...a,albedo:await get(a.albedo,332928),roughness:await get(a.roughness,83232)});
     const atlas=await page(meta.atlas);
     const pages=meta.materialPages??[];
-    if(!Array.isArray(pages)||pages.length>7)throw Error("Material page budget");
+    if(!Array.isArray(pages)||pages.length>=32)throw Error("Material page budget");
     const materialPages=[];for(const a of pages)materialPages.push(await page(a));
     let development;
     if(dev){
@@ -43,5 +43,6 @@ export async function loadScene(url, signal) {
         for(const c of d.colliders??[])colliders.push({...c,bytes:await record(c.path)});
         development={...d,context:await get(d.context,232),wasm:await get(d.wasm,16*1024*1024),colliders};
     }
-    return {scene:{worldId:meta.worldId,manifest,records,atlas,materialPages,development},camera:meta.camera,meta};
+    const roadSurface=meta.roadSurface?{...meta.roadSurface,bytes:await record(meta.roadSurface.path)}:undefined;
+    return {scene:{worldId:meta.worldId,manifest,records,atlas,materialPages,development,roadSurface},camera:meta.camera,meta};
 }

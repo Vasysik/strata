@@ -198,12 +198,14 @@ function webgl(){
    return;
   }
   gl.bindVertexArray(batch.vao);
-  let page=-1;
+  let page=-1,road=false;
   for(const c of (cachedDraws??drawList(m))){
    const index=c.materialPage??0;
    if(index!==page){bindTextures(activePages[index]);gl.uniform1i(gl.getUniformLocation(prog,"atlasRow"),atlasPages(atlas)[index]?.row??0);page=index;}
+   const isRoad=c.kind==="road";if(isRoad!==road){if(isRoad){gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(-1,-1);}else gl.disable(gl.POLYGON_OFFSET_FILL);road=isRoad;}
    gl.uniformMatrix4fv(vp,false,c.matrix);gl.uniform3fv(phase,c.origin?worldUvPhase(c.origin):[0,0,0]);gl.drawArrays(gl.TRIANGLES,c.first,c.count);
   }
+  if(road)gl.disable(gl.POLYGON_OFFSET_FILL);
  }
  // Actual GPU depth test, same program: near white triangle vs far dark triangle,
  // rendered in both submission orders. Sample the center before compositing.
@@ -502,7 +504,7 @@ async function describeGpu(raw,projection,revision,backendName){
     if(!Number.isInteger(material)||material<1||material>6)throw Error("GPU material ID");
     materials[material]=(materials[material]??0)+1;
    }
-   batches.push({kind:c.kind,sourceHash:c.sourceHash,origin:c.origin.map(String),count:c.count,sha256:hash,materials,...(c.schema===2?{schema:2,domain:"DEV-CITY-v1",meshHash:c.meshHash,materialPage:c.materialPage}:{} )});
+   batches.push({kind:c.kind,sourceHash:c.sourceHash,origin:c.origin.map(String),count:c.count,sha256:hash,materials,...(c.schema===2?{schema:2,domain:"DEV-CITY-v1",meshHash:c.meshHash,chunk:c.chunk,part:c.part,materialPage:c.materialPage}:c.kind==="road"?{domain:c.domain,terrainHash:c.terrainHash,materialPage:0}:{} )});
   }
   const albedoSha256=await sha(raw.albedo),roughnessSha256=await sha(raw.roughness);
   if(albedoSha256!==await sha(expectedAtlas.albedo)||roughnessSha256!==await sha(expectedAtlas.roughness)||
@@ -530,7 +532,7 @@ async function describeGpu(raw,projection,revision,backendName){
   };
   const nearBatches=batches.filter((_,i)=>snapshot[i].near!==false);
   const identity=projection.manifest.domain?{domain:"DEV-CITY-v1",canonicalWorld:false,contextId:projection.manifest.contextId,terrainWorldId:projection.manifest.terrainWorldId}:{worldId};
-  return {...identity,backend:backendName,revision,meshBytes:raw.data.length,batches,albedoSha256,roughnessSha256,materialPages:pageAudits,
+  return {...identity,backend:backendName,revision,meshBytes:raw.data.length,batches,albedoSha256,roughnessSha256,materialPages:pageAudits,roadMeshBytes:batches.filter(b=>b.kind==="road").reduce((n,b)=>n+b.count*28,0),
           sourceCatalog:catalog(batches),nearSourceCatalog:catalog(nearBatches),nearBatches};
 }
 function sameCatalog(a,b){

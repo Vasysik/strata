@@ -2,6 +2,7 @@
 // Hash exact producer bytes using the standard Web Crypto SHA-256 API.
 const enc = new TextEncoder();
 const MAX = 8_000_000;
+export const MAX_MATERIAL_PAGES=32;
 const HEX = /^[0-9a-f]{64}$/;
 export function unhex(s) {
     if (typeof s !== "string" || !HEX.test(s)) throw Error("Invalid 32-byte ID");
@@ -126,7 +127,7 @@ export async function projectScene(w, spec) {
     }
     const plans=[...new Set(spec.records.filter(r=>r.kind===4||(r.kind===6&&r.source?.kind===4)).map(r=>r.sourceHash))].sort();
     const extra=spec.materialPages??[];
-    if(!Array.isArray(extra)||extra.length>7)throw Error("Material page budget");
+    if(!Array.isArray(extra)||extra.length>=MAX_MATERIAL_PAGES)throw Error("Material page budget");
     // Primary atlas can serve all legacy ranges, or explicit natural terrain.
     // Extra pages bind exact independent plan hashes, never a fake building.
     const pageBindings=new Map(),pages=[];
@@ -141,7 +142,7 @@ export async function projectScene(w, spec) {
     if(separate&&plans.some(h=>!pageBindings.has(h)))throw Error("Missing building material page");
     if(manifest.domain&&plans.length&&!separate)throw Error("Development buildings require explicit material pages");
     if(pages.length)atlas.pages=pages;
-    const chunks=[],parts=[],seen=new Set(),tileChunks=new Set(),planBytes=new Map();let floats=0,inputBytes=0;
+    const chunks=[],parts=[],seen=new Set(),tileChunks=new Set(),planBytes=new Map(),terrainRecords=new Map();let floats=0,inputBytes=0;
     for(const entry of spec.records){
         const b=bytes(entry.bytes),hash=unhex(entry.sourceHash),dev=entry.schema===2;
         const near=entry.near!==false,lod=entry.renderLod??0;
@@ -171,6 +172,7 @@ export async function projectScene(w, spec) {
                 if(b.length!==1057||dv.getUint32(50,true)>manifest.epoch||codec&&(dv.getUint32(50,true)!==manifest.epoch||dv.getUint8(54)!==0))throw Error("TerrainTile length/epoch/layer");
                 if(tileChunks.has(key))throw Error("Duplicate terrain chunk");
                 tileChunks.add(key);
+                terrainRecords.set(entry.sourceHash,b);
                 component=unhex(await domainHash("STRATA/chunk/C1",unhex(world),b.subarray(34,50)));
             }
             const packet=concat(unhex(world),hash,component,b);
@@ -179,7 +181,7 @@ export async function projectScene(w, spec) {
             result=readGPU(w,lod===0?w.render_project(entry.kind,manifest.l,manifest.h):w.render_project_lod(entry.kind,manifest.l,manifest.h,lod));
         }
         for(const {origin,data} of result){
-            const id=dev?entry.sourceHash+":"+hex(b.subarray(34,50)):entry.sourceHash+":"+origin.join(",");
+            const id=dev?"DEV-CITY-v1:"+entry.meshHash:entry.sourceHash+":"+origin.join(",");
             if(seen.has(id))throw Error("Duplicate source/chunk");
             seen.add(id);
             if(chunks.length>=64||(floats+data.length)*4>MAX)throw Error("Scene GPU mesh budget");
@@ -187,8 +189,21 @@ export async function projectScene(w, spec) {
             for(let i=0;i<data.length;i+=7)for(let k=0;k<3;k++){
                 min[k]=Math.min(min[k],data[i+k]);max[k]=Math.max(max[k],data[i+k]);
             }
-            chunks.push({slot:chunks.length,first:floats/7,count:data.length/7,origin,min,max,kind:entry.kind===6?entry.source.kind:entry.kind,sourceHash:entry.sourceHash,near,materialPage:pageBindings.get(entry.sourceHash)??0,...(dev?{schema:2,meshHash:entry.meshHash}:{} )});
+            chunks.push({slot:chunks.length,first:floats/7,count:data.length/7,origin,min,max,kind:entry.kind===6?entry.source.kind:entry.kind,sourceHash:entry.sourceHash,near,materialPage:pageBindings.get(entry.sourceHash)??0,...(dev?{schema:2,meshHash:entry.meshHash,chunk:[new DataView(b.buffer).getBigInt64(34,true),new DataView(b.buffer).getBigInt64(42,true)].map(String),part:entry.part??null}:{} )});
             parts.push(data);floats+=data.length;
+        }
+    }
+    if(spec.roadSurface){
+        if(!codec)throw Error("Road receipt requires explicit development context");
+        const {projectRoadSurface}=await import("./road-surface.mjs");
+        const raw=bytes(spec.roadSurface.bytes,2_000_000);
+        inputBytes+=raw.length;if(inputBytes>MAX)throw Error("Scene input budget");
+        if(spec.roadSurface.contextId!==manifest.contextId||spec.roadSurface.sourceWorldId!==manifest.terrainWorldId||!HEX.test(spec.roadSurface.sha256)||await sha(raw)!==spec.roadSurface.sha256)throw Error("Road source receipt");
+        const road=projectRoadSurface(raw,terrainRecords);
+        for(const c of road){
+            if(chunks.length>=64||(floats+c.data.length)*4>MAX)throw Error("Scene GPU mesh budget");
+            chunks.push({slot:chunks.length,first:floats/7,count:c.data.length/7,origin:c.origin,min:c.min,max:c.max,kind:"road",domain:"A03-road-surface-v1",sourceHash:spec.roadSurface.sha256,terrainHash:c.terrainHash,near:false,materialPage:0});
+            parts.push(c.data);floats+=c.data.length;
         }
     }
     if(codec){
