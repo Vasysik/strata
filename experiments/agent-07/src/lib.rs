@@ -6,6 +6,8 @@ pub mod c1;
 mod index;
 pub mod scene;
 pub mod successor_prism;
+#[cfg(feature = "dev-hillside-cut")]
+pub mod successor_cut;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 #[cfg(target_arch = "wasm32")]

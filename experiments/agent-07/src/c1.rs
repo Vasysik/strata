@@ -279,7 +279,7 @@ fn cross(a: V, b: V) -> V {
     )
 }
 
-fn triangle(a: V, b: V, c: V, bottom: f64) -> Solid {
+pub(crate) fn triangle(a: V, b: V, c: V, bottom: f64) -> Solid {
     let lo = V(a.0.min(b.0).min(c.0), bottom, a.2.min(b.2).min(c.2));
     let hi = V(
         a.0.max(b.0).max(c.0),
