@@ -3,7 +3,7 @@
 export function installPresence(runtime,world,{network=globalThis.StrataNetwork,loadCodec=globalThis.loadStrataNetworkCodec}={}){
  const by=id=>document.getElementById(id);
  const section=by("tab-network"),hud=by("hud");
- if(!section||!hud||location.hostname!=="127.0.0.1"||location.protocol!=="http:")throw Error("Local connected review only");
+ if(!section||!hud||!network||typeof loadCodec!=="function"||location.hostname!=="127.0.0.1"||location.protocol!=="http:")throw Error("Local connected review only");
  if(!runtime.metadata().manifestVerified||runtime.metadata().world!==world)throw Error("A10 verified world required");
  const manifest=runtime.networkManifest();
  if(!(manifest instanceof Uint8Array)||manifest.length!==160)throw Error("Missing verified manifest");
@@ -23,8 +23,9 @@ export function installPresence(runtime,world,{network=globalThis.StrataNetwork,
  function render(){
    const s=active?network.snapshot():{online:false,peers:[]};
    const count=active?s.peers.length:0;
-   status.textContent=error||(busy?"Проверка C1…":active?"C1 · игроков рядом: "+count+" · E1 выключен":"Offline · сеть не запущена");
-   label.textContent=active?"Сеть C1: "+count+" рядом":"Offline";
+   const boot=Object.values(s.bootstrap??{}).filter(Boolean).length;
+   status.textContent=error||(busy?"Проверка C1…":active?(!local?"C1 · войдите в мир для передачи позиции":boot===0?"C1 · поиск локальных узлов":"C1 · узлов: "+boot+" · игроков рядом: "+count)+" · E1 выключен":"Offline · сеть не запущена");
+   label.textContent=active?(boot?"C1: "+count+" рядом":"C1: нет узлов"):"Offline";
    peers.replaceChildren();
    for(const p of s.peers){
      const delta=local?Math.hypot(...p.pose.feet.map((v,i)=>Number(v-BigInt(local.feet[i]))))/100:null;
