@@ -1,0 +1,54 @@
+name: A10 actual DEV city game
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experiments/agent-10/**'
+      - '.github/workflows/a10-city-game.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: a10-actual-city-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  city-intake:
+    if: github.event.pull_request.head.ref == 'work/a10-exploration' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 6ca5d952ff516030e6efe0f88d2a5964eb4bdb3d
+          path: codec-src
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: a05-actual-city-geometry
+          run-id: 46860070223
+          github-token: ${{ github.token }}
+          path: geometry
+      - uses: actions/download-artifact@v4
+        with:
+          name: strata-city-design-handoff-24702e128b99ccfa6bee864ada24fd5e921324f3
+          run-id: 46859096116
+          github-token: ${{ github.token }}
+          path: strict-city
+      - run: rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+      - name: Decode every actual plan with A01, derive exact route candidates
+        run: |
+          set -euxo pipefail
+          CARGO_PROFILE_RELEASE_LTO=false cargo +1.85.1 build --locked --release --manifest-path codec-src/Cargo.toml -p strata-world -p strata-core -p strata-math
+          T=codec-src/target/release
+          rustc +1.85.1 --edition=2021 -D warnings -L "dependency=$T/deps" --extern "strata_world=$T/libstrata_world.rlib" --extern "strata_core=$T/libstrata_core.rlib" --extern "strata_math=$T/libstrata_math.rlib" experiments/agent-10/city-project.rs -o city-project
+          python experiments/agent-10/city-intake.py geometry strict-city ./city-project intake
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a10-actual-city-intake-${{ github.event.pull_request.head.sha }}
+          path: intake
+          if-no-files-found: warn
