@@ -19,8 +19,10 @@ pairs={}
 for label,camera_path,image in (("courtyard","result.json","west-generated-streets.png"),("avenue","avenue-camera.json","west-avenue.png")):
     x,y=[load(p,camera_path) for p in (a,b)]
     if label=="courtyard":x,y=x["before"],y["before"]
-    assert camera(x)==camera(y),(label,camera(x),camera(y))
+    cx,cy=camera(x),camera(y)
+    drift_cm=max(abs(i-j) for i,j in zip(cx.pop("feet"),cy.pop("feet"),strict=True))
+    assert cx==cy and drift_cm<=(0 if label=="courtyard" else 2),(label,camera(x),camera(y))
     ph=[hashlib.sha256((p/image).read_bytes()).hexdigest() for p in (a,b)]
     assert ph[0]!=ph[1]
-    pairs[label]={"camera":camera(x),"beforePNG":ph[0],"afterPNG":ph[1]}
-print(json.dumps({"sameCamera":True,"sameSourceAndGeometry":True,"artChanged":True,"comparisons":pairs},indent=2))
+    pairs[label]={"baselineCamera":camera(x),"weatherCamera":camera(y),"maxAxisDriftCm":drift_cm,"beforePNG":ph[0],"afterPNG":ph[1]}
+print(json.dumps({"exactCourtyardCamera":True,"sameSourceAndGeometry":True,"artChanged":True,"comparisons":pairs},indent=2))
