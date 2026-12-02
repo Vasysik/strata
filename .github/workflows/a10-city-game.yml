@@ -119,8 +119,9 @@ jobs:
           I=material-src/experiments/agent-06/integration
           rustc +1.85.1 "${args[@]}" -C opt-level=3 "$I/district_export.rs" -o "$T/district-export"
           rustc +1.85.1 "${args[@]}" -C opt-level=3 experiments/agent-10/terrain-art.rs -o "$T/terrain-art"
-          python "$I/city_pack.py" candidate/site geometry/city.json "$T/district-export" materials --exposure 850
-          python "$I/city_pack.py" candidate/site geometry/city.json "$T/district-export" "$T/reverse" --exposure 850 --reverse
+          python experiments/agent-10/revised-material-adapter.py "$I/city_pack.py" geometry/city.json "$T/city-pack-v2.py"
+          python "$T/city-pack-v2.py" candidate/site geometry/city.json "$T/district-export" materials --exposure 850
+          python "$T/city-pack-v2.py" candidate/site geometry/city.json "$T/district-export" "$T/reverse" --exposure 850 --reverse
           diff -qr materials "$T/reverse"
           cp "$I/district-materials.mjs" materials/
           read -r X Z < <(python -c 'import json;x,y,z=json.load(open("intake/city-catalog.json"))["spawn"];print(x,z)')
