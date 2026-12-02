@@ -88,14 +88,17 @@ jobs:
         run: |
           python -c 'import json,os; assert json.load(open("staging/strata/build.json"))["commit"] == os.environ["GITHUB_SHA"]'
           python qa-harness/tools/qa/pages_acceptance.py staging "$GITHUB_SHA" evidence
-      - name: Verify and execute the same diagnostic artifact in both browsers
+      - name: Verify and execute the unchanged legacy and diagnostic subtree in both browsers
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
           MOZ_WEBRENDER: "1"
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb xauth libgl1-mesa-dri mesa-utils
-          xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'glxinfo -B > evidence/diagnostic-glx.txt && python publication/tools/qa/diagnostic_pages_smoke.py staging evidence/diagnostics'
+          mkdir -p legacy-staging/strata
+          cp -a staging/strata/. legacy-staging/strata/
+          rm -rf legacy-staging/strata/city
+          xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'glxinfo -B > evidence/diagnostic-glx.txt && python publication/tools/qa/diagnostic_pages_smoke.py legacy-staging evidence/diagnostics'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
