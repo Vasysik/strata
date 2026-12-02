@@ -220,3 +220,5 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+
+# Target the original leaf's full source-vertical span, not the midpoint below eye level.

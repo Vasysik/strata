@@ -20,7 +20,7 @@ export function doorTarget(token){
  const {raw}=approved.get(token),p=JSON.parse(new TextDecoder().decode(raw)).portals.find(p=>p.door_id===PRIMARY_DOOR);
  require(p&&p.interaction_anchor_xz_numerator_cm.length===2&&p.xz_denominator===1e6,'Exact 00A interaction anchor required');
  const [x,z]=p.interaction_anchor_xz_numerator_cm.map(v=>v/1e8);
- return Object.freeze({id:p.door_id,xyz:[x,(p.y_range_cm[0]+p.y_range_cm[1])/200,z]});
+ return Object.freeze({id:p.door_id,x,z,yRange:Object.freeze(p.y_range_cm.map(v=>v/100))});
 }
 export function packet5(base,token,body){const out=packet4(base,token,body);out.set([65,71,68,53],0);return out;}
 export function packet4(base,token,body){

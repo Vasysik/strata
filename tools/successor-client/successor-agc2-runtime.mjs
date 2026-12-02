@@ -165,7 +165,8 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
    const t=profile?.doorTarget;
    if(!t||!active||paused||disposed||fatal||working||latest||doorMotionFrozen||fn.read(15)!==1)return false;
    const p=feet();p[1]+=lastCrouch?1.12:1.63;
-   const d=t.xyz.map((a,i)=>a-p[i]),norm=Math.hypot(...d),y=lastYaw*Math.PI/18000,v=lastPitch*Math.PI/18000;
+   const targetY=Math.max(t.yRange[0],Math.min(t.yRange[1],p[1]));
+   const d=[t.x-p[0],targetY-p[1],t.z-p[2]],norm=Math.hypot(...d),y=lastYaw*Math.PI/18000,v=lastPitch*Math.PI/18000;
    const f=[Math.sin(y)*Math.cos(v),Math.sin(v),-Math.cos(y)*Math.cos(v)];
    return norm>0&&norm<=2.0&&f.reduce((sum,a,i)=>sum+a*d[i],0)>=norm*.77;
   }
