@@ -113,6 +113,7 @@ jobs:
           python3 -c 'from pathlib import Path; Path("base.json").write_bytes(Path("base-line.json").read_bytes().removesuffix(bytes([10])))'
           node client/tools/successor-client/test-hen3-paired.mjs evidence/hen3.wasm dev-terrain.json base.json house.json
           python3 client/tools/successor-client/stage_historic_entry.py staged/city hen3-player dev-terrain.json base.json house.json evidence/hen3.wasm
+          node --input-type=module -e 'await import("./hen3-player/historic-entry-runtime.mjs")'
       - name: Actual linked S1 entry with live E exterior door and upper kitchen
         env:
           BROWSER: ${{ matrix.browser }}
