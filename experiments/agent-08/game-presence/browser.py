@@ -1,7 +1,7 @@
 """Two actual A10 games, real A07 keyboard input and authenticated C1 pose exchange.
 No generated terrain, mock RTC, direct pose writes or E1; private loopback review.
 """
-import argparse,json,math,os,pathlib,subprocess,threading,time,urllib.request
+import argparse,json,math,os,pathlib,select,subprocess,threading,time,urllib.request
 from functools import partial
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
@@ -12,7 +12,25 @@ p.add_argument("site",type=pathlib.Path)
 p.add_argument("out",type=pathlib.Path)
 p.add_argument("--browser",choices=["chromium","firefox"],default="chromium")
 a=p.parse_args();a.out.mkdir(parents=True,exist_ok=True)
-nodes=[];server=None;pages=[];browsers=[];errors=[];requests=[[],[]]
+nodes=[];server=None;pages=[];browsers=[];displays=[];errors=[];requests=[[],[]]
+def launch_browser(pw):
+    if a.browser=="chromium":return pw.chromium.launch()
+    # Real headed Firefox on its own virtual X display. A10/A09 report
+    # unavailable WebGL2 in default headless Firefox on the hosted runner.
+    # Separate displays preserve real A10 focus/visibility semantics.
+    rd,wr=os.pipe()
+    try:
+        log=(a.out/f"xvfb-{len(displays)}.log").open("w")
+        try:proc=subprocess.Popen(["Xvfb","-displayfd",str(wr),"-screen","0","1280x720x24","-nolisten","tcp"],pass_fds=(wr,),stdout=log,stderr=subprocess.STDOUT)
+        finally:log.close()
+        displays.append(proc)
+    finally:os.close(wr)
+    try:
+        if not select.select([rd],[],[],10)[0]:raise RuntimeError("Xvfb readiness timeout")
+        display=os.read(rd,64).decode().strip()
+        if not display.isdigit():raise RuntimeError("Xvfb display allocation failed")
+    finally:os.close(rd)
+    return pw.firefox.launch(headless=False,env=dict(os.environ,DISPLAY=":"+display))
 def launch(port):
     env=os.environ.copy()
     for k in ("A08_FEDERATION_PORT","A08_FEDERATION_KEY"):env.pop(k,None)
@@ -53,7 +71,7 @@ try:
         try:
             # Separate browser processes so A10 focus/visibility pause is not bypassed.
             for i in range(2):
-                browser=getattr(pw,a.browser).launch();browsers.append(browser)
+                browser=launch_browser(pw);browsers.append(browser)
                 page=browser.new_context(viewport={"width":960,"height":540}).new_page();pages.append(page)
                 page.on("pageerror",lambda e:errors.append(str(e)))
                 page.on("request",lambda req,i=i:requests[i].append(req.url))
@@ -125,5 +143,5 @@ try:
             for browser in browsers:browser.close()
 finally:
     if server:server.shutdown();server.server_close()
-    for proc in nodes:
+    for proc in nodes+displays:
         if proc.poll() is None:proc.terminate();proc.wait(timeout=10)
