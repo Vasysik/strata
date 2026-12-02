@@ -1,0 +1,40 @@
+name: A09 city notebook actual game compatibility
+on:
+  push:
+    branches: [work/a09-city-notebook]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  notebook:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install playwright==1.55.0 cryptography==45.0.7
+          python -m playwright install --with-deps chromium firefox
+      - name: Fetch immutable actual A10 game
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p evidence
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15554383794/zip" > "$RUNNER_TEMP/actual-game.zip"
+          git rev-parse HEAD > evidence/source.txt
+          sha256sum "$RUNNER_TEMP/actual-game.zip" | tee evidence/game-zip.sha256
+          sha256sum experiments/agent-09/web/world-notebook.mjs | tee evidence/adapter.sha256
+      - name: Actual game compatibility and multi-region browser acceptance
+        run: |
+          set -euo pipefail
+          python experiments/agent-09/qa/city-notebook.py --archive "$RUNNER_TEMP/actual-game.zip" --adapter experiments/agent-09/web/world-notebook.mjs --out evidence/city 2>&1 | tee evidence/city.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a09-city-notebook-${{ github.sha }}
+          path: evidence/
+          if-no-files-found: error
