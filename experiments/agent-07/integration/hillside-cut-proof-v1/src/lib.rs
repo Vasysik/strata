@@ -199,7 +199,7 @@ fn path(lower:&Value,upper:&Value,t:&TerrainTile)->Result<Vec<Witness>>{
         let a=v.as_array().filter(|a|a.len()==3).ok_or("source frontage tuple")?;
         let x=a[0].as_i64().ok_or("source frontage x")? as f64;
         let z=a[1].as_i64().ok_or("source frontage z")? as f64;
-        w.push(Witness{pos:V(x/100.,natural(t,x,z)/100.,z/100.),role,y_tolerance:0.10,material:1});
+        w.push(Witness{pos:V(x/100.,natural(t,x,z)/100.,z/100.),role,y_tolerance:0.10,material:if role=="source-road-anchor"{1}else{0}});
     }
     let l=route(&lower["route_xzy_cm"])?;
     if l.len()!=24{return Err("wrong exact downstairs route count");}
