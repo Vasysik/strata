@@ -1,0 +1,173 @@
+{
+  "status": "PASS",
+  "stream": {
+    "windowWest": -9,
+    "revision": 4,
+    "requested": null,
+    "prepared": null,
+    "transfers": [
+      {
+        "from": -11,
+        "to": -10,
+        "revision": 3,
+        "exactPose": true,
+        "poseBefore": [
+          -984.4201500354079,
+          767.9123220638929,
+          598.9842839195874,
+          1,
+          2180,
+          0
+        ],
+        "poseAfter": [
+          -984.4201500354079,
+          767.9123220638929,
+          598.9842839195874,
+          1,
+          2180,
+          0
+        ],
+        "latches": [
+          1,
+          2,
+          1,
+          2
+        ],
+        "sourceProjectionMs": 1991.7999999998137,
+        "gpuStageMs": 809.6000000000931,
+        "sealMs": 373
+      },
+      {
+        "from": -10,
+        "to": -9,
+        "revision": 4,
+        "exactPose": true,
+        "poseBefore": [
+          -904.9898009444964,
+          768.2805720733852,
+          599.0568431243125,
+          1,
+          3597,
+          0
+        ],
+        "poseAfter": [
+          -904.9898009444964,
+          768.2805720733852,
+          599.0568431243125,
+          1,
+          3597,
+          0
+        ],
+        "latches": [
+          1,
+          2,
+          1,
+          2
+        ],
+        "sourceProjectionMs": 1914.7000000001863,
+        "gpuStageMs": 317.20000000018626,
+        "sealMs": 92.20000000018626
+      }
+    ],
+    "source": {
+      "cachedBytes": 2435821,
+      "loads": 37,
+      "evictions": 5,
+      "cachedParcels": 32,
+      "overlaySets": 5
+    },
+    "effectivePrisms": 820
+  },
+  "east": {
+    "ready": true,
+    "playing": true,
+    "world": "93a79fb3fc71d693c5590dc91251e578e56de805f0d7da2f8450bf3472a3b7d0",
+    "planHash": null,
+    "contextId": "93a79fb3fc71d693c5590dc91251e578e56de805f0d7da2f8450bf3472a3b7d0",
+    "sourceWorld": "c63284433e317fefb6fcf14055c5607ecfab348957570a9278c72cb30b87790f",
+    "canonicalWorld": false,
+    "phase": 1,
+    "feet": [
+      -87510,
+      76830,
+      51254
+    ],
+    "tick": 5361,
+    "view": {
+      "yaw": 1.5707961558964634,
+      "pitch": 0
+    },
+    "room": null,
+    "engine": {
+      "backend": "WebGL2",
+      "frames": 5161,
+      "triangles": 915,
+      "gpuMeshBytes": 453096,
+      "gpuAtlasBytes": 3745440,
+      "sourceHashes": [
+        "ce32853fbe9c9f26ba1d5a242236dfbc849389e49db7651fb3e5ea3708eef6a8",
+        "5e9f82dc7845668ca3920a14cad85b045129a9f94d68ea30559b6084114cfd72",
+        "4770d02770628b33a763ae4530556c351b07701d15b00f58f8de10f6973ada8d",
+        "6cd3687e149243cf2e3f8346c1edc702aff931f850b802c0d74b5343d3d660e8",
+        "5de1df37d5db16bde0f344835aff0e0fc002a86680ddfa798e8f164b89e02ea1",
+        "c38937d4a1d9ff13729516badc50741e17c996ac2c27adc1bf7ba189f9fec1a9",
+        "0074a670f99608d7c573d84bfd111ac56f38efa3b56f1fc6f7932646d8d56c5b",
+        "fd67d131a374737b7cedca580d34b020f99eb3fe58496a94b8d6cc41a7f76305",
+        "62f32dc6c04152153adb23ea30c8bc7467a610bdf203405e219565afe66a43bc",
+        "443242e4ee2796a3b2a8b2dff1ae39984a77764154ec44f4b80c444dd8400f25",
+        "4c41938688561ff2e901ccc488a0c14a3f97d4242ccf2a74e937d1be0a706f4e",
+        "efbed268e5f964311533aaad1a180a90273870d298dbcf2c6da421ab3e6ab11e",
+        "491fad17442815693c3e8c5af784e348305268f34617c5323e031f4244174b95",
+        "2a085512a99f2b2ed79c9b3beb6564d6c24e0da302529cf4898a51e74842a818",
+        "dfa3e13c9388561d19c2650a3228babb823b96a39a7faf491ba6f841f7b55c1c",
+        "dfa3e13c9388561d19c2650a3228babb823b96a39a7faf491ba6f841f7b55c1c",
+        "dfa3e13c9388561d19c2650a3228babb823b96a39a7faf491ba6f841f7b55c1c",
+        "f63791c830fad8a515213106ca675b0c1452844c6fc291a21da87f8e28ab6ddf",
+        "f63791c830fad8a515213106ca675b0c1452844c6fc291a21da87f8e28ab6ddf"
+      ],
+      "visibleRawParcels": [],
+      "recoveries": "0",
+      "droppedEvents": "0",
+      "blocked": false,
+      "gpuAuditRevision": 4,
+      "door": {
+        "revision": 2,
+        "tag": 2,
+        "nonce": 1,
+        "to": 2,
+        "pose": [
+          -991.2418348465197,
+          767.7509366969304,
+          513.4235459978271,
+          1
+        ]
+      },
+      "doorChanging": false,
+      "grounded": true,
+      "yawCd": 9000,
+      "eyeCm": [
+        "-87510",
+        "76993",
+        "51254"
+      ],
+      "windowWest": -9,
+      "parcels": 6,
+      "heavyLatch": 1,
+      "historicalLatch": 2,
+      "doorNonce": 1,
+      "cutActive": true,
+      "cutPrisms": 94,
+      "historicPrisms": 0,
+      "doorTag": 2,
+      "closedTiles": 6,
+      "supportMaterial": 1,
+      "heavyNear": 0,
+      "historicEligibility": 0
+    },
+    "notes": 0,
+    "signed": [],
+    "replicated": 0,
+    "discoveries": []
+  },
+  "gfx": "SwiftShader"
+}
