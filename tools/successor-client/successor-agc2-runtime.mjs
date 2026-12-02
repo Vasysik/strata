@@ -178,6 +178,7 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
     const b=audit.batches.filter(b=>b.doorId===profile.doorTarget.id);
     need(b.length===1&&b[0].doorState===(desired===1?'open':'closed')&&b[0].interiorRevision===next.revision,'AGD5 drawn leaf differs from admitted candidate');
    },eligible:aimedAtDoor,pauseMotion(){doorMotionFrozen=true},resumeMotion(){doorMotionFrozen=false},
+   pauseDraw:()=>renderer.pause(true),resumeDraw(){if(!paused&&!fatal)renderer.pause(false)},
    isDisposed:()=>disposed,failClosed(e){fatal=e;renderer.pause(true)}
   });
 

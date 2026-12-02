@@ -84,6 +84,6 @@ with sync_playwright() as pw:
   dump('errors.json',{'errors':errors,'responses':gone})
   if not (a.out/'route.json').exists():
    page.screenshot(path=str(a.out/'failure.png'))
-   try:dump('failure-state.json',snap())
+   try:dump('failure-state.json',{**snap(),"userVisibleError":page.locator("#error").text_content()})
    except Exception:pass
   browser.close()

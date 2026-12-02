@@ -1,7 +1,7 @@
 // Call only from the admitted AGD5 shared S1 player. Rendering and physics stay
 // on the old sealed revision during all async A02 preparation and readback.
 export function createPairedDoor({physics,renderer,active,replace,reserveRevision,build,audit,
-    eligible,pauseMotion,resumeMotion,isDisposed,failClosed}) {
+    eligible,pauseMotion,resumeMotion,pauseDraw=()=>{},resumeDraw=()=>{},isDisposed,failClosed}) {
  let busy=false,issuedNonce=0;
  const read=physics.read;
  const fields=[0,1,2,3,4,5,6,9,12,13,14,15,16];
@@ -17,7 +17,7 @@ export function createPairedDoor({physics,renderer,active,replace,reserveRevisio
    need(prior&&[1,2].includes(prevVariant)&&read(12)===prevVariant&&read(4)===prior.revision,'AGD5 requires one sealed revision');
    const rev=reserveRevision(),nonce=++issuedNonce;
    need(Number.isInteger(rev)&&rev>prior.revision&&rev<=0xffffffff&&nonce<=0xffffffff,'AGD5 exhausted revision range');
-   let prepared=false,a07Pending=false,gpuPrepared=false,gpuPending=false,a07Sealed=false,blocked=false;
+   let prepared=false,a07Pending=false,gpuPrepared=false,gpuPending=false,a07Sealed=false,blocked=false,drawingPaused=false;
    busy=true;
    try{
     if(physics.door_prepare(rev,nonce,desired)!==0)return false; // authoritative exact swing/reach/pose check
@@ -29,6 +29,7 @@ export function createPairedDoor({physics,renderer,active,replace,reserveRevisio
     gpuPrepared=true;
     audit(next,candidate.audit,{desired,nonce});
     need(!isDisposed()&&active()===prior&&same(before,snapshot()),'AGD5 old pose/visual changed during GPU audit');
+    pauseDraw();drawingPaused=true;
     cmd('validate',rev);cmd('commit',rev);prepared=false;a07Pending=true;
     need(same(before,snapshot()),'AGD5 provisional physics escaped old scene');
     renderer.commitSceneRetainingPrevious(rev);gpuPrepared=false;gpuPending=true;
@@ -58,7 +59,7 @@ export function createPairedDoor({physics,renderer,active,replace,reserveRevisio
     throw error;
    }finally{
     busy=false;
-    if(!blocked&&!isDisposed())resumeMotion();
+    if(!blocked&&!isDisposed()){if(drawingPaused)resumeDraw();resumeMotion();}
    }
   }
  });

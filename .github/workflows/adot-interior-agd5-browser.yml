@@ -221,4 +221,4 @@ jobs:
           retention-days: 7
 
 
-# Target the original leaf's full source-vertical span, not the midpoint below eye level.
+# Allow the original source leaf vertical span and stop the real graphics loop only for paired seal.
