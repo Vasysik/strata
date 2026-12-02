@@ -283,6 +283,18 @@ def generate(city,natural,out,reverse=False):
         for a in street["attachments"]:
             a["road_vertex"]=idx[a["point_cm"][0],a["point_cm"][2]]
         street["source_tile_hashes"]=sorted({roadmesh["faces"][i]["tile_hash"] for i in street["mesh_faces"]})
+        # Exact full-width grade bound from each original source triangle.
+        maximum=0
+        for i in street["mesh_faces"]:
+            face=roadmesh["faces"][i]
+            x,z=face["cell_cm"]
+            a,b,c,d=[natural.grid[v] for v in ((x,z),(x+STEP,z),(x,z+STEP),(x+STEP,z+STEP))]
+            dx,dz=(b-a,c-a) if face["half"]==0 else (d-c,d-b)
+            sq=dx*dx+dz*dz
+            root=math.isqrt(sq)
+            maximum=max(maximum,root+(root*root!=sq))
+        street["full_width_slope_bound_permille"]=maximum
+        assert maximum<=120
     # Exact support surface for each original reserved parcel; not a new
     # foundation solid or an assertion of final A05 design/door placement.
     support=[]; lot_data=[]
@@ -313,6 +325,15 @@ def generate(city,natural,out,reverse=False):
         attachment=idx[start[0],start[2]]
         assert roadmesh["vertices_x_y1000_z_cm"][attachment][1]//STEP==start[1]
         rec={"parcel":k,"building":l["building"],"state_event":l["event"],"street":l["street"],"footprint_cm":rect,"natural_anchor_cm":anchor,"road_attachment_cm":start,"road_attachment_vertex":attachment,"approach_cm":a,"approach_exact_y1000_cm":[natural.numerator(p[0],p[2]) for p in a],"approach_slope_permille":slope,"parcel_entrance_cm":end,"setback_probe_cm":probe,"setback_probe_slope_permille":natural.path(probe),"support_min_y1000_cm":lo,"support_max_y1000_cm":hi,"grade_min_cm":lo//STEP,"grade_max_cm":ceildiv(hi,STEP),"full_relief_ceiling_cm":ceildiv(hi-lo,STEP),"foundation_offset_ceiling_cm":ceildiv(max(abs(floor-lo),abs(floor-hi)),STEP),"boundary_floor_penetration_cm":max(0,ceildiv(hi-floor,STEP)),"boundary_floor_is_above_full_parcel":floor>=hi,"rail_centerline_parcel_segments":rail_hits,"rail_centerline_approach_segments":approach_hits,"grade_delta_cm":0,"support_geometry_index":len(support),"source_tile_hashes":sorted(source),"status":"NATURAL_SUPPORT_VALID_FINAL_BUILDING_PENDING"}
+        # A05's proposed floor=max(parcel entrance, conservative site max).
+        # Test the straight 4m centerline against the exact plane, at every
+        # integer cm, including every grid/diagonal breakpoint (axis-aligned
+        # path, integer source grid). Between points clearance is linear.
+        # This is engineering feasibility only, not a width/solid/door proof.
+        start_height=natural.numerator(end[0],end[2])
+        candidate_floor=rec["grade_max_cm"]*STEP
+        clearance=[start_height*(400-s)+candidate_floor*s-natural.numerator(end[0]+dx*s,end[2]+dz*s)*400 for s in range(401)]
+        rec["threshold_candidate"]={"status":"CENTERLINE_FEASIBILITY_ONLY","candidate_floor_cm":rec["grade_max_cm"],"run_cm":400,"rise_y1000_cm":candidate_floor-start_height,"slope_permille":ceildiv(abs(candidate_floor-start_height),400),"clearance_denominator":400000,"min_clearance_numerator":min(clearance),"max_clearance_numerator":max(clearance),"straight_centerline_clear":min(clearance)>=0,"checked_points":401}
         assert rec["full_relief_ceiling_cm"]<=200 and rec["foundation_offset_ceiling_cm"]<=100
         assert contact["area_cm2"]==(x1-x0)*(z1-z0)
         support.append({"parcel":k,"mesh":contact})
@@ -337,7 +358,14 @@ def generate(city,natural,out,reverse=False):
         components.append({"nodes":sorted(seen),"street_ids":sorted(k for k,r in roads.items() if street_data[k]["rail_status"]!="UNRESOLVED" and tuple(r["a_cm"]) in seen and tuple(r["b_cm"]) in seen)})
     data={"schema":"strata-a03-city-engineering-development-v2","canonical_world":False,"source_world":WORLD,"source_city_sha256":CITY_SHA,"source_runtime_zip_sha256":RUNTIME_ZIP,"natural_layer":0,"height_denominator":1000,"epoch":6,"roads":sorted(street_data.values(),key=lambda r:r["id"]),"lots":lot_data,"rail_conflicts":sorted(rail_conflicts,key=lambda r:r["street"]),"unresolved_removed_components":components,"policy":"Use exact natural C1 collision. Road mesh is a conforming material surface, not an extra collider. No rail clearance or final foundation acceptance."}
     summary={"roads":len(roads),"lots":len(lots),"road_mesh_vertices":len(roadmesh["vertices_x_y1000_z_cm"]),"road_mesh_triangles":len(roadmesh["faces"]),"road_union_area_cm2":roadmesh["area_cm2"],"support_triangles":sum(len(s["mesh"]["faces"]) for s in support),"support_vertices":sum(len(s["mesh"]["vertices_x_y1000_z_cm"]) for s in support),"attachment_vertices":sum(len(r["attachments"]) for r in street_data.values()),"inserted_centerline_vertices":sum(len(points[k])-len(r["path_cm"]) for k,r in roads.items()),"max_road_slope_permille":max(r["centerline_slope_permille"] for r in street_data.values()),"max_access_slope_permille":max(l["approach_slope_permille"] for l in lot_data),"max_setback_probe_slope_permille":max(l["setback_probe_slope_permille"] for l in lot_data),"max_full_relief_cm":max(l["full_relief_ceiling_cm"] for l in lot_data),"max_foundation_offset_cm":max(l["foundation_offset_ceiling_cm"] for l in lot_data),"boundary_floor_below_full_parcel":sum(not l["boundary_floor_is_above_full_parcel"] for l in lot_data),"max_boundary_floor_penetration_cm":max(l["boundary_floor_penetration_cm"] for l in lot_data),"rail_centerline_kinds":dict(Counter(r["rail_kind"] for r in street_data.values())),"rail_strip_conflicts":len(rail_conflicts),"rail_parcel_conflicts":sum(bool(l["rail_centerline_parcel_segments"]) for l in lot_data),"rail_approach_conflicts":sum(bool(l["rail_centerline_approach_segments"]) for l in lot_data),"rail_removed_components":len(components),"lots_on_rail_conflict_streets":sum(street_data[l["street"]]["rail_status"]=="UNRESOLVED" for l in lot_data),"natural_grade_changes":0,"final_foundation_solids_verified":0,"final_crossings_verified":0}
+    summary.update(max_full_road_strip_slope_permille=max(r["full_width_slope_bound_permille"] for r in street_data.values()),threshold_candidate_centerlines_clear=sum(l["threshold_candidate"]["straight_centerline_clear"] for l in lot_data),threshold_candidate_points=sum(l["threshold_candidate"]["checked_points"] for l in lot_data),max_threshold_candidate_rise_y1000_cm=max(l["threshold_candidate"]["rise_y1000_cm"] for l in lot_data),max_threshold_candidate_slope_permille=max(l["threshold_candidate"]["slope_permille"] for l in lot_data))
+    assert summary["threshold_candidate_centerlines_clear"]==63 and summary["max_threshold_candidate_slope_permille"]<=120
     out.mkdir(parents=True,exist_ok=False)
+    with (out/"threshold-probe.csv").open("w",newline="") as f:
+        rows=[{"parcel":l["parcel"],"building":l["building"],"street":l["street"],"road_attachment_vertex":l["road_attachment_vertex"],**l["threshold_candidate"]} for l in lot_data]
+        w=csv.DictWriter(f,fieldnames=rows[0].keys())
+        w.writeheader()
+        w.writerows(rows)
     dump(out/"engineering.json",data)
     dump(out/"road-surface.json",roadmesh)
     dump(out/"parcel-support.json",support)
