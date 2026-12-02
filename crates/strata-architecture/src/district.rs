@@ -41,6 +41,8 @@ pub struct Lot {
     pub design: design::Design,
     pub footprint: Aabb,
     pub entrance: Vec3,
+    /// Building finished floor; distinct from the immutable parcel boundary.
+    pub threshold_y: i64,
     pub natural_anchor: Vec3,
     /// Extrema of engineered terrain under the building footprint, from A03.
     pub grade_min_cm: i64,
@@ -203,8 +205,9 @@ impl District {
                 || lot.natural_anchor.z != (lo.z + hi.z).div_euclid(2)
                 || lot.grade_min_cm < -m.genesis().v
                 || lot.grade_min_cm > lot.grade_max_cm
-                || lot.grade_max_cm > lot.entrance.y
-                || lot.entrance.y - lot.grade_min_cm > 120
+                || lot.grade_min_cm > lot.entrance.y
+                || lot.threshold_y != lot.grade_max_cm.max(lot.entrance.y)
+                || lot.threshold_y - lot.grade_min_cm > 120
                 || lot.entrance.y < lo.y
                 || lot.entrance.y >= hi.y
             {
@@ -314,6 +317,8 @@ pub struct BuildingDraft {
     pub source_building: Hash,
     pub state_event: Hash,
     pub exterior_components: BTreeSet<Hash>,
+    /// Global approach-to-door routes, not physics acceptance.
+    pub entry_paths: BTreeMap<Hash, Vec<Vec3>>,
     pub room_kinds: BTreeMap<Hash, &'static str>,
     pub road: Hash,
     pub approach: Vec<Vec3>,
@@ -362,16 +367,50 @@ fn placement(l: &Lot) -> Result<([i64; 3], u8), String> {
     let z = (a.z + b.z).div_euclid(2);
     let e = l.entrance;
     let (origin, turn, side, front) = match (e.x, e.z) {
-        (u, v) if u == x && v == a.z => ([x - w / 2, e.y, v + 400], 0, b.x - a.x, b.z - a.z),
-        (u, v) if u == a.x && v == z => ([u + 400, e.y, z + w / 2], 1, b.z - a.z, b.x - a.x),
-        (u, v) if u == x && v == b.z => ([x + w / 2, e.y, v - 400], 2, b.x - a.x, b.z - a.z),
-        (u, v) if u == b.x && v == z => ([u - 400, e.y, z - w / 2], 3, b.z - a.z, b.x - a.x),
+        (u, v) if u == x && v == a.z => ([x - w / 2, l.threshold_y, v + 400], 0, b.x - a.x, b.z - a.z),
+        (u, v) if u == a.x && v == z => ([u + 400, l.threshold_y, z + w / 2], 1, b.z - a.z, b.x - a.x),
+        (u, v) if u == x && v == b.z => ([x + w / 2, l.threshold_y, v - 400], 2, b.x - a.x, b.z - a.z),
+        (u, v) if u == b.x && v == z => ([u - 400, l.threshold_y, z - w / 2], 3, b.z - a.z, b.x - a.x),
         _ => return Err("entrance is not on centered road-facing edge".into()),
     };
     if side < w + 200 || front < depth + 410 {
         return Err("historical lot too small".into());
     }
     Ok((origin, turn))
+}
+/// A narrow elevation transition over the existing four metre approach.
+/// No modification to natural terrain and no claim of swept-body clearance.
+fn approach_steps(
+    p: &mut panel::BuildingPlan,
+    rise: i32,
+    bottom: i32,
+) -> Result<Vec<(i32, i32, i32)>, String> {
+    if !(0..=120).contains(&rise) {
+        return Err("unsupported threshold rise".into());
+    }
+    let i = p.solids.iter().position(|s| s.id == "101/approach-slab")
+        .ok_or("missing approach slab")?;
+    let slab = p.solids.remove(i);
+    let count = (rise + 9) / 10 + 1;
+    let mut steps = Vec::new();
+    for n in 0..count {
+        let start = -400 + 400 * n / count;
+        let end = -400 + 400 * (n + 1) / count;
+        let top = (n * 10 - rise).min(0);
+        let mut s = slab.clone();
+        s.id = format!("101/approach-slab/panel/{}/0", start + 400);
+        s.bounds.min[1] = start;
+        s.bounds.max[1] = end;
+        s.bounds.min[2] = bottom.min(top - 15);
+        s.bounds.max[2] = top;
+        p.solids.push(s);
+        steps.push((start, end, top));
+    }
+    Ok(steps)
+}
+fn step_height(steps: &[(i32, i32, i32)], z: i32) -> i32 {
+    steps.iter().find(|&&(a, b, _)| a <= z && z < b)
+        .map_or(0, |&(_, _, top)| top)
 }
 fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
     let (origin, turn) = placement(l)?;
@@ -388,20 +427,30 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
         _ => panel::generate_levels(site, i32::from(l.design.floors), false),
     }?;
     // Foundation only under building footprint, no flat parcel or excavation.
-    let bottom = i32::try_from((l.grade_min_cm - l.entrance.y).min(-60)).map_err(err)?;
+    let bottom = i32::try_from((l.grade_min_cm - l.threshold_y).min(-60)).map_err(err)?;
     for s in &mut p.solids {
         if s.id.ends_with("/footing") {
             s.bounds.min[2] = bottom;
         }
     }
-    p.nodes.insert(
-        "101/outside".into(),
-        [
-            l.design.width_cm * i32::from(l.design.sections) / 2,
-            -400,
-            0,
-        ],
-    );
+    let rise = i32::try_from(l.threshold_y - l.entrance.y).map_err(err)?;
+    let steps = approach_steps(&mut p, rise, bottom)?;
+    let center = l.design.width_cm * i32::from(l.design.sections) / 2;
+    p.nodes.insert("101/outside".into(), [center, -400, -rise]);
+    for (name, point) in &mut p.nodes {
+        if name != "101/outside" && point[1] < 0 && name.ends_with("approach") {
+            point[2] = step_height(&steps, point[1]);
+        }
+    }
+    for e in &mut p.portals {
+        if e.from == "101/outside" || e.from.ends_with("approach") {
+            for q in &mut e.waypoints {
+                if q[1] < 0 {
+                    q[2] = step_height(&steps, q[1]);
+                }
+            }
+        }
+    }
     panel::validate(&p)?;
     let mut seen = BTreeSet::new();
     let mut key = |stage, parent, slot| -> Result<Hash, String> {
@@ -485,6 +534,7 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
         rooms.push(rec::Room { id: rid, bounds });
     }
     let mut portals = Vec::new();
+    let mut entry_paths = BTreeMap::new();
     for e in &p.portals {
         let from = *room_ids.get(&e.from).unwrap_or(&ZERO);
         let to = *room_ids.get(&e.to).unwrap_or(&ZERO);
@@ -530,6 +580,31 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
         let mut waypoints = vec![vec3(local(p.nodes[&e.from], turn))];
         waypoints.extend(e.waypoints.iter().map(|&q| vec3(local(q, turn))));
         waypoints.push(vec3(local(p.nodes[&e.to], turn)));
+        if from == ZERO && kind == 1 {
+            let door_x = e.waypoints.first().ok_or("exterior door waypoint missing")?[0];
+            let mut path = vec![[center, -400, -rise], [door_x, -400, -rise]];
+            for &(start, end, top) in &steps {
+                path.push([door_x, (start + end) / 2, top]);
+            }
+            path.push([door_x, 0, 0]);
+            let mut global = l.approach.clone();
+            for point in path {
+                let v = vec3(add(origin, local(point, turn))?);
+                if global.last() != Some(&v) {
+                    global.push(v);
+                }
+            }
+            entry_paths.insert(pid, global);
+            // The runtime portal uses the same staircase and boundary point.
+            waypoints = vec![vec3(local([center, -400, -rise], turn))];
+            waypoints.push(vec3(local([door_x, -400, -rise], turn)));
+            waypoints.extend(steps.iter().map(|&(a, b, top)| {
+                vec3(local([door_x, (a + b) / 2, top], turn))
+            }));
+            waypoints.push(vec3(local([door_x, 0, 0], turn)));
+            waypoints.push(vec3(local(p.nodes[&e.to], turn)));
+            waypoints.dedup();
+        }
         portals.push(rec::Portal {
             id: pid,
             from,
@@ -559,6 +634,7 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
         source_building: l.source_building,
         state_event: l.state_event,
         exterior_components,
+        entry_paths,
         room_kinds,
         road: l.road,
         approach: l.approach.clone(),
@@ -633,6 +709,7 @@ mod tests {
                 design,
                 footprint,
                 entrance,
+                threshold_y: 100,
                 natural_anchor: vec3([x, 50, 1800]),
                 grade_min_cm: 40,
                 grade_max_cm: 100,
@@ -753,4 +830,22 @@ mod tests {
         assert_ne!(base.plan.id, replacement.plan.id);
         assert_ne!(base.plan.history, replacement.plan.history);
     }
+    #[test]
+    fn actual_boundary_is_not_raised_with_threshold() {
+        let (m, mut lots, roads, events) = data();
+        lots[0].grade_max_cm = 132;
+        lots[0].threshold_y = 132;
+        let original = lots[0].entrance;
+        let b = District::new(&m, 6, lots, roads, &events)
+            .unwrap().building(&m, [1; 32]).unwrap();
+        assert_eq!(b.plan.origin.y, 132);
+        assert_eq!(b.approach.last(), Some(&original));
+        assert_eq!(b.entry_paths.len(), 2);
+        for path in b.entry_paths.values() {
+            assert!(path.contains(&original));
+            assert_eq!(path.last().unwrap().y, 132);
+            assert!(path.windows(2).all(|p| p[1].y - p[0].y <= 10));
+        }
+    }
+
 }
