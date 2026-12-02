@@ -1,7 +1,7 @@
 //! Bounded local JS -> WASM transfer format. Not C1 canonical record bytes.
 use crate::{
     c1::{Cm, Collider, Error, Frame, Id, Portal, TerrainTile},
-    scene::{Component, SceneInput, TileInput},
+    scene::{Component, DistrictInput, PlanInput, SceneInput, TileInput},
 };
 
 pub const MAX_BYTES: usize = 32 * 1024 * 1024;
@@ -56,23 +56,7 @@ impl Reader<'_> {
     }
 }
 
-pub fn decode(bytes: &[u8]) -> Result<SceneInput, Error> {
-    if bytes.len() > MAX_BYTES {
-        return Err(Error::ResourceLimit);
-    }
-    let mut r = Reader(bytes);
-    if r.bytes::<4>()? != *b"AS07" || r.u16()? != 1 {
-        return Err(Error::UnknownKind);
-    }
-    let world = r.id()?;
-    let render_world = r.id()?;
-    let frame = Frame {
-        origin: r.point()?,
-        horizontal_limit: r.i64()?,
-        vertical_limit: r.i64()?,
-    };
-    let spawn = r.point()?;
-    let final_epoch = r.u32()?;
+fn read_plan(r: &mut Reader<'_>) -> Result<PlanInput, Error> {
     let plan_world = r.id()?;
     let plan_hash = r.id()?;
     let render_plan_hash = r.id()?;
@@ -131,6 +115,18 @@ pub fn decode(bytes: &[u8]) -> Result<SceneInput, Error> {
             waypoints,
         });
     }
+    Ok(PlanInput {
+        world: plan_world,
+        source_hash: plan_hash,
+        render_hash: render_plan_hash,
+        origin: plan_origin,
+        components,
+        colliders,
+        portals,
+    })
+}
+
+fn read_tiles(r: &mut Reader<'_>) -> Result<Vec<TileInput>, Error> {
     let mut tiles = Vec::new();
     for _ in 0..r.count(64, 1115)? {
         let world = r.id()?;
@@ -161,6 +157,28 @@ pub fn decode(bytes: &[u8]) -> Result<SceneInput, Error> {
             },
         });
     }
+    Ok(tiles)
+}
+
+pub fn decode(bytes: &[u8]) -> Result<SceneInput, Error> {
+    if bytes.len() > MAX_BYTES {
+        return Err(Error::ResourceLimit);
+    }
+    let mut r = Reader(bytes);
+    if r.bytes::<4>()? != *b"AS07" || r.u16()? != 1 {
+        return Err(Error::UnknownKind);
+    }
+    let world = r.id()?;
+    let render_world = r.id()?;
+    let frame = Frame {
+        origin: r.point()?,
+        horizontal_limit: r.i64()?,
+        vertical_limit: r.i64()?,
+    };
+    let spawn = r.point()?;
+    let final_epoch = r.u32()?;
+    let plan = read_plan(&mut r)?;
+    let tiles = read_tiles(&mut r)?;
     if !r.0.is_empty() {
         return Err(Error::Bounds);
     }
@@ -170,13 +188,60 @@ pub fn decode(bytes: &[u8]) -> Result<SceneInput, Error> {
         frame,
         spawn,
         final_epoch,
-        plan_world,
-        plan_hash,
-        render_plan_hash,
-        plan_origin,
-        components,
-        colliders,
-        portals,
+        plan_world: plan.world,
+        plan_hash: plan.source_hash,
+        render_plan_hash: plan.render_hash,
+        plan_origin: plan.origin,
+        components: plan.components,
+        colliders: plan.colliders,
+        portals: plan.portals,
+        tiles,
+    })
+}
+
+/// AS07 version 2 is a local multi-plan window, not a canonical record.
+pub fn decode_district(bytes: &[u8]) -> Result<DistrictInput, Error> {
+    if bytes.len() > MAX_BYTES {
+        return Err(Error::ResourceLimit);
+    }
+    let mut r = Reader(bytes);
+    if r.bytes::<4>()? != *b"AS07" || r.u16()? != 2 {
+        return Err(Error::UnknownKind);
+    }
+    let world = r.id()?;
+    let render_world = r.id()?;
+    let frame = Frame {
+        origin: r.point()?,
+        horizontal_limit: r.i64()?,
+        vertical_limit: r.i64()?,
+    };
+    let spawn = r.point()?;
+    let final_epoch = r.u32()?;
+    let revision = r.u32()?;
+    let mut plans = Vec::new();
+    let mut components = 0;
+    let mut portals = 0;
+    for _ in 0..r.count(64, 132)? {
+        let plan = read_plan(&mut r)?;
+        components += plan.components.len();
+        portals += plan.portals.len();
+        if components > 65_536 || portals > 8192 {
+            return Err(Error::ResourceLimit);
+        }
+        plans.push(plan);
+    }
+    let tiles = read_tiles(&mut r)?;
+    if !r.0.is_empty() {
+        return Err(Error::Bounds);
+    }
+    Ok(DistrictInput {
+        world,
+        render_world,
+        frame,
+        spawn,
+        final_epoch,
+        revision,
+        plans,
         tiles,
     })
 }

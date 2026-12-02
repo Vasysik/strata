@@ -8,6 +8,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 const ZERO: Id = [0; 32];
 const MAX_EVENTS: usize = 512;
 
+mod district;
+pub use district::DistrictInput;
+
 #[derive(Clone, Debug)]
 pub struct Component {
     pub id: Id,
@@ -21,6 +24,70 @@ pub struct TileInput {
     pub world: Id,
     pub render_hash: Id,
     pub tile: TerrainTile,
+}
+
+/// One complete verified building plan and its exact collision records.
+pub struct PlanInput {
+    pub world: Id,
+    pub source_hash: Id,
+    pub render_hash: Id,
+    pub origin: Cm,
+    pub components: Vec<Component>,
+    pub colliders: Vec<Collider>,
+    pub portals: Vec<Portal>,
+}
+
+impl PlanInput {
+    fn geometry(&self, frame: Frame, world_id: Id) -> Result<(World, Vec<Zone>), Error> {
+        if self.world != world_id || self.source_hash == ZERO || self.source_hash != self.render_hash {
+            return Err(Error::SourceMismatch);
+        }
+        if self.components.is_empty()
+            || self.components.len() > 65_536
+            || self.components.len() != self.colliders.len()
+        {
+            return Err(Error::ResourceLimit);
+        }
+        if self.components.windows(2).any(|p| p[0].id >= p[1].id) {
+            return Err(Error::InvalidId);
+        }
+        let components: BTreeMap<_, _> = self.components.iter().map(|c| (c.id, c)).collect();
+        let mut world = c1::world(
+            frame,
+            self.origin,
+            self.source_hash,
+            &self.colliders,
+            &self.portals,
+            None,
+        )?;
+        let mut seen = BTreeSet::new();
+        for (solid, collider) in world.solids.iter_mut().zip(&self.colliders) {
+            let component = components
+                .get(&collider.component)
+                .ok_or(Error::InvalidId)?;
+            if !seen.insert(collider.component)
+                || component.min != collider.min
+                || component.max != collider.max
+                || !(1..=6).contains(&component.material)
+            {
+                return Err(Error::SourceMismatch);
+            }
+            solid.material = component.material;
+        }
+        let zones = self
+            .portals
+            .iter()
+            .map(|p| {
+                Ok(Zone {
+                    id: p.id,
+                    lo: frame.local(self.origin, p.min)?,
+                    hi: frame.local(self.origin, p.max)?,
+                    blocked: p.blocked,
+                })
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        Ok((world, zones))
+    }
 }
 
 pub struct SceneInput {
@@ -149,6 +216,8 @@ pub struct Scene {
     observer: Observer,
     yaw: i16,
     pitch: i16,
+    district: Option<district::Coverage>,
+    stream_blocked: bool,
 }
 
 impl SceneInput {
@@ -169,32 +238,16 @@ impl SceneInput {
         {
             return Err(Error::ResourceLimit);
         }
-        if self.components.windows(2).any(|p| p[0].id >= p[1].id) {
-            return Err(Error::InvalidId);
-        }
-        let components: BTreeMap<_, _> = self.components.iter().map(|c| (c.id, c)).collect();
-        let mut world = c1::world(
-            self.frame,
-            self.plan_origin,
-            self.plan_hash,
-            &self.colliders,
-            &self.portals,
-            None,
-        )?;
-        let mut seen = BTreeSet::new();
-        for (solid, collider) in world.solids.iter_mut().zip(&self.colliders) {
-            let component = components
-                .get(&collider.component)
-                .ok_or(Error::InvalidId)?;
-            if !seen.insert(collider.component)
-                || component.min != collider.min
-                || component.max != collider.max
-                || !(1..=6).contains(&component.material)
-            {
-                return Err(Error::SourceMismatch);
-            }
-            solid.material = component.material;
-        }
+        let plan = PlanInput {
+            world: self.plan_world,
+            source_hash: self.plan_hash,
+            render_hash: self.render_plan_hash,
+            origin: self.plan_origin,
+            components: self.components,
+            colliders: self.colliders,
+            portals: self.portals,
+        };
+        let (mut world, zones) = plan.geometry(self.frame, self.world)?;
         let mut tiles = BTreeMap::new();
         let epoch = self.final_epoch;
         for entry in &self.tiles {
@@ -230,18 +283,6 @@ impl SceneInput {
         if !tiles.contains_key(&spawn_chunk) {
             return Err(Error::Bounds);
         }
-        let zones = self
-            .portals
-            .iter()
-            .map(|p| {
-                Ok(Zone {
-                    id: p.id,
-                    lo: self.frame.local(self.plan_origin, p.min)?,
-                    hi: self.frame.local(self.plan_origin, p.max)?,
-                    blocked: p.blocked,
-                })
-            })
-            .collect::<Result<Vec<_>, Error>>()?;
         let world = World::new(world.solids, world.ladders);
         let spawn = self.frame.local(self.spawn, [0; 3])?;
         let player = Controller::spawn_near(&world, spawn).ok_or(Error::Bounds)?;
@@ -269,6 +310,8 @@ impl SceneInput {
             observer,
             yaw: 0,
             pitch: 0,
+            district: None,
+            stream_blocked: false,
         })
     }
 }
@@ -291,6 +334,9 @@ impl Scene {
         } else {
             self.yaw = yaw;
             self.pitch = pitch;
+        }
+        if self.district.is_some() {
+            return self.advance_district(ns, input, focused, interact);
         }
         let frame = self.frame;
         let observer = &mut self.observer;
@@ -326,6 +372,9 @@ impl Scene {
     }
 
     pub fn recover(&mut self) -> bool {
+        if self.district.is_some() {
+            return self.recover_district();
+        }
         if !self.player.recover(&self.world) {
             return false;
         }

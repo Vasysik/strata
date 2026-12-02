@@ -62,6 +62,48 @@ pub extern "C" fn a07_scene_commit() -> u32 {
     })
 }
 
+/// Separate v2 entry point: replace is never an implicit respawn.
+#[no_mangle]
+pub extern "C" fn a07_district_commit(replace: u32) -> u32 {
+    STATE.with(|state| {
+        let mut s = state.borrow_mut();
+        let bytes = std::mem::take(&mut s.upload);
+        let input = match bridge::decode_district(&bytes) {
+            Ok(input) => input,
+            Err(error) => return code(error),
+        };
+        match replace {
+            0 => match input.build() {
+                Ok(scene) => {
+                    s.scene = Some(scene);
+                    s.event = None;
+                    0
+                }
+                Err(error) => code(error),
+            },
+            1 => match s.scene.as_mut() {
+                Some(scene) => scene.replace_district(input).err().map_or(0, code),
+                None => 1,
+            },
+            _ => 2,
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn a07_district_revision() -> u32 {
+    STATE.with(|state| {
+        state.borrow().scene.as_ref().and_then(Scene::district_revision).unwrap_or(0)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn a07_district_blocked() -> u32 {
+    STATE.with(|state| {
+        u32::from(state.borrow().scene.as_ref().is_some_and(Scene::stream_blocked))
+    })
+}
+
 #[no_mangle]
 pub extern "C" fn a07_scene_advance(
     ns: u32,

@@ -42,19 +42,12 @@ class Packet {
     finish() { return this.data.slice(0, this.length); }
 }
 
-export function packScene(s, renderer) {
-    // Renderer declares actual uploaded source hashes, not a second copy of
-    // producer hashes filled by this adapter. Both sides must be verified upstream.
-    const p = new Packet();
-    for (const n of [65, 83, 48, 55]) p.u8(n);
-    p.u16(1); p.id(s.worldId); p.id(renderer.worldId);
-    p.point(s.origin); p.i64(s.horizontalLimit); p.i64(s.verticalLimit); p.point(s.spawn); p.u32(s.finalEpoch);
-    const plan = s.plan;
-    p.id(plan.worldId); p.id(plan.sourceHash); p.id(renderer.planHash); p.point(plan.origin);
+function writePlan(p,plan,colliders,renderHash) {
+    p.id(plan.worldId); p.id(plan.sourceHash); p.id(renderHash); p.point(plan.origin);
     p.list(plan.components, 65536, c => {
         p.id(c.id); p.u16(c.material); p.point(c.min); p.point(c.max);
     });
-    p.list(s.colliders, 65536, c => {
+    p.list(colliders, 65536, c => {
         if (c.shape !== 0 || !Array.isArray(c.vertices) || c.vertices.length) throw Error("unsupported shape");
         p.id(c.id); p.id(c.component); p.id(c.sourceHash); p.point(c.origin);
         p.u8(c.shape); p.point(c.min); p.point(c.max);
@@ -65,7 +58,10 @@ export function packScene(s, renderer) {
         p.u8(q.kind); p.u8(Number(q.blocked));
         p.list(q.waypoints, 128, v => p.point(v));
     });
-    p.list(s.tiles, 64, t => {
+}
+
+function writeTiles(p,tiles,renderer) {
+    p.list(tiles, 64, t => {
         if (!Array.isArray(t.chunk) || t.chunk.length !== 2 ||
             !Array.isArray(t.heights) || t.heights.length !== 121) throw Error("invalid tile");
         const key = t.chunk.map(x => BigInt(x).toString()).join(",");
@@ -74,6 +70,39 @@ export function packScene(s, renderer) {
         p.u32(t.epoch); p.u8(t.layer); p.u32(t.stepCm); p.u16(t.material);
         t.heights.forEach(x => p.i64(x));
     });
+}
+
+export function packScene(s, renderer) {
+    // Renderer declares actual uploaded source hashes, not a second copy of
+    // producer hashes filled by this adapter. Both sides must be verified upstream.
+    const p = new Packet();
+    for (const n of [65, 83, 48, 55]) p.u8(n);
+    p.u16(1); p.id(s.worldId); p.id(renderer.worldId);
+    p.point(s.origin); p.i64(s.horizontalLimit); p.i64(s.verticalLimit); p.point(s.spawn); p.u32(s.finalEpoch);
+    writePlan(p,s.plan,s.colliders,renderer.planHash);
+    writeTiles(p,s.tiles,renderer);
+    return p.finish();
+}
+
+// The renderer must provide a complete actual audit catalog for the window.
+export function packDistrict(s, renderer) {
+    if (s.worldId !== renderer.worldId || !Array.isArray(s.plans) ||
+        !Array.isArray(s.tiles) || !Array.isArray(renderer.planHashes)) throw Error("A07 district sources");
+    const planHashes = s.plans.map(x => x.plan.sourceHash);
+    const tileKeys = s.tiles.map(t => t.chunk.map(x => BigInt(x).toString()).join(","));
+    const exact = (a,b) => new Set(a).size === a.length && new Set(b).size === b.length &&
+        a.length === b.length && [...a].sort().every((v,i) => v === [...b].sort()[i]);
+    if (!exact(planHashes,renderer.planHashes) || !exact(tileKeys,Object.keys(renderer.tileHashes)))
+        throw Error("A07 district source set mismatch");
+    if (s.plans.reduce((n,x)=>n+x.plan.components.length,0)>65536 ||
+        s.plans.reduce((n,x)=>n+x.plan.portals.length,0)>8192) throw Error("A07 district aggregate limit");
+    const p = new Packet();
+    for (const n of [65,83,48,55]) p.u8(n);
+    p.u16(2); p.id(s.worldId); p.id(renderer.worldId);
+    p.point(s.origin); p.i64(s.horizontalLimit); p.i64(s.verticalLimit);
+    p.point(s.spawn); p.u32(s.finalEpoch); p.u32(s.revision);
+    p.list(s.plans,64,x=>writePlan(p,x.plan,x.colliders,x.plan.sourceHash));
+    writeTiles(p,s.tiles,renderer);
     return p.finish();
 }
 
@@ -103,13 +132,26 @@ export async function createScenePhysics(source = new URL("./strata_a07_controll
             } : null
         };
     }
+    function upload(packet) {
+        const ptr = w.a07_scene_buffer(packet.length) >>> 0;
+        if (!ptr || ptr + packet.length > w.memory.buffer.byteLength) throw Error("A07 buffer bounds");
+        new Uint8Array(w.memory.buffer, ptr, packet.length).set(packet);
+    }
+    function district(s,renderer,replace) {
+        if (!w.a07_district_commit) throw Error("A07 district ABI unavailable");
+        upload(packDistrict(s,renderer));
+        check(w.a07_district_commit(Number(replace)),replace?"replace district":"load district");
+        return snapshot();
+    }
     return {
+        loadDistrict(s,renderer) { return district(s,renderer,false); },
+        replaceDistrict(s,renderer) { return district(s,renderer,true); },
+        streamStatus() {
+            return {revision:w.a07_district_revision?.()??0,blocked:Boolean(w.a07_district_blocked?.())};
+        },
         load(s, renderer) {
             const packet = packScene(s, renderer);
-            const ptr = w.a07_scene_buffer(packet.length) >>> 0;
-            if (!ptr || ptr + packet.length > w.memory.buffer.byteLength) throw Error("A07 buffer bounds");
-            // Reacquire memory after allocation; no view held across calls.
-            new Uint8Array(w.memory.buffer, ptr, packet.length).set(packet);
+            upload(packet);
             check(w.a07_scene_commit(), "load");
             return snapshot();
         },
