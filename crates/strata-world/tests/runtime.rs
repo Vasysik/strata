@@ -1,8 +1,8 @@
+use strata_math::{Aabb, Vec3};
 use strata_world::fixture::dev_manifest;
 use strata_world::records::{MaterialId, ParcelPlan, TerrainTile};
 use strata_world::runtime::{RuntimeError, RuntimeWorld, MAX_CHUNKS};
 use strata_world::{ChunkKey, RegionKey};
-use strata_math::{Aabb, Vec3};
 
 fn v(x: i64, y: i64, z: i64) -> Vec3 {
     Vec3 { x, y, z }
@@ -35,11 +35,17 @@ fn verified_world_and_bounded_windows() {
     assert_eq!(edge.len(), 3);
     let mut corrupt = bytes.clone();
     corrupt[0] ^= 1;
-    assert!(matches!(RuntimeWorld::open(&corrupt), Err(RuntimeError::World)));
+    assert!(matches!(
+        RuntimeWorld::open(&corrupt),
+        Err(RuntimeError::World)
+    ));
     let last = corrupt.len() - 1;
     corrupt = bytes.clone();
     corrupt[last] ^= 1;
-    assert!(matches!(RuntimeWorld::open(&corrupt), Err(RuntimeError::Commitment)));
+    assert!(matches!(
+        RuntimeWorld::open(&corrupt),
+        Err(RuntimeError::Commitment)
+    ));
     assert!(RuntimeWorld::open(&bytes[..199]).is_err());
 }
 
@@ -59,8 +65,14 @@ fn admission_and_half_open_lot_coverage() {
     let mut bytes = tile.encode(&m).unwrap();
     let hash = tile.hash(&m).unwrap();
     assert_eq!(w.verify_tile(tile.chunk, 0, 0, hash, &bytes), Ok(()));
-    assert_eq!(w.verify_tile(tile.chunk, 1, 0, hash, &bytes), Err(RuntimeError::Mismatch));
-    assert_eq!(w.verify_tile(tile.chunk, 0, 1, hash, &bytes), Err(RuntimeError::Mismatch));
+    assert_eq!(
+        w.verify_tile(tile.chunk, 1, 0, hash, &bytes),
+        Err(RuntimeError::Mismatch)
+    );
+    assert_eq!(
+        w.verify_tile(tile.chunk, 0, 1, hash, &bytes),
+        Err(RuntimeError::Mismatch)
+    );
     bytes[87] ^= 1;
     assert!(w.verify_tile(tile.chunk, 0, 0, hash, &bytes).is_err());
     let parcel = ParcelPlan {
@@ -81,9 +93,9 @@ fn admission_and_half_open_lot_coverage() {
     };
     let bytes = parcel.encode(&m).unwrap();
     let requests = w.parcel_chunks(parcel.hash(&m).unwrap(), &bytes).unwrap();
-    assert_eq!(requests.iter().map(|r| r.key).collect::<Vec<_>>(), vec![
-        ChunkKey { cx: 0, cz: 0 },
-        ChunkKey { cx: 1, cz: 0 },
-    ]);
+    assert_eq!(
+        requests.iter().map(|r| r.key).collect::<Vec<_>>(),
+        vec![ChunkKey { cx: 0, cz: 0 }, ChunkKey { cx: 1, cz: 0 },]
+    );
     assert!(w.parcel_chunks([0; 32], &bytes).is_err());
 }

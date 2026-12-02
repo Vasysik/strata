@@ -33,7 +33,7 @@ for (const [side, binHash, csvHash] of [
   rows.forEach((row,i) => {
     const [x,z,hash] = row.split(',');
     const bytes = bin.slice(i*1057,(i+1)*1057);
-    const request = {cx:BigInt(x),cz:BigInt(z),epoch:0,layer:0};
+    const request = {cx:BigInt(x),cz:BigInt(z),epoch:6,layer:0};
     runtime.verifyTile(request,hash,bytes);
     assert(!catalog.has(x+'/'+z)); catalog.set(x+'/'+z,{bytes,hash});
   });
@@ -49,10 +49,10 @@ for(const q of first) {
 assert.deepEqual(first,runtime.window(-10000n,170000n,2));
 assert.throws(()=>runtime.window(-1,175000n,2),/BigInt/);
 assert.throws(()=>runtime.window(0n,0n,9));
-const sample = catalog.get('-1/17'), request = {...first[0],epoch:0,layer:0};
+const sample = catalog.get('-1/17'), request = {...first[0],epoch:6,layer:0};
 const damaged = sample.bytes.slice(); damaged[87] ^= 1;
 assert.throws(()=>runtime.verifyTile(request,sample.hash,damaged));
-assert.throws(()=>runtime.verifyTile({...request,epoch:1},sample.hash,sample.bytes));
+assert.throws(()=>runtime.verifyTile({...request,epoch:5},sample.hash,sample.bytes));
 assert.throws(()=>runtime.verifyTile({...request,cx:0n},sample.hash,sample.bytes));
 const parcel=read('history/selected-parcel.bin');
 assert.equal(sha(parcel),'2083e5c9b46bafb3542ac65ca33838023b2dc5f427c485c677999c51f26f7acc');
@@ -72,9 +72,9 @@ const stream=createChunkStream(runtime,{
   maxInflight:4
 });
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
-stream.update(-200000n,175000n,2,0,0);await flush();
+stream.update(-200000n,175000n,2,6,0);await flush();
 assert.equal(pending.length,4);
-stream.update(200000n,175000n,2,0,0);assert.equal(cancelled,4);assert.equal(stream.snapshot().inflight,4);
+stream.update(200000n,175000n,2,6,0);assert.equal(cancelled,4);assert.equal(stream.snapshot().inflight,4);
 while(!stream.snapshot().ready){
   assert(pending.length>0);
   const batch=pending;pending=[];batch.forEach(f=>f());await flush();
@@ -82,11 +82,11 @@ while(!stream.snapshot().ready){
 assert.equal(peak,4);assert.equal(stream.snapshot().resident,25);
 assert.equal(stream.snapshot().residentBytes,25*1057);
 assert(stream.tiles().every(t=>t.request.cx>=18n && t.request.cx<=22n));
-const oldCalls=calls;stream.update(200001n,175001n,2,0,0);await stream.settle();assert.equal(calls,oldCalls);
+const oldCalls=calls;stream.update(200001n,175001n,2,6,0);await stream.settle();assert.equal(calls,oldCalls);
 const copy=stream.tiles()[0];copy.bytes[0]^=1;assert.notEqual(copy.bytes[0],stream.tiles()[0].bytes[0]);
 stream.dispose();assert.equal(stream.snapshot().resident,0);
 const bad=createChunkStream(runtime,{expectedHash:r=>catalog.get(key(r))?.hash,getTile:async()=>damaged});
-bad.update(-1n,175000n,0,0,0);assert.equal((await bad.settle()).failures,1);assert.equal(bad.snapshot().resident,0);bad.dispose();
+bad.update(-1n,175000n,0,6,0);assert.equal((await bad.settle()).failures,1);assert.equal(bad.snapshot().resident,0);bad.dispose();
 runtime.close();assert.throws(()=>runtime.window(0n,0n,0),/closed/);
 // Bounded HTTP reader negative and positive controls on actual bytes.
 const dataUrl=b=>'data:application/octet-stream;base64,'+Buffer.from(b).toString('base64');
