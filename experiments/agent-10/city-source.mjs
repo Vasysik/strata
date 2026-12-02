@@ -56,6 +56,10 @@ export async function openCitySource(scene){
   albedo:await readAsset('./materials/'+terrainReceipt.albedo,332928,terrainReceipt.albedoSha256),
   roughness:await readAsset('./materials/'+terrainReceipt.roughness,83232,terrainReceipt.roughnessSha256)};
  const plans=catalog.plans,index=catalog.chunkIndex;
+ const {openArchitectureAssets}=scene.horizon?await import('./architecture-assets.mjs'):{openArchitectureAssets:null};
+ const nearAssets=openArchitectureAssets?.({contextId:scene.contextId,plans,codec,readAsset,maxBytes:16*1024*1024,maxPlans:12});
+ const farAssets=openArchitectureAssets?.({contextId:scene.contextId,plans,codec,readAsset,maxBytes:4*1024*1024,maxPlans:8});
+ const farTerrain=scene.horizon?await openTerrainPages(new URL('./terrain/',import.meta.url),scene.sourceWorld,scene.terrainCatalogSha256):null;
  if(transport)need(transport.canonicalWorld===false&&transport.contextId===scene.contextId&&transport.sourceWorld===scene.sourceWorld&&transport.citySha256===scene.citySha256&&transport.counts['road-union']===7164&&transport.physicalTransportAccepted===false,'Exact transport package');
  if(acoustics)need(acoustics.canonicalWorld===false&&acoustics.contextId===scene.contextId&&acoustics.sourceCitySha256===scene.citySha256&&Object.keys(acoustics.plans).length===63&&acoustics.materials.length===6,'Exact A06 acoustics');
  const binding=await readJSON('./materials/plan-bindings.json',1000000,scene.materials.bindingsSha256);
@@ -79,6 +83,7 @@ export async function openCitySource(scene){
   return {...out,key:out.keys.join(';')+'|'+out.parcels.join(';')+(transport?'|'+ck(Math.floor(x/10000),Math.floor(z/10000)):'')};
  }
  const origin=catalog.spawn.slice();
+ const terrainIndex=scene.horizon?await readJSON('./terrain/catalog.json',2*1024*1024,scene.terrainCatalogSha256):null;
  async function build(feet,revision,previous){
   need(!closed,'City source closed');
   const c=closure(feet,previous),[x,,z]=feet.map(Number),cx=Math.floor(x/10000),cz=Math.floor(z/10000);
@@ -110,29 +115,26 @@ export async function openCitySource(scene){
   function cost(p,near){const meshes=p.meshes.filter(m=>near||m.part==='exterior');return {ranges:meshes.length,input:meshes.reduce((n,m)=>n+m.length+p.planLength,0),gpu:meshes.reduce((n,m)=>n+m.count*28,0)};}
   for(const parcel of c.parcels){const d=cost(plans[parcel],true);inputBytes+=d.input;gpuBytes+=d.gpu;rangeCount+=d.ranges;}
   need(!transport||(inputBytes<=12000000&&gpuBytes<=12000000&&rangeCount<=96&&visible.length<=31),'Complete near set exceeds A02 bounds');
-  if(transport){const far=[...new Set(admitted.flatMap(e=>index[ck(e.request.cx,e.request.cz)]??[]))].filter(p=>!nearSet.has(p));
+  if(transport&&!scene.horizon){const far=[...new Set(admitted.flatMap(e=>index[ck(e.request.cx,e.request.cz)]??[]))].filter(p=>!nearSet.has(p));
    far.sort((a,b)=>Math.hypot(plans[a].origin[0]-x,plans[a].origin[2]-z)-Math.hypot(plans[b].origin[0]-x,plans[b].origin[2]-z)||a.localeCompare(b));
    for(const parcel of far){const d=cost(plans[parcel],false);if(visible.length>=31||inputBytes+d.input>12000000||gpuBytes+d.gpu>12000000||rangeCount+d.ranges>96)continue;visible.push(parcel);inputBytes+=d.input;gpuBytes+=d.gpu;rangeCount+=d.ranges;}
   }
   for(const parcel of visible){
    const isNear=nearSet.has(parcel);
    const p=plans[parcel],base='./city-buildings/'+parcel+'/';
-   const raw=await readAsset(base+'plan.dev',p.planLength,p.planSha256);need(raw.length===p.planLength,'Plan byte length');
+   const asset=nearAssets?await nearAssets.load(parcel,isNear?'complete':'exterior'):null;
+   const raw=asset?.plan??await readAsset(base+'plan.dev',p.planLength,p.planSha256);need(raw.length===p.planLength,'Plan byte length');
    codec.verifyPlan(p.sourceHash,raw);
-   if(isNear){const pack=await readAsset(base+'colliders.pack',p.colliderLength,p.colliderSha256);need(pack.length===p.colliderLength,'Collider pack length');
-   const cols=[];
-   for(const v of p.colliders){
-    const b=pack.slice(v.offset,v.offset+v.length);need(b.length===v.length,'Collider slice');// A07 independently decodes and hashes every collider in the admitted raw packet.
-    
-    cols.push({hash:v.hash,bytes:b});
-   }
-   physicalPlans.push({hash:p.sourceHash,bytes:raw,colliders:cols});}
+   if(isNear){let cols=asset?.colliders;
+    if(!cols){const pack=await readAsset(base+'colliders.pack',p.colliderLength,p.colliderSha256);need(pack.length===p.colliderLength,'Collider pack length');cols=p.colliders.map(v=>({hash:v.hash,bytes:pack.slice(v.offset,v.offset+v.length)}));}
+    need(cols.length===p.colliders.length,'Complete colliders');
+    physicalPlans.push({hash:p.sourceHash,bytes:raw,colliders:cols});}
    const page=await materials.acquireForDevelopmentBuilding({sourceCitySha256:scene.citySha256,parcel,building:p.sourceBuilding,history:p.stateEvent});
    try{
     materialPages.push({worldId:scene.contextId,canonicalWorld:false,sourceHashes:[p.sourceHash],row:2,albedoSha256:page.profile.albedo_sha256,roughnessSha256:page.profile.roughness_sha256,albedo:page.albedo.slice(),roughness:page.roughness.slice()});
    }finally{page.release();}
    for(const m of p.meshes){if(!isNear&&m.part!=='exterior')continue;
-    const b=await readAsset(base+m.file,m.length,m.rawSha256);need(b.length===m.length,'Mesh byte length');codec.verifyMesh(m.hash,raw,b);
+    const b=asset?.meshes.find(v=>v.hash===m.hash)?.bytes??await readAsset(base+m.file,m.length,m.rawSha256);need(b.length===m.length,'Mesh byte length');codec.verifyMesh(m.hash,raw,b);
     records.push({kind:6,schema:2,sourceHash:p.sourceHash,meshHash:m.hash,part:m.part,bytes:b,source:{kind:4,schema:2,bytes:raw},near:isNear});
     expectedMeshes.push({...m,sourceHash:p.sourceHash,materialPage:materialPages.length});
    }
@@ -169,7 +171,47 @@ export async function openCitySource(scene){
   const hits=[];for(const parcel of parcels){const p=plans[parcel];for(const r of p.rooms)if(matches(feet,r,p.origin))hits.push({planHash:p.sourceHash,room:r.id,parcel});}
   return hits.length===1?hits[0]:null;
  }
- function acoustic(found,material){if(!acoustics)return {wind:found?.12:.65,rain:0,hum:0,pan:0,stepHz:null,stepDecayMs:null,rt60Ms:0};const p=found?acoustics.plans[found.planHash]:null,r=p?.rooms.find(r=>r.id===found.room),m=acoustics.materials.find(m=>m.id===material);return {wind:found?.12:.65,rain:p?Math.min(1,p.environment.rain/1000)*.15:0,hum:0,pan:0,stepHz:m?.step_hz??null,stepDecayMs:m?.step_decay_ms??null,rt60Ms:r?.rt60_hint_ms??0};}
- return {catalog,manifest,context,devManifest,generator,parameters,origin,build,verifyAudit,roomAt,acoustic,transport,windowKey:(feet,previous)=>closure(feet,previous).key,
-  stats:()=>({terrain:terrain.stats(),stream:loader.snapshot(),materials:materials.stats()}),close(){closed=true;loader.dispose();world.close();codec.close();}};
+ // A02 independent residency, source-owned exterior-only partition.
+ const horizonProvider=scene.horizon?{
+  candidates(eye){
+   const [x,,z]=eye,cx=Math.floor(x/10000),cz=Math.floor(z/10000),choices=[];
+   const [minX,minZ,maxX,maxZ]=terrainIndex.bounds;
+   for(let a=Math.max(minX,cx-7);a<Math.min(maxX,cx+8);a++)for(let b=Math.max(minZ,cz-7);b<Math.min(maxZ,cz+8);b++){
+    const dist=Math.hypot((a+.5)*10000-x,(b+.5)*10000-z);if(dist>80000)continue;
+    const t=transport?.pages[ck(a,b)];choices.push({key:'tile:'+ck(a,b),kind:'tile',x:a,z:b,distance:dist,bytes:16800+(t?.triangles??0)*84});
+   }
+   for(const [parcel,p] of Object.entries(plans)){
+    const dist=Math.hypot(p.origin[0]-x,p.origin[2]-z);if(dist>80000)continue;
+    choices.push({key:'plan:'+parcel,kind:'plan',parcel,distance:dist,bytes:416160+p.meshes.filter(m=>m.part==='exterior').reduce((n,m)=>n+m.count*28,0)});
+   }
+   choices.sort((a,b)=>a.distance-b.distance||a.key.localeCompare(b.key));
+   const wanted=[];let total=416160;
+   for(const c of choices){if(wanted.length>=240||total+c.bytes>39000000)continue;wanted.push(c);total+=c.bytes;}
+   return wanted;
+  },
+  async load(candidate,signal){
+   signal.throwIfAborted();need(!closed,'City source closed');
+   const spec={worldId:scene.contextId,manifest,development:{contextId:scene.contextId,sourceWorldId:scene.sourceWorld,context,wasm},records:[],atlas:baseAtlas};
+   if(candidate.kind==='tile'){
+    const request={cx:BigInt(candidate.x),cz:BigInt(candidate.z),epoch:source.epoch,layer:0};
+    const hash=farTerrain.expectedHash(request),bytes=await farTerrain.getTile(request,{signal});world.verifyTile(request,hash,bytes);
+    const p=await farTerrain.projectAdmitted([{request,hash,bytes}]);
+    spec.records=[{...p.renderRecords[0],near:false,renderLod:1}];
+    const t=transport?.pages[ck(candidate.x,candidate.z)];if(t){
+     need(t.terrainHash===hash,'Far transport tile');const raw=await readAsset('./transport/'+t.path,t.bytes,t.sha256);
+     spec.transportPages=[{contextId:scene.contextId,sourceWorldId:scene.sourceWorld,citySha256:scene.citySha256,sha256:t.sha256,bytes:raw}];
+    }
+    signal.throwIfAborted();return {spec,expected:[]};
+   }
+   const parcel=candidate.parcel,p=plans[parcel],asset=await farAssets.load(parcel,'exterior');signal.throwIfAborted();
+   const page=await materials.acquireForDevelopmentBuilding({sourceCitySha256:scene.citySha256,parcel,building:p.sourceBuilding,history:p.stateEvent});
+   try{spec.materialPages=[{worldId:scene.contextId,canonicalWorld:false,sourceHashes:[p.sourceHash],row:2,albedoSha256:page.profile.albedo_sha256,roughnessSha256:page.profile.roughness_sha256,albedo:page.albedo.slice(),roughness:page.roughness.slice()}];}
+   finally{page.release();}
+   spec.records=asset.meshes.map(m=>({kind:6,schema:2,sourceHash:p.sourceHash,meshHash:m.hash,part:m.part,bytes:m.bytes,source:{kind:4,schema:2,bytes:asset.plan},near:false}));
+   signal.throwIfAborted();return {spec,expected:p.meshes.filter(m=>m.part==='exterior').map(m=>({...m,sourceHash:p.sourceHash}))};
+  }
+ }:null;
+ const acoustic=acoustics?(await import('./materials/city-acoustics.mjs')).createCityAcoustics(acoustics,scene,plans):null;
+ return {catalog,manifest,context,devManifest,generator,parameters,origin,build,verifyAudit,roomAt,acoustic,transport,horizonProvider,windowKey:(feet,previous)=>closure(feet,previous).key,
+  stats:()=>({terrain:terrain.stats(),stream:loader.snapshot(),materials:materials.stats(),architecture:nearAssets?.stats()??null,farArchitecture:farAssets?.stats()??null,farTerrain:farTerrain?.stats()??null}),close(){closed=true;nearAssets?.close();farAssets?.close();loader.dispose();world.close();codec.close();}};
 }
