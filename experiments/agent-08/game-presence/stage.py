@@ -37,6 +37,8 @@ def stage(archive, bridge, dest):
         raise ValueError("A10 source identity")
     for p,h in build["assets"].items():
         if digest(dest/p)!=h: raise ValueError("A10 asset mismatch "+p)
+    for p,h in build["legacy"]["files"].items():
+        if digest(dest/"legacy"/p)!=h: raise ValueError("A10 legacy asset mismatch "+p)
     before={str(p.relative_to(dest)):digest(p) for p in dest.rglob("*") if p.is_file()}
     # A10 already holds the exact A07 WASM sample (global cm, integer tick,
     # centidegrees, velocity, stance). Expose only copies, never a setter.
@@ -54,6 +56,16 @@ def stage(archive, bridge, dest):
     patch(dest/"index.html",[
         ('<script type="module" src="./s1-app.mjs"></script>',
          '<script src="./a08/client.js"></script><script src="./a08/codec.js"></script><script type="module" src="./s1-app.mjs"></script>')
+    ])
+    patch(dest/"s1-app.mjs",[
+        ("Реплицировано: 0. Сеть отключена.","Реплицировано: 0. Репликация выключена."),
+        ("Rust/WASM · WebGL2 · offline. Сеть не подключена.","Rust/WASM · WebGL2 · локальный C1 по явному выбору."),
+        ("const [cx,cz]=cell(p).split(',').map(Number),marked=new Set(stored.map(n=>cell(n.feet)));","const [cx,cz]=cell(p).split(',').map(Number),marked=new Set(stored.map(n=>cell(n.feet)));const remote=new Set((presence?.snapshot().network?.peers??[]).map(q=>cell(q.pose.feet.map(Number))));"),
+        ("if(x===cx&&z===cz){e.classList.add('here');e.textContent='@';}","if(remote.has(k)){e.classList.add('peer');e.textContent='+';}if(x===cx&&z===cz){e.classList.add('here');e.textContent='@';}")
+    ])
+    patch(dest/"index.html",[
+        ("@ — игрок, рамка — заметка.","@ — игрок, рамка — заметка, + — участник C1 (последняя полученная позиция)."),
+        (".map .marker{",".map .peer{outline:2px solid #77bb99;outline-offset:-2px;color:#a8e7c4}.map .marker{")
     ])
     a08=dest/"a08";a08.mkdir()
     for file in ("client.js","codec.js"):
