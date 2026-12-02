@@ -577,7 +577,7 @@ pub fn grow(
         return Err("invalid bounded town seeds".into());
     }
     for route in [&input.trunk, &input.rail] {
-        if route.len() < 2 || route.len() > 512 || route.first() != Some(&input.towns[0].origin) || route.last() != Some(&input.towns[1].origin)
+        if route.len() < 2 || route.len() > 512 || route.iter().any(|&(x,z)| !(-400_000..400_000).contains(&x) || !(0..400_000).contains(&z)) || route.first() != Some(&input.towns[0].origin) || route.last() != Some(&input.towns[1].origin)
             || route.windows(2).any(|s| (s[0].0-s[1].0).abs()+(s[0].1-s[1].1).abs() != 25_000 || s[0].0 != s[1].0 && s[0].1 != s[1].1)
         {
             return Err("invalid coarse transport path".into());
@@ -588,6 +588,7 @@ pub fn grow(
     let mut sample = |p| {
         if let Some(&v) = cache.get(&p) { return Ok(v); }
         let v = terrain(p)?;
+        if !(-10_000_000..=10_000_000).contains(&v.y) { return Err("terrain height outside development limits".into()); }
         cache.insert(p, v);
         Ok(v)
     };
