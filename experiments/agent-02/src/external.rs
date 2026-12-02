@@ -59,7 +59,13 @@ fn add(a: [i64; 3], b: [i64; 3]) -> Result<[i64; 3], Error> {
     Ok(v)
 }
 
-fn terrain(r: &mut Reader<'_>, source: Id, id: Id, limits: Limits) -> Result<MeshBatch, Error> {
+fn terrain(
+    r: &mut Reader<'_>,
+    source: Id,
+    id: Id,
+    limits: Limits,
+    lod: u8,
+) -> Result<MeshBatch, Error> {
     let chunk = [r.i64()?, r.i64()?];
     let epoch = r.u32()?;
     let layer = r.u8()?;
@@ -82,7 +88,7 @@ fn terrain(r: &mut Reader<'_>, source: Id, id: Id, limits: Limits) -> Result<Mes
         heights,
         material,
     }
-    .mesh(source, id, 0, limits)
+    .mesh(source, id, lod, limits)
 }
 
 fn mesh(r: &mut Reader<'_>, source: Id, limits: Limits) -> Result<MeshBatch, Error> {
@@ -199,7 +205,10 @@ fn building(r: &mut Reader<'_>, source: Id, limits: Limits) -> Result<Vec<MeshBa
     Ok(out)
 }
 
-fn project(input: &[u8], kind: u32, limits: Limits) -> Result<Vec<u8>, Error> {
+fn project(input: &[u8], kind: u32, limits: Limits, lod: u8) -> Result<Vec<u8>, Error> {
+    if lod > 1 || (lod != 0 && kind != 10) {
+        return Err(Error::UnknownKind);
+    }
     let mut r = Reader(input);
     let world = r.take::<32>()?;
     let source = r.take::<32>()?;
@@ -210,7 +219,7 @@ fn project(input: &[u8], kind: u32, limits: Limits) -> Result<Vec<u8>, Error> {
     let batches = match kind {
         4 => building(&mut r, source, limits)?,
         6 => vec![mesh(&mut r, source, limits)?],
-        10 => vec![terrain(&mut r, source, component, limits)?],
+        10 => vec![terrain(&mut r, source, component, limits, lod)?],
         _ => return Err(Error::UnknownKind),
     };
     if !r.0.is_empty() || batches.is_empty() {
@@ -250,7 +259,19 @@ pub extern "C" fn render_input(len: usize) -> *mut u8 {
 
 #[no_mangle]
 pub extern "C" fn render_project(kind: u32, horizontal: i64, vertical: i64) -> usize {
+    render_project_lod(kind, horizontal, vertical, 0)
+}
+
+/// Render-only planar terrain LOD. Existing C1 records and default ABI unchanged.
+#[no_mangle]
+pub extern "C" fn render_project_lod(
+    kind: u32,
+    horizontal: i64,
+    vertical: i64,
+    lod: u32,
+) -> usize {
     let result = INPUT.with(|input| {
+        let lod = u8::try_from(lod).map_err(|_| Error::UnknownKind)?;
         project(
             &input.borrow(),
             kind,
@@ -258,6 +279,7 @@ pub extern "C" fn render_project(kind: u32, horizontal: i64, vertical: i64) -> u
                 horizontal,
                 vertical,
             },
+            lod,
         )
     });
     OUTPUT.with(|output| {
@@ -282,12 +304,12 @@ mod tests {
             horizontal: 100_000,
             vertical: 10_000,
         };
-        assert!(project(&[], 10, limits).is_err());
+        assert!(project(&[], 10, limits, 0).is_err());
         let mut bytes = vec![1; 130];
         bytes[96..98].copy_from_slice(&1u16.to_le_bytes());
         bytes[98] = 2;
-        assert!(project(&bytes, 10, limits).is_err());
+        assert!(project(&bytes, 10, limits, 0).is_err());
         bytes[98] = 1;
-        assert!(project(&bytes, 10, limits).is_err());
+        assert!(project(&bytes, 10, limits, 0).is_err());
     }
 }

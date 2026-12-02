@@ -45,11 +45,12 @@ function checkSeams(records){
 export async function createWorldStream({renderer,scene,index,fetchTile,radius=3,cacheLimit=MAX_CACHE}){
  need(renderer&&typeof renderer.replaceScene==="function"&&typeof fetchTile==="function","stream dependencies");
  need(Number.isInteger(radius)&&radius>=1&&radius<=3&&Number.isInteger(cacheLimit)&&cacheLimit>=49&&cacheLimit<=MAX_CACHE,"stream bounds");
+ scene=structuredClone(scene);
  const manifest=await verifyManifest(scene.manifest,scene.worldId);
  need(index?.schema==="strata-a02-terrain-index-v1"&&index.worldId===manifest.worldId&&index.epoch===manifest.epoch&&Array.isArray(index.tiles)&&index.tiles.length<=100000,"terrain index identity");
  const available=new Map();
  for(const e of index.tiles){
-  need(Number.isSafeInteger(e.x)&&Number.isSafeInteger(e.z)&&Math.abs(e.x)<100000000&&Math.abs(e.z)<100000000&&hex.test(e.sourceHash)&&typeof e.path==="string"&&/^tiles\/-?\d+_-?\d+\.c1$/.test(e.path),"terrain index entry");
+  need(Number.isSafeInteger(e.x)&&Number.isSafeInteger(e.z)&&Math.abs(e.x)<100000000&&Math.abs(e.z)<100000000&&hex.test(e.sourceHash)&&e.path===`tiles/${e.x}_${e.z}.c1`,"terrain index entry");
   const k=keyOf(e.x,e.z);need(!available.has(k),"duplicate terrain index");available.set(k,e);
  }
  const pinned=new Map();
@@ -63,10 +64,11 @@ export async function createWorldStream({renderer,scene,index,fetchTile,radius=3
  need(buildings.length&&pinned.size&&scene.records.length<=MAX_RECORDS,"collision working set");
  // Capture actual initial GPU audit, not a catalog constructed from metadata.
  const initial=await renderer.auditGpu();
+ need(Object.keys(initial.sourceCatalog.tileHashes).length===pinned.size&&[...pinned].every(([k,r])=>initial.sourceCatalog.tileHashes[k]===r.sourceHash),"initial collision GPU tile identity");
  const required=new Map(initial.batches.map(b=>[JSON.stringify([b.kind,b.sourceHash,b.origin]),b]));
  const sameBatch=(a,b)=>a.count===b.count&&a.sha256===b.sha256&&JSON.stringify(a.materials)===JSON.stringify(b.materials);
  const cache=new Map(), metrics={requested:0,fetched:0,cacheHits:0,evicted:0,committed:0,cancelled:0,failed:0,activeTiles:pinned.size,cacheBytes:0,peakCacheBytes:0,activeRecords:scene.records.length,missing:0};
- let stopped=false,generation=0,controller=null,pending=null,running=null,applied=null,current=null;
+ let stopped=false,generation=0,controller=null,pending=null,running=null,applied=null,current=null,currentPromise=null;
  const stats=()=>({...metrics,cacheEntries:cache.size,center:applied,desired:current,loading:!!running});
  function cachePut(key,record){
   cache.delete(key);cache.set(key,record);
@@ -97,29 +99,30 @@ export async function createWorldStream({renderer,scene,index,fetchTile,radius=3
     need(candidates.length<=capacity,"stream window exceeds record budget");
     const rows=[];
     // Sequential prioritized requests bound in-flight payloads to one tile.
-    for(const {e} of candidates){if(signal.aborted)throw new DOMException("stale","AbortError");rows.push(await obtain(e,signal));}
+    for(const {e} of candidates){if(signal.aborted)throw new DOMException("stale","AbortError");const r=await obtain(e,signal);rows.push({...r,renderLod:Math.max(Math.abs(e.x-job.x),Math.abs(e.z-job.z))>=2?1:0});}
     if(signal.aborted||job.generation!==generation)throw new DOMException("stale","AbortError");
     const records=[...buildings,...pinned.values(),...rows];
     checkSeams(records);
     // replaceScene already provides transactional failure/8MB and 64 batch bounds.
     // Once upload starts it may finish before a newer desired window; never publish
     // it as the newer generation. The next queued job then supersedes it.
-    await renderer.replaceScene({...scene,records});
+    await renderer.replaceScene({...scene,records},signal);
     metrics.activeTiles=pinned.size+rows.length;metrics.activeRecords=records.length;metrics.missing=missing;metrics.committed++;
     applied=job.key;
     if(job.generation===generation)job.resolve(stats());else{metrics.cancelled++;job.resolve(null);}
-   }catch(e){if(signal.aborted||job.generation!==generation||e.name==="AbortError"){metrics.cancelled++;job.resolve(null);}else{metrics.failed++;job.reject(e);}}
+   }catch(e){if(signal.aborted||job.generation!==generation||e.name==="AbortError"){metrics.cancelled++;job.resolve(null);}else{metrics.failed++;current=null;job.reject(e);}}
    finally{controller=null;}
   }
  }
  function update(camera){
   need(!stopped&&camera?.worldId===manifest.worldId&&Array.isArray(camera.eyeCm),"stream camera world");
   const x=floorChunk(camera.eyeCm[0]),z=floorChunk(camera.eyeCm[2]),key=keyOf(x,z);
-  if(key===current)return running??Promise.resolve(stats());
+  if(key===current)return currentPromise??Promise.resolve(stats());
   current=key;metrics.requested++;generation++;
   controller?.abort();
   if(pending){pending.resolve(null);metrics.cancelled++;}
   const promise=new Promise((resolve,reject)=>{pending={x,z,key,generation,resolve,reject};});
+  currentPromise=promise;
   if(!running)running=run().finally(()=>{running=null;});
   return promise;
  }

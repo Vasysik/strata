@@ -510,11 +510,12 @@ const api={
   if(disposed)return;stopped=Boolean(value);cancelAnimationFrame(raf);previous=undefined;
   if(!stopped&&!updating&&state.ready)raf=requestAnimationFrame(frame);
  },
- async replaceScene(spec){
+ async replaceScene(spec,signal){
   if(fixture||disposed||updating||!state.ready)throw Error("Scene update unavailable");
   updating=true;cancelAnimationFrame(raf);
   try{
    const next=await projectScene(wasm,spec);
+   if(signal?.aborted)throw new DOMException("Stale scene","AbortError");
    if(next.manifest.worldId!==manifest.worldId)throw Error("Scene world change requires a new renderer");
    if(disposed)throw Error("Renderer disposed");
    const target=backend;

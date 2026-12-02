@@ -113,7 +113,10 @@ export async function projectScene(w, spec) {
         const ptr=w.render_input(packet.length);
         if(!ptr)throw Error("Rust input budget");
         new Uint8Array(w.memory.buffer,ptr,packet.length).set(packet);
-        const result=readGPU(w,w.render_project(entry.kind,manifest.l,manifest.h));
+        const lod=entry.renderLod??0;
+        if(![0,1].includes(lod)||(lod!==0&&entry.kind!==10))throw Error("Invalid render-only LOD");
+        const len=lod===0?w.render_project(entry.kind,manifest.l,manifest.h):w.render_project_lod(entry.kind,manifest.l,manifest.h,lod);
+        const result=readGPU(w,len);
         for(const {origin,data} of result){
             const id=entry.sourceHash+":"+origin.join(",");
             if(seen.has(id))throw Error("Duplicate source/chunk");
