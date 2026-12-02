@@ -8,7 +8,7 @@ export async function createDistrictStream({renderer,sim,source,initial}){
  const firstAudit=await renderer.auditGpu();
  const first=sim.loadDistrict(initial.physics,await source.verifyAudit(firstAudit,initial));
  need(first.pose&&first.recoveries===0n&&first.droppedEvents===0n,'Initial physical state');
- function record(a,w,p){proofs.push({generation:w.revision,tick:String(p.tick),feet:p.pose.feet.map(String),catalog:a.nearSourceCatalog,batches:a.nearBatches,materials:a.materialPages,gpuBytes:a.meshBytes});need(proofs.length<=4096,'Evidence budget');}
+ function record(a,w,p){proofs.push({generation:w.revision,tick:String(p.tick),feet:p.pose.feet.map(String),catalog:a.nearSourceCatalog,fullCatalog:a.sourceCatalog,batches:a.batches,materials:a.materialPages,gpuBytes:a.meshBytes,transport:w.expectedTransport?.map(t=>({sourceHash:t.hash,parts:t.parts,terrainHash:t.terrainHash}))??[]});need(proofs.length<=4096,'Evidence budget');}
  record(firstAudit,initial,first);mark('idle');renderer.pause(true);
  function setPlaying(v){playing=!!v;renderer.pause(!playing||busy||!!error);}
  async function swap(feet){

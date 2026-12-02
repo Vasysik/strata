@@ -24,10 +24,12 @@ export async function openCity({canvas,scene}){
   draw();
   const snapshots=()=>{const p=pose.pose,feet=p.feet.map(safe),found=pose.grounded?source.roomAt(feet,stream.active().parcels):null;
    const events=sim.events();need(!events.some(e=>e.kind===4)&&pose.recoveries===0n&&pose.droppedEvents===0n,'A07 recovery/discontinuity');
-   return {world:scene.contextId,contextId:scene.contextId,planHash:found?.planHash??null,feet,tick:safe(pose.tick),room:found?.room??null,crossings:[],portalEvents:events.map(e=>({...e,tick:String(e.tick)})),grounded:pose.grounded,material:pose.material,acoustic:{wind:found?0.12:0.65,rain:0,hum:0,pan:0,stepHz:null,stepDecayMs:null,rt60Ms:0}};
+   return {world:scene.contextId,contextId:scene.contextId,planHash:found?.planHash??null,feet,tick:safe(pose.tick),room:found?.room??null,crossings:[],portalEvents:events.map(e=>({...e,tick:String(e.tick)})),grounded:pose.grounded,material:pose.material,acoustic:source.acoustic(found,pose.material)};
   };
   return {
    metadata(){return {stage:'dev-city-offline',canonicalWorld:false,contextId:scene.contextId,sourceWorld:scene.sourceWorld,world:scene.contextId,citySha256:source.catalog.citySha256,grammarSha256:source.catalog.grammarSha256,planCount:Object.keys(source.catalog.plans).length,manifestVerified:true};},
+   performance(){const s=renderer.getStats();return {frames:s.frames,frameMs:s.frameMs,cpuSubmitMs:s.cpuSubmitMs,frameSamples:s.frameSamples,drawCalls:s.drawCalls,triangles:s.triangles,gpuMeshBytes:s.gpuMeshBytes,gpuAtlasBytes:s.gpuAtlasBytes,stream:stream.heartbeat()};},
+   networkManifest(){return source.devManifest.slice();},networkPose(){const p=pose.pose;return p?{...p,feet:p.feet.slice(),velocity:p.velocity.slice()}:null;},
    explorationPlans(){return Object.values(source.catalog.plans);},
    openNotebook(){return openWorldNotes({manifest:source.devManifest,generator:source.context,parameters:source.parameters,physics:{worldId:scene.contextId},initialPosition:pose.pose.feet,roomValidator:feet=>!!source.roomAt(feet)});},
    initialView(){return {yaw:lastInput.yaw*Math.PI/18000,pitch:lastInput.pitch*Math.PI/18000};},
