@@ -1,0 +1,1293 @@
+{
+  "status": "PASS",
+  "package": "673df5c2922c3ecd282b8d622e1ea46cda51a45e0e30333ffe172b3b5f1d7984",
+  "rawReceiptSha256": "4c4c003c6bf59476dac03713bdb5891f1916d445158061a4379cdee472909439",
+  "gpu": [
+    {
+      "vendorId": 65535,
+      "deviceId": 65535,
+      "vendorString": "Google Inc. (Google)",
+      "deviceString": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver-5.0.0)",
+      "driverVendor": "SwANGLE",
+      "driverVersion": "5.0.0"
+    }
+  ],
+  "host": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "backend": "software",
+  "chromeTrace": true,
+  "errors": [],
+  "door": {
+    "pose": {
+      "pose": [
+        -990.0560057607372,
+        767.8501,
+        512.549398495667
+      ],
+      "tick": 2763,
+      "body": 1,
+      "recoveries": 0,
+      "support": 2,
+      "window": -11,
+      "revision": 2,
+      "historical": 2,
+      "nonce": 1,
+      "eligibility": 1
+    },
+    "stream": {
+      "windowWest": -11,
+      "revision": 2,
+      "requested": null,
+      "prepared": null,
+      "transfers": [],
+      "source": {
+        "cachedBytes": 1699902,
+        "loads": 23,
+        "evictions": 0,
+        "cachedParcels": 23,
+        "overlaySets": 2
+      },
+      "effectivePrisms": 3258
+    },
+    "actuated": true
+  },
+  "kitchen": {
+    "pose": {
+      "pose": [
+        -983.989339094065,
+        770.6501,
+        510.8577318289999
+      ],
+      "tick": 1873,
+      "body": 1,
+      "recoveries": 0,
+      "support": 2,
+      "window": -11,
+      "revision": 1,
+      "historical": 1,
+      "nonce": 0,
+      "eligibility": 2
+    },
+    "stream": {
+      "windowWest": -11,
+      "revision": 1,
+      "requested": null,
+      "prepared": null,
+      "transfers": [],
+      "source": {
+        "cachedBytes": 1699902,
+        "loads": 23,
+        "evictions": 0,
+        "cachedParcels": 23,
+        "overlaySets": 2
+      },
+      "effectivePrisms": 3258
+    }
+  },
+  "threshold": {
+    "pose": {
+      "pose": [
+        -991.3976724274061,
+        767.8501,
+        512.4910651623342
+      ],
+      "tick": 839,
+      "body": 1,
+      "recoveries": 0,
+      "support": 2,
+      "window": -11,
+      "revision": 1,
+      "historical": 1,
+      "nonce": 0,
+      "eligibility": 3
+    },
+    "stream": {
+      "windowWest": -11,
+      "revision": 1,
+      "requested": null,
+      "prepared": null,
+      "transfers": [],
+      "source": {
+        "cachedBytes": 1699902,
+        "loads": 23,
+        "evictions": 0,
+        "cachedParcels": 23,
+        "overlaySets": 2
+      },
+      "effectivePrisms": 3258
+    }
+  },
+  "phases": {
+    "door_e_only": {
+      "frames": 71,
+      "rafMs": {
+        "p50": 16.7,
+        "p95": 50,
+        "p99": 583.3,
+        "max": 583.3
+      },
+      "gaps50ms": 4,
+      "triangles": {
+        "p50": 6609.0,
+        "p95": 6609.0,
+        "p99": 6609.0,
+        "max": 6609.0
+      },
+      "majorMinorGcMaxMs": 5.45,
+      "mainObserverLongCount": 5,
+      "mainObserverLongestMs": 604,
+      "frameOps": {
+        "GL:readPixels": [
+          52,
+          0,
+          78.6
+        ],
+        "GL:getBufferSubData": [
+          1,
+          0,
+          7
+        ],
+        "GL:texImage2D": [
+          0,
+          null,
+          null
+        ],
+        "WASM:advance": [
+          63,
+          0.1,
+          0.1
+        ],
+        "WASM:prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:door_prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:commit": [
+          1,
+          0,
+          0.1
+        ],
+        "WASM:abort": [
+          0,
+          null,
+          null
+        ],
+        "RAF:app": [
+          71,
+          0.3,
+          0.6
+        ],
+        "RAF:renderer": [
+          71,
+          1.1,
+          3.4
+        ]
+      },
+      "largestSingleReadMs": 3.7
+    },
+    "end": {
+      "frames": 443,
+      "rafMs": {
+        "p50": 16.7,
+        "p95": 33.5,
+        "p99": 66.6,
+        "max": 66.7
+      },
+      "gaps50ms": 18,
+      "triangles": {
+        "p50": 2809.0,
+        "p95": 6457.0,
+        "p99": 8897.0,
+        "max": 9385.0
+      },
+      "majorMinorGcMaxMs": 8.523,
+      "mainObserverLongCount": 0,
+      "mainObserverLongestMs": 0,
+      "frameOps": {
+        "GL:readPixels": [
+          0,
+          null,
+          null
+        ],
+        "GL:getBufferSubData": [
+          0,
+          null,
+          null
+        ],
+        "GL:texImage2D": [
+          0,
+          null,
+          null
+        ],
+        "WASM:advance": [
+          443,
+          0.2,
+          9.7
+        ],
+        "WASM:prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:door_prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:commit": [
+          0,
+          null,
+          null
+        ],
+        "WASM:abort": [
+          0,
+          null,
+          null
+        ],
+        "RAF:app": [
+          443,
+          0.4,
+          9.7
+        ],
+        "RAF:renderer": [
+          443,
+          0.8,
+          24
+        ]
+      },
+      "largestSingleReadMs": 0
+    },
+    "entry_no_use": {
+      "frames": 87,
+      "rafMs": {
+        "p50": 16.7,
+        "p95": 50,
+        "p99": 66.7,
+        "max": 66.7
+      },
+      "gaps50ms": 7,
+      "triangles": {
+        "p50": 2809.0,
+        "p95": 2833.0,
+        "p99": 2869.0,
+        "max": 2869.0
+      },
+      "majorMinorGcMaxMs": 1.353,
+      "mainObserverLongCount": 0,
+      "mainObserverLongestMs": 0,
+      "frameOps": {
+        "GL:readPixels": [
+          0,
+          null,
+          null
+        ],
+        "GL:getBufferSubData": [
+          0,
+          null,
+          null
+        ],
+        "GL:texImage2D": [
+          0,
+          null,
+          null
+        ],
+        "WASM:advance": [
+          87,
+          0.2,
+          0.4
+        ],
+        "WASM:prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:door_prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:commit": [
+          0,
+          null,
+          null
+        ],
+        "WASM:abort": [
+          0,
+          null,
+          null
+        ],
+        "RAF:app": [
+          87,
+          0.4,
+          0.9
+        ],
+        "RAF:renderer": [
+          87,
+          0.7,
+          0.9
+        ]
+      },
+      "largestSingleReadMs": 0
+    },
+    "entry_warmup": {
+      "frames": 111,
+      "rafMs": {
+        "p50": 16.7,
+        "p95": 16.8,
+        "p99": 49.9,
+        "max": 50.1
+      },
+      "gaps50ms": 1,
+      "triangles": {
+        "p50": 6505.0,
+        "p95": 6541.0,
+        "p99": 6541.0,
+        "max": 6541.0
+      },
+      "majorMinorGcMaxMs": 2.27,
+      "mainObserverLongCount": 0,
+      "mainObserverLongestMs": 0,
+      "frameOps": {
+        "GL:readPixels": [
+          0,
+          null,
+          null
+        ],
+        "GL:getBufferSubData": [
+          0,
+          null,
+          null
+        ],
+        "GL:texImage2D": [
+          0,
+          null,
+          null
+        ],
+        "WASM:advance": [
+          111,
+          0.2,
+          0.3
+        ],
+        "WASM:prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:door_prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:commit": [
+          0,
+          null,
+          null
+        ],
+        "WASM:abort": [
+          0,
+          null,
+          null
+        ],
+        "RAF:app": [
+          111,
+          0.4,
+          0.5
+        ],
+        "RAF:renderer": [
+          111,
+          0.9,
+          6.6
+        ]
+      },
+      "largestSingleReadMs": 0
+    },
+    "indoor_corridor": {
+      "frames": 189,
+      "rafMs": {
+        "p50": 16.7,
+        "p95": 50,
+        "p99": 66.7,
+        "max": 66.7
+      },
+      "gaps50ms": 13,
+      "triangles": {
+        "p50": 6409.0,
+        "p95": 6445.0,
+        "p99": 6445.0,
+        "max": 6445.0
+      },
+      "majorMinorGcMaxMs": 2.163,
+      "mainObserverLongCount": 0,
+      "mainObserverLongestMs": 0,
+      "frameOps": {
+        "GL:readPixels": [
+          0,
+          null,
+          null
+        ],
+        "GL:getBufferSubData": [
+          0,
+          null,
+          null
+        ],
+        "GL:texImage2D": [
+          0,
+          null,
+          null
+        ],
+        "WASM:advance": [
+          189,
+          0.2,
+          1.8
+        ],
+        "WASM:prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:door_prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:commit": [
+          0,
+          null,
+          null
+        ],
+        "WASM:abort": [
+          0,
+          null,
+          null
+        ],
+        "RAF:app": [
+          189,
+          0.4,
+          3.2
+        ],
+        "RAF:renderer": [
+          189,
+          0.9,
+          4.5
+        ]
+      },
+      "largestSingleReadMs": 0
+    },
+    "indoor_idle": {
+      "frames": 121,
+      "rafMs": {
+        "p50": 16.7,
+        "p95": 50,
+        "p99": 50.1,
+        "max": 66.7
+      },
+      "gaps50ms": 7,
+      "triangles": {
+        "p50": 2809.0,
+        "p95": 2809.0,
+        "p99": 2809.0,
+        "max": 2809.0
+      },
+      "majorMinorGcMaxMs": 4.452,
+      "mainObserverLongCount": 0,
+      "mainObserverLongestMs": 0,
+      "frameOps": {
+        "GL:readPixels": [
+          0,
+          null,
+          null
+        ],
+        "GL:getBufferSubData": [
+          0,
+          null,
+          null
+        ],
+        "GL:texImage2D": [
+          0,
+          null,
+          null
+        ],
+        "WASM:advance": [
+          121,
+          0.2,
+          0.4
+        ],
+        "WASM:prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:door_prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:commit": [
+          0,
+          null,
+          null
+        ],
+        "WASM:abort": [
+          0,
+          null,
+          null
+        ],
+        "RAF:app": [
+          121,
+          0.4,
+          0.8
+        ],
+        "RAF:renderer": [
+          121,
+          0.8,
+          2.4
+        ]
+      },
+      "largestSingleReadMs": 0
+    },
+    "indoor_upper_walk": {
+      "frames": 384,
+      "rafMs": {
+        "p50": 16.7,
+        "p95": 49.9,
+        "p99": 66.7,
+        "max": 83.4
+      },
+      "gaps50ms": 19,
+      "triangles": {
+        "p50": 2809.0,
+        "p95": 6445.0,
+        "p99": 6469.0,
+        "max": 6469.0
+      },
+      "majorMinorGcMaxMs": 6.997,
+      "mainObserverLongCount": 0,
+      "mainObserverLongestMs": 0,
+      "frameOps": {
+        "GL:readPixels": [
+          0,
+          null,
+          null
+        ],
+        "GL:getBufferSubData": [
+          0,
+          null,
+          null
+        ],
+        "GL:texImage2D": [
+          0,
+          null,
+          null
+        ],
+        "WASM:advance": [
+          384,
+          0.3,
+          1.4
+        ],
+        "WASM:prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:door_prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:commit": [
+          0,
+          null,
+          null
+        ],
+        "WASM:abort": [
+          0,
+          null,
+          null
+        ],
+        "RAF:app": [
+          384,
+          0.5,
+          7.3
+        ],
+        "RAF:renderer": [
+          384,
+          2.2,
+          6.9
+        ]
+      },
+      "largestSingleReadMs": 0
+    },
+    "kitchen_idle": {
+      "frames": 143,
+      "rafMs": {
+        "p50": 16.7,
+        "p95": 16.8,
+        "p99": 16.8,
+        "max": 16.8
+      },
+      "gaps50ms": 0,
+      "triangles": {
+        "p50": 2725.0,
+        "p95": 2725.0,
+        "p99": 2725.0,
+        "max": 2725.0
+      },
+      "majorMinorGcMaxMs": 4.074,
+      "mainObserverLongCount": 0,
+      "mainObserverLongestMs": 0,
+      "frameOps": {
+        "GL:readPixels": [
+          0,
+          null,
+          null
+        ],
+        "GL:getBufferSubData": [
+          0,
+          null,
+          null
+        ],
+        "GL:texImage2D": [
+          0,
+          null,
+          null
+        ],
+        "WASM:advance": [
+          143,
+          0.2,
+          0.5
+        ],
+        "WASM:prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:door_prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:commit": [
+          0,
+          null,
+          null
+        ],
+        "WASM:abort": [
+          0,
+          null,
+          null
+        ],
+        "RAF:app": [
+          143,
+          0.4,
+          1.2
+        ],
+        "RAF:renderer": [
+          143,
+          0.8,
+          12.6
+        ]
+      },
+      "largestSingleReadMs": 0
+    },
+    "kitchen_walk": {
+      "frames": 112,
+      "rafMs": {
+        "p50": 16.7,
+        "p95": 16.8,
+        "p99": 16.8,
+        "max": 16.8
+      },
+      "gaps50ms": 0,
+      "triangles": {
+        "p50": 2725.0,
+        "p95": 2725.0,
+        "p99": 2725.0,
+        "max": 2725.0
+      },
+      "majorMinorGcMaxMs": 1.116,
+      "mainObserverLongCount": 0,
+      "mainObserverLongestMs": 0,
+      "frameOps": {
+        "GL:readPixels": [
+          0,
+          null,
+          null
+        ],
+        "GL:getBufferSubData": [
+          0,
+          null,
+          null
+        ],
+        "GL:texImage2D": [
+          0,
+          null,
+          null
+        ],
+        "WASM:advance": [
+          112,
+          0.3,
+          2.2
+        ],
+        "WASM:prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:door_prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:commit": [
+          0,
+          null,
+          null
+        ],
+        "WASM:abort": [
+          0,
+          null,
+          null
+        ],
+        "RAF:app": [
+          112,
+          0.9,
+          2.3
+        ],
+        "RAF:renderer": [
+          112,
+          1.2,
+          3.2
+        ]
+      },
+      "largestSingleReadMs": 0
+    },
+    "street_idle": {
+      "frames": 156,
+      "rafMs": {
+        "p50": 16.7,
+        "p95": 16.7,
+        "p99": 16.8,
+        "max": 16.8
+      },
+      "gaps50ms": 0,
+      "triangles": {
+        "p50": 6553.0,
+        "p95": 6553.0,
+        "p99": 6553.0,
+        "max": 6553.0
+      },
+      "majorMinorGcMaxMs": 2.648,
+      "mainObserverLongCount": 0,
+      "mainObserverLongestMs": 0,
+      "frameOps": {
+        "GL:readPixels": [
+          0,
+          null,
+          null
+        ],
+        "GL:getBufferSubData": [
+          0,
+          null,
+          null
+        ],
+        "GL:texImage2D": [
+          0,
+          null,
+          null
+        ],
+        "WASM:advance": [
+          156,
+          0.1,
+          0.5
+        ],
+        "WASM:prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:door_prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:commit": [
+          0,
+          null,
+          null
+        ],
+        "WASM:abort": [
+          0,
+          null,
+          null
+        ],
+        "RAF:app": [
+          156,
+          0.3,
+          6.4
+        ],
+        "RAF:renderer": [
+          156,
+          1,
+          1.4
+        ]
+      },
+      "largestSingleReadMs": 0
+    },
+    "street_walk": {
+      "frames": 219,
+      "rafMs": {
+        "p50": 16.7,
+        "p95": 16.7,
+        "p99": 16.8,
+        "max": 16.8
+      },
+      "gaps50ms": 0,
+      "triangles": {
+        "p50": 6553.0,
+        "p95": 6553.0,
+        "p99": 6553.0,
+        "max": 6553.0
+      },
+      "majorMinorGcMaxMs": 2.307,
+      "mainObserverLongCount": 0,
+      "mainObserverLongestMs": 0,
+      "frameOps": {
+        "GL:readPixels": [
+          0,
+          null,
+          null
+        ],
+        "GL:getBufferSubData": [
+          0,
+          null,
+          null
+        ],
+        "GL:texImage2D": [
+          0,
+          null,
+          null
+        ],
+        "WASM:advance": [
+          219,
+          0.1,
+          0.5
+        ],
+        "WASM:prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:door_prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:commit": [
+          0,
+          null,
+          null
+        ],
+        "WASM:abort": [
+          0,
+          null,
+          null
+        ],
+        "RAF:app": [
+          219,
+          0.4,
+          4.5
+        ],
+        "RAF:renderer": [
+          219,
+          1.2,
+          4.2
+        ]
+      },
+      "largestSingleReadMs": 0
+    },
+    "threshold_repeat": {
+      "frames": 238,
+      "rafMs": {
+        "p50": 16.7,
+        "p95": 50,
+        "p99": 50,
+        "max": 116.8
+      },
+      "gaps50ms": 12,
+      "triangles": {
+        "p50": 2833.0,
+        "p95": 2869.0,
+        "p99": 2869.0,
+        "max": 2869.0
+      },
+      "majorMinorGcMaxMs": 6.752,
+      "mainObserverLongCount": 0,
+      "mainObserverLongestMs": 0,
+      "frameOps": {
+        "GL:readPixels": [
+          0,
+          null,
+          null
+        ],
+        "GL:getBufferSubData": [
+          0,
+          null,
+          null
+        ],
+        "GL:texImage2D": [
+          0,
+          null,
+          null
+        ],
+        "WASM:advance": [
+          238,
+          0.2,
+          0.5
+        ],
+        "WASM:prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:door_prepare": [
+          0,
+          null,
+          null
+        ],
+        "WASM:commit": [
+          0,
+          null,
+          null
+        ],
+        "WASM:abort": [
+          0,
+          null,
+          null
+        ],
+        "RAF:app": [
+          238,
+          0.4,
+          5.2
+        ],
+        "RAF:renderer": [
+          238,
+          0.9,
+          9.3
+        ]
+      },
+      "largestSingleReadMs": 0
+    }
+  },
+  "worstGaps": [
+    {
+      "phase": "door_e_only",
+      "offsetMs": 66080.8,
+      "gapMs": 583.3,
+      "lastPose": {
+        "pose": [
+          -990.0560057607372,
+          767.8501,
+          512.549398495667
+        ],
+        "tick": 2687,
+        "body": 1,
+        "recoveries": 0,
+        "support": 2,
+        "window": -11,
+        "revision": 2,
+        "historical": 2,
+        "nonce": 1,
+        "eligibility": 1
+      },
+      "mainLongTasksMs": [
+        [
+          66072.7,
+          604
+        ]
+      ],
+      "glOverlappingSpanMs": {
+        "getBufferSubData": 7.0,
+        "readPixels": 78.6
+      },
+      "largestGcOverlapMs": 2.54
+    },
+    {
+      "phase": "threshold_repeat",
+      "offsetMs": 33382.1,
+      "gapMs": 116.8,
+      "lastPose": {
+        "pose": [
+          -990.6976724274053,
+          767.8501,
+          512.4910651623342
+        ],
+        "tick": 746,
+        "body": 1,
+        "recoveries": 0,
+        "support": 2,
+        "window": -11,
+        "revision": 1,
+        "historical": 1,
+        "nonce": 0,
+        "eligibility": 3
+      },
+      "mainLongTasksMs": [],
+      "glOverlappingSpanMs": {},
+      "largestGcOverlapMs": 0
+    },
+    {
+      "phase": "door_e_only",
+      "offsetMs": 65897.5,
+      "gapMs": 116.7,
+      "lastPose": {
+        "pose": [
+          -990.0560057607372,
+          767.8501,
+          512.549398495667
+        ],
+        "tick": 2686,
+        "body": 1,
+        "recoveries": 0,
+        "support": 2,
+        "window": -11,
+        "revision": 1,
+        "historical": 1,
+        "nonce": 0,
+        "eligibility": 0
+      },
+      "mainLongTasksMs": [
+        [
+          65894.1,
+          120
+        ]
+      ],
+      "glOverlappingSpanMs": {},
+      "largestGcOverlapMs": 0.81
+    },
+    {
+      "phase": "indoor_upper_walk",
+      "offsetMs": 47964.9,
+      "gapMs": 83.4,
+      "lastPose": {
+        "pose": [
+          -989.5310057607375,
+          770.6501,
+          508.6993984956665
+        ],
+        "tick": 1621,
+        "body": 1,
+        "recoveries": 0,
+        "support": 2,
+        "window": -11,
+        "revision": 1,
+        "historical": 1,
+        "nonce": 0,
+        "eligibility": 2
+      },
+      "mainLongTasksMs": [],
+      "glOverlappingSpanMs": {},
+      "largestGcOverlapMs": 0
+    },
+    {
+      "phase": "indoor_upper_walk",
+      "offsetMs": 47881.6,
+      "gapMs": 83.3,
+      "lastPose": {
+        "pose": [
+          -989.2393390940705,
+          770.6501,
+          508.6993984956665
+        ],
+        "tick": 1616,
+        "body": 1,
+        "recoveries": 0,
+        "support": 2,
+        "window": -11,
+        "revision": 1,
+        "historical": 1,
+        "nonce": 0,
+        "eligibility": 2
+      },
+      "mainLongTasksMs": [],
+      "glOverlappingSpanMs": {},
+      "largestGcOverlapMs": 0
+    },
+    {
+      "phase": "indoor_upper_walk",
+      "offsetMs": 49581.5,
+      "gapMs": 83.3,
+      "lastPose": {
+        "pose": [
+          -989.6476724274042,
+          770.6501,
+          512.4910651623338
+        ],
+        "tick": 1718,
+        "body": 1,
+        "recoveries": 0,
+        "support": 2,
+        "window": -11,
+        "revision": 1,
+        "historical": 1,
+        "nonce": 0,
+        "eligibility": 2
+      },
+      "mainLongTasksMs": [],
+      "glOverlappingSpanMs": {},
+      "largestGcOverlapMs": 0
+    },
+    {
+      "phase": "door_e_only",
+      "offsetMs": 65730.9,
+      "gapMs": 83.3,
+      "lastPose": {
+        "pose": [
+          -990.0560057607372,
+          767.8501,
+          512.549398495667
+        ],
+        "tick": 2686,
+        "body": 1,
+        "recoveries": 0,
+        "support": 2,
+        "window": -11,
+        "revision": 1,
+        "historical": 1,
+        "nonce": 0,
+        "eligibility": 0
+      },
+      "mainLongTasksMs": [
+        [
+          65738.4,
+          78
+        ]
+      ],
+      "glOverlappingSpanMs": {},
+      "largestGcOverlapMs": 0
+    },
+    {
+      "phase": "indoor_idle",
+      "offsetMs": 38815.2,
+      "gapMs": 66.7,
+      "lastPose": {
+        "pose": [
+          -989.9976724274046,
+          767.8501,
+          512.4910651623342
+        ],
+        "tick": 1072,
+        "body": 1,
+        "recoveries": 0,
+        "support": 2,
+        "window": -11,
+        "revision": 1,
+        "historical": 1,
+        "nonce": 0,
+        "eligibility": 1
+      },
+      "mainLongTasksMs": [],
+      "glOverlappingSpanMs": {},
+      "largestGcOverlapMs": 0
+    },
+    {
+      "phase": "indoor_corridor",
+      "offsetMs": 40365.2,
+      "gapMs": 66.7,
+      "lastPose": {
+        "pose": [
+          -989.9976724274046,
+          767.8501,
+          509.7493984956668
+        ],
+        "tick": 1165,
+        "body": 1,
+        "recoveries": 0,
+        "support": 2,
+        "window": -11,
+        "revision": 1,
+        "historical": 1,
+        "nonce": 0,
+        "eligibility": 2
+      },
+      "mainLongTasksMs": [],
+      "glOverlappingSpanMs": {},
+      "largestGcOverlapMs": 0
+    },
+    {
+      "phase": "indoor_upper_walk",
+      "offsetMs": 49498.2,
+      "gapMs": 66.7,
+      "lastPose": {
+        "pose": [
+          -989.9393390940712,
+          770.6501,
+          512.4910651623338
+        ],
+        "tick": 1713,
+        "body": 1,
+        "recoveries": 0,
+        "support": 2,
+        "window": -11,
+        "revision": 1,
+        "historical": 1,
+        "nonce": 0,
+        "eligibility": 2
+      },
+      "mainLongTasksMs": [],
+      "glOverlappingSpanMs": {},
+      "largestGcOverlapMs": 0.82
+    },
+    {
+      "phase": "end",
+      "offsetMs": 57431.2,
+      "gapMs": 66.7,
+      "lastPose": {
+        "pose": [
+          -985.0976724273995,
+          770.6501,
+          513.0160651623343
+        ],
+        "tick": 2189,
+        "body": 1,
+        "recoveries": 0,
+        "support": 2,
+        "window": -11,
+        "revision": 1,
+        "historical": 1,
+        "nonce": 0,
+        "eligibility": 2
+      },
+      "mainLongTasksMs": [],
+      "glOverlappingSpanMs": {},
+      "largestGcOverlapMs": 0
+    },
+    {
+      "phase": "end",
+      "offsetMs": 60231.1,
+      "gapMs": 66.7,
+      "lastPose": {
+        "pose": [
+          -989.9393390940712,
+          770.6501,
+          508.7577318289996
+        ],
+        "tick": 2357,
+        "body": 1,
+        "recoveries": 0,
+        "support": 2,
+        "window": -11,
+        "revision": 1,
+        "historical": 1,
+        "nonce": 0,
+        "eligibility": 2
+      },
+      "mainLongTasksMs": [],
+      "glOverlappingSpanMs": {},
+      "largestGcOverlapMs": 0
+    }
+  ]
+}
