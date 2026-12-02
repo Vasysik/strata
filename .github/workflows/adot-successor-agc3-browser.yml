@@ -162,3 +162,5 @@ jobs:
 # Preserve target while steering; do not prime a reverse window immediately after movement seal.
 
 # Audit every real approach independently and allow a seal from the true C1 overlap edge.
+
+# Civic uses the verified +X,+Z approach, not apparent rise on unrelated natural ground.
