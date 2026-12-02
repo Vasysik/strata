@@ -51,16 +51,29 @@ def run(a):
               const q = STRATA_S1_QA();
               return q.playing && q.phase===1 && Array.isArray(q.feet) && q.engine?.frames>1;
             }""", timeout=20000)
+            # The real near house is approximately 45 degrees NE of spawn.
+            # Normal drag-look, not a QA orientation or pose injection.
+            page.mouse.move(600,380)
+            page.mouse.down()
+            try:
+                page.mouse.move(880,380,steps=6)
+            finally:
+                page.mouse.up()
+            page.wait_for_function("""() => {
+              const e=STRATA_S1_QA().engine;
+              return e && e.yawCd>=4000 && e.yawCd<=5000 &&
+                e.visibleRawParcels.includes('c57a67343e19b48691399ac880452445a75d65dbdeea74c2c8bf25cda2175dd9');
+            }""",timeout=12000)
             before = snap()
             page.screenshot(path=str(out/"first-frame.png"))
-            page.keyboard.down("d")
+            page.keyboard.down("w")
             try:
                 page.wait_for_function("""p => {
                   const q=STRATA_S1_QA();
-                  return q.playing && q.feet && q.feet[0]-p[0]>=200;
+                  return q.playing && q.feet && q.feet[0]-p[0]>=100 && p[2]-q.feet[2]>=100;
                 }""",arg=before["feet"],timeout=15000)
             finally:
-                page.keyboard.up("d")
+                page.keyboard.up("w")
             after = snap()
             assert after["tick"] > before["tick"] and after["engine"]["frames"] > before["engine"]["frames"]
             assert after["engine"]["recoveries"] == "0" and after["engine"]["droppedEvents"] == "0"
