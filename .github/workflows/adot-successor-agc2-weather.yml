@@ -155,3 +155,5 @@ jobs:
           path: evidence
           if-no-files-found: warn
           retention-days: 7
+
+# Courtyard pose is exact; supplemental avenue reports natural settling in cm.
