@@ -93,14 +93,25 @@ pub extern "C" fn a07_district_commit(replace: u32) -> u32 {
 #[no_mangle]
 pub extern "C" fn a07_district_revision() -> u32 {
     STATE.with(|state| {
-        state.borrow().scene.as_ref().and_then(Scene::district_revision).unwrap_or(0)
+        state
+            .borrow()
+            .scene
+            .as_ref()
+            .and_then(Scene::district_revision)
+            .unwrap_or(0)
     })
 }
 
 #[no_mangle]
 pub extern "C" fn a07_district_blocked() -> u32 {
     STATE.with(|state| {
-        u32::from(state.borrow().scene.as_ref().is_some_and(Scene::stream_blocked))
+        u32::from(
+            state
+                .borrow()
+                .scene
+                .as_ref()
+                .is_some_and(Scene::stream_blocked),
+        )
     })
 }
 

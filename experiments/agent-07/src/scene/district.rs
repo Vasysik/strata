@@ -65,10 +65,7 @@ impl Coverage {
         self.plans
             .iter()
             .filter(|(_, (lo, hi))| {
-                p.0 + HALO >= lo.0
-                    && p.0 - HALO <= hi.0
-                    && p.2 + HALO >= lo.2
-                    && p.2 - HALO <= hi.2
+                p.0 + HALO >= lo.0 && p.0 - HALO <= hi.0 && p.2 + HALO >= lo.2 && p.2 - HALO <= hi.2
             })
             .map(|(id, _)| *id)
             .collect()
@@ -154,7 +151,10 @@ impl DistrictInput {
             let (mut geometry, mut plan_zones) = plan.geometry(self.frame, self.world)?;
             let mut lo = V(f64::INFINITY, f64::INFINITY, f64::INFINITY);
             let mut hi = V(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
-            for (a, b) in geometry.solids.iter().map(|s| (s.lo, s.hi))
+            for (a, b) in geometry
+                .solids
+                .iter()
+                .map(|s| (s.lo, s.hi))
                 .chain(plan_zones.iter().map(|z| (z.lo, z.hi)))
             {
                 lo = V(lo.0.min(a.0), lo.1.min(a.1), lo.2.min(a.2));
@@ -185,7 +185,11 @@ impl DistrictInput {
         let world_id = self.world;
         let frame = self.frame;
         let anchor = frame.local(self.spawn, [0; 3])?;
-        let Geometry { world, zones, coverage } = self.geometry()?;
+        let Geometry {
+            world,
+            zones,
+            coverage,
+        } = self.geometry()?;
         let player = Controller::spawn_near(&world, anchor).ok_or(Error::Bounds)?;
         if !coverage.covers(frame, anchor, player.position(), HALO)
             || (player.position() - anchor).len() > 0.5
@@ -242,19 +246,26 @@ impl Scene {
         {
             return Err(Error::SourceMismatch);
         }
-        let Geometry { world, zones, coverage } = input.geometry()?;
+        let Geometry {
+            world,
+            zones,
+            coverage,
+        } = input.geometry()?;
         let p = self.player.position();
         // An overlapping tile is immutable within this world/epoch.
-        if old.chunks.iter().any(|(k, hash)| {
-            coverage.chunks.get(k).is_some_and(|new| new != hash)
-        }) || old.near_plans(p) != coverage.near_plans(p)
+        if old
+            .chunks
+            .iter()
+            .any(|(k, hash)| coverage.chunks.get(k).is_some_and(|new| new != hash))
+            || old.near_plans(p) != coverage.near_plans(p)
         {
             return Err(Error::SourceMismatch);
         }
         if !coverage.covers(self.frame, p, p, HALO)
             || !world.free(p, self.player.height)
-            || (self.player.grounded() && self.player.contact_material(&world)
-                != self.player.contact_material(&self.world))
+            || (self.player.grounded()
+                && self.player.contact_material(&world)
+                    != self.player.contact_material(&self.world))
         {
             return Err(Error::Bounds);
         }
@@ -345,7 +356,12 @@ mod tests {
             source_hash: [id; 32],
             render_hash: [id; 32],
             origin,
-            components: vec![Component { id: [id + 1; 32], material: 1, min, max }],
+            components: vec![Component {
+                id: [id + 1; 32],
+                material: 1,
+                min,
+                max,
+            }],
             colliders: vec![Collider {
                 id: [id + 2; 32],
                 component: [id + 1; 32],
@@ -386,7 +402,11 @@ mod tests {
     #[test]
     fn multi_plan_streaming_preserves_pose_and_blocks_unloaded_seam() {
         let mut s = window(1, false).build().unwrap();
-        let forward = Input { x: 1., sprint: true, ..Input::default() };
+        let forward = Input {
+            x: 1.,
+            sprint: true,
+            ..Input::default()
+        };
         for _ in 0..100 {
             assert!(s.advance(16_666_667, forward, true, [0, 0], false));
         }
@@ -459,7 +479,10 @@ mod tests {
         reversed.plans.reverse();
         reversed.tiles.reverse();
         let mut b = reversed.build().unwrap();
-        let forward = Input { x: 1., ..Input::default() };
+        let forward = Input {
+            x: 1.,
+            ..Input::default()
+        };
         for _ in 0..100 {
             assert!(a.advance(16_666_667, forward, true, [0, 0], false));
             assert!(b.advance(16_666_667, forward, true, [0, 0], false));

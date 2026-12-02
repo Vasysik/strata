@@ -39,7 +39,10 @@ pub struct PlanInput {
 
 impl PlanInput {
     fn geometry(&self, frame: Frame, world_id: Id) -> Result<(World, Vec<Zone>), Error> {
-        if self.world != world_id || self.source_hash == ZERO || self.source_hash != self.render_hash {
+        if self.world != world_id
+            || self.source_hash == ZERO
+            || self.source_hash != self.render_hash
+        {
             return Err(Error::SourceMismatch);
         }
         if self.components.is_empty()
