@@ -32,6 +32,7 @@ function go(x,z,blocked=false){
  }
  throw Error('fixed step route exhausted');
 }
+const wrongMagic=pkt(1,2);wrongMagic.write('HEN2');assert.notEqual(prepare(wrongMagic),0);
 assert.notEqual(prepare(pkt(0,2)),0);assert.notEqual(prepare(pkt(1,3)),0);
 for(const i of [0,1,2,3,4]){
  const b=inputs.map(x=>Buffer.from(x));b[i][70]^=1;assert.notEqual(prepare(pkt(1,2,b)),0);
@@ -64,7 +65,12 @@ function publish(r,n,v){
  return b;
 }
 const exteriorOpen=publish(3,2,1);
-go(-991.20,512.49);
+const bodyInOpenSweep=go(-991.20,512.49);
+const stillOpen=sealed();
+assert.equal(eligible(),3);
+assert.equal(intent(4,3,2),3,'historic exterior closed onto moving player intersecting full swing');
+assert.deepEqual(sealed(),stillOpen,'refused intersecting close changed the exact pose or leaf');
+
 for(const p of h.street_route.slice(-3))go(p[0]/1e8,p[1]/1e8);
 const internal=go(-990.12,512.49);
 assert.equal(eligible(),1,'actual inside eye must see open leaf and clear sweep');
@@ -80,5 +86,5 @@ for(const p of [...q,...room.slice(1)])go(p[0]/1e8,p[1]/1e8);
 const end=live();
 assert(end[3]===1&&end[6]===0);near(end[1],770.6501);
 console.log(JSON.stringify({status:'PASS',sha:createHash('sha256').update(wb).digest('hex'),closedPhysical,
- external,exteriorOpen,internal,interiorClosed,stoppedInside,interiorReopen,end,
+ external,exteriorOpen,bodyInOpenSweep,internal,interiorClosed,stoppedInside,interiorReopen,end,
  scope:'actual street-to-upper route through source dynamic exterior door, native caller vision ray; no browser or visible animation'}));
