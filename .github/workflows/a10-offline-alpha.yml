@@ -1,17 +1,22 @@
 name: A10 S1 offline alpha
 on:
-  push:
-    branches: [work/a10-exploration]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experiments/agent-10/**'
+      - '.github/workflows/a10-offline-alpha.yml'
 permissions:
   contents: read
   actions: read
 jobs:
   package:
+    if: github.event.pull_request.head.ref == 'work/a10-exploration' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -47,8 +52,8 @@ jobs:
           path: legacy
       - uses: actions/download-artifact@v4
         with:
-          name: a02-actual-004-45a7962043ac1827cc15e4f9eac270be58b88dcc
-          run-id: 46774348923
+          name: a02-actual-004-bd6e283c4226ad2d95c08f65bb6fed26d1f65755
+          run-id: 46774853362
           github-token: ${{ github.token }}
           path: producer-a02
       - uses: actions/download-artifact@v4
@@ -103,6 +108,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: a10-offline-alpha-${{ github.sha }}
+          name: a10-offline-alpha-${{ github.event.pull_request.head.sha }}
           path: evidence
           if-no-files-found: error
