@@ -4,7 +4,10 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import shutil
+from stage_successor_renderer import patch_a02
 
+PRISM_A07_SHA = "cd6f9a119979f75947fdc41da9b6315ad6c1a9f0333f3ffbc2719b93c826542a"
+PRISM_TERRAIN_SHA = "67abcc14e7c5dd0af5410b4bb9b2c4c9be74415d70d2fa1733a00898e1721c6c"
 LEGACY_BUILD_SHA = "4c302e402912a3c95961c58a38ffd9c741049be7e17699200b4bd93cdbd4e6fb"
 PIN_FIELDS = ("sceneSha256", "architectureSha256", "terrainSha256", "materialsSha256", "sourceModuleSha256")
 
@@ -16,7 +19,7 @@ def one(text, old, new):
         raise ValueError(f"Exact pinned source anchor absent or ambiguous: {old[:90]}")
     return text.replace(old, new)
 
-def stage(legacy, out, *, pins_path=None, input_dir=None, raw_pins_path=None):
+def stage(legacy, out, *, pins_path=None, input_dir=None, raw_pins_path=None, prism_terrain=None, prism_wasm=None, prism_wasm_sha=None):
     if out.exists():
         raise ValueError("Successor DEV stage must be a new directory")
     if digest(legacy / "build.json") != LEGACY_BUILD_SHA:
@@ -52,11 +55,21 @@ def stage(legacy, out, *, pins_path=None, input_dir=None, raw_pins_path=None):
         raw_pins = json.loads(raw_pins_path.read_text())
         if raw_pins.get("schema") != "strata-a10-raw-producer-v1":
             raise ValueError("Invalid raw producer pins")
+    prism_pins = None
+    if any((prism_terrain, prism_wasm, prism_wasm_sha)):
+        if not all((prism_terrain, prism_wasm, prism_wasm_sha, raw_pins)) or pins:
+            raise ValueError("Prism pilot needs exact raw pins, terrain, and independent WASM SHA")
+        if not (0 < prism_terrain.stat().st_size <= 100000 and digest(prism_terrain) == PRISM_TERRAIN_SHA):
+            raise ValueError("Wrong pilot terrain carrier")
+        if (prism_wasm_sha != PRISM_A07_SHA or not 8 <= prism_wasm.stat().st_size <= 16*1024*1024 or
+                digest(prism_wasm) != prism_wasm_sha or prism_wasm.read_bytes()[:8] != bytes.fromhex("0061736d01000000")):
+            raise ValueError("Wrong pilot controller WASM")
+        prism_pins = {"schema": "strata-a10-prism-pilot-v1", "terrainSha256": PRISM_TERRAIN_SHA, "physicsSha256": prism_wasm_sha}
     here = Path(__file__).resolve().parent
     runtime = (legacy / "runtime.mjs").read_text()
     runtime = one(runtime, "export async function openS1({canvas,scene}){",
                   """export async function openS1({canvas,scene,successor}){
- if(scene.stage==='dev-city-successor'){
+ if(scene.stage==='dev-city-successor'||scene.stage==='dev-city-successor-prism'){
   const {SuccessorBlocked}=await import('./successor-entry.mjs');
   if(successor?.scene!==scene)throw new SuccessorBlocked('SUCCESSOR_SOURCE_MISSING','Откройте новый мир через проверенный DEV-вход.');
   const {openCity}=await import('./city-runtime.mjs');return openCity({canvas,scene,successor});
@@ -64,6 +77,10 @@ def stage(legacy, out, *, pins_path=None, input_dir=None, raw_pins_path=None):
     city = (legacy / "city-runtime.mjs").read_text()
     city = one(city, "export async function openCity({canvas,scene}){\n const source=await openCitySource(scene);",
                """export async function openCity({canvas,scene,successor}){
+ if(scene.stage==='dev-city-successor-prism'){
+  if(successor?.scene!==scene||typeof successor.openPrism!=='function')throw Error('Explicit local prism source required');
+  return successor.openPrism({canvas});
+ }
  const source=successor?await successor.openSource():await openCitySource(scene);""")
     city = one(city, """  const [admissionWasm,physicsWasm]=await Promise.all([readAsset('./physics/strata_a07_dev_admission.wasm',16*1024*1024,scene.physics.admissionSha256),readAsset('./physics/strata_a07_controller.wasm',16*1024*1024,scene.physics.controllerSha256)]);""",
                """  const readPhysics=(name,hash)=>successor?successor.readPhysics(name,hash):readAsset('./physics/'+name,16*1024*1024,hash);
@@ -75,6 +92,8 @@ def stage(legacy, out, *, pins_path=None, input_dir=None, raw_pins_path=None):
     app = one(app, "installReleaseMusic();", """const successorRequested=new URLSearchParams(location.search).get('world')==='dev-successor';
 let successorEntry=null;
 if(!successorRequested)installReleaseMusic();""")
+    app = one(app, "let successorEntry=null;", "let successorEntry=null,prismPilot=false;")
+    app = one(app, "function storageStatus(){", "function storageStatus(){ if(prismPilot){$('storage').textContent='Локальный DEV-пилот: блокнот и сеть отключены.';return;}")
     app = one(app, "function showMap(){showReleaseAtlas(run.feet,stored);",
               """function showMap(){if(successorRequested){
  if(successorEntry?.showMap(run.feet,stored)!==true)$('map-info').textContent='Карта нового мира не подключена. Старый атлас скрыт.';
@@ -88,7 +107,7 @@ if(!successorRequested)installReleaseMusic();""")
   if(successorRequested){
    $('release-notice').textContent='Локальный DEV-режим нового мира. Старый город не загружается.';
    const {prepareSuccessorEntry}=await import('./successor-entry.mjs');
-   successorEntry=await prepareSuccessorEntry();scene=successorEntry.scene;
+   successorEntry=await prepareSuccessorEntry();scene=successorEntry.scene;prismPilot=scene.stage==='dev-city-successor-prism';
   }else{
    const result=await fetch('./scene.json');if(!result.ok)throw Error('Общий пакет S1 отсутствует');
    const raw=await result.text();if(raw.length>1000000)throw Error('Scene metadata too large');scene=JSON.parse(raw);
@@ -97,25 +116,33 @@ if(!successorRequested)installReleaseMusic();""")
   }""")
     app = one(app, "runtime=await openS1({canvas,scene});", "runtime=await openS1({canvas,scene,successor:successorEntry});")
     app = one(app, "  if(scene.stage==='dev-city-offline'){", """  if(successorRequested){
-   if(actual.stage!=='dev-city-successor'||actual.manifestVerified!==true||actual.canonicalWorld!==false||actual.contextId!==scene.contextId||actual.sourceWorld!==scene.sourceWorld||actual.planCount<1)throw Error('Проверка чанка нового мира не завершена.');
+   if(actual.stage!==scene.stage||actual.manifestVerified!==true||actual.canonicalWorld!==false||actual.contextId!==scene.contextId||actual.sourceWorld!==scene.sourceWorld||(prismPilot?actual.rawBuildingCount!==2:actual.planCount<1))throw Error('Проверка чанка нового мира не завершена.');
    const {cityModel}=await import('./city-exploration.mjs');model=cityModel;run=model.newRun();bound=actual;
    exploration=await runtime.createSuccessorExploration(bound);
   }else if(scene.stage==='dev-city-offline'){""")
-    app = one(app, "  status(bound.canonicalWorld===false?", "  status(successorRequested?'Новый мир DEV · проверенное стартовое окно · offline':bound.canonicalWorld===false?")
+    app = one(app, "runtime.pause();notebook=await runtime.openNotebook();stored=await notebook.pending();exploration.restore(stored);bootReady=true;", "runtime.pause();if(!prismPilot){notebook=await runtime.openNotebook();stored=await notebook.pending();exploration.restore(stored);}bootReady=true;")
+    app = one(app, "ready:bootReady&&!!bound&&!!notebook", "ready:bootReady&&!!bound&&(!!notebook||prismPilot)")
+    app = one(app, "  status(bound.canonicalWorld===false?", "  status(prismPilot?'Локальный DEV-пилот · 8 участков рельефа · 2 поворотных здания · без интерьеров, сети и игрового атласа':successorRequested?'Новый мир DEV · проверенное стартовое окно · offline':bound.canonicalWorld===false?")
     app = one(app, "error(e.message);$('play').disabled=true;", "error(e.code?e.code+': '+e.message:e.message);$('play').disabled=true;")
     index = one((legacy / "index.html").read_text(), '<p class="sub">Ранняя офлайн-версия', '<p id="release-notice" class="sub">Ранняя офлайн-версия')
     shutil.copytree(legacy, out)
     for name, contents in {"runtime.mjs":runtime, "city-runtime.mjs":city, "s1-app.mjs":app, "index.html":index}.items():
         (out / name).write_text(contents)
-    for name in ("successor-entry.mjs", "generated-architecture.mjs", "raw-development-producer.mjs"):
+    for name in ("successor-entry.mjs", "generated-architecture.mjs", "raw-development-producer.mjs", "successor-prism-runtime.mjs"):
         shutil.copyfile(here / name, out / name)
     (out / "successor-entry-pins.mjs").write_text(
         "export const pins="+json.dumps(pins, sort_keys=True)+";\n"
-        "export const rawPins="+json.dumps(raw_pins, sort_keys=True)+";\n")
+        "export const rawPins="+json.dumps(raw_pins, sort_keys=True)+";\n"
+        "export const prismPins="+json.dumps(prism_pins, sort_keys=True)+";\n")
     if input_dir:
         shutil.copytree(input_dir, out / "successor-input")
+    if prism_pins:
+        patch_a02(out)
+        (out / "successor-input").mkdir()
+        shutil.copyfile(prism_terrain, out / "successor-input" / "dev-terrain.json")
+        shutil.copyfile(prism_wasm, out / "successor-input" / "a07-successor-prism.wasm")
     build["stage"] = "strata-successor-entry-local-dev"
-    build["successorEntry"] = {"localOnly": True, "publicationAuthorized": False, "sourcePinned": pins is not None, "rawProducerPinned": raw_pins is not None}
+    build["successorEntry"] = {"localOnly": True, "publicationAuthorized": False, "sourcePinned": pins is not None, "rawProducerPinned": raw_pins is not None, "prismPilotPinned": prism_pins is not None}
     build["assets"] = {p.relative_to(out).as_posix():digest(p) for p in sorted(out.rglob("*")) if p.is_file() and p != out / "build.json"}
     (out / "build.json").write_text(json.dumps(build, indent=2, sort_keys=True)+"\n")
 
@@ -126,5 +153,9 @@ if __name__ == "__main__":
     p.add_argument("--pins", type=Path)
     p.add_argument("--input-dir", type=Path)
     p.add_argument("--raw-pins", type=Path)
+    p.add_argument("--prism-terrain", type=Path)
+    p.add_argument("--prism-wasm", type=Path)
+    p.add_argument("--prism-wasm-sha")
     a = p.parse_args()
-    stage(a.legacy.resolve(), a.out.resolve(), pins_path=a.pins, input_dir=a.input_dir, raw_pins_path=a.raw_pins)
+    stage(a.legacy.resolve(), a.out.resolve(), pins_path=a.pins, input_dir=a.input_dir, raw_pins_path=a.raw_pins,
+          prism_terrain=a.prism_terrain, prism_wasm=a.prism_wasm, prism_wasm_sha=a.prism_wasm_sha)
