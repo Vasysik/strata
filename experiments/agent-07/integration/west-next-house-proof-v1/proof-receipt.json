@@ -1,0 +1,110 @@
+{
+  "status": "PASS",
+  "wasm_local_build_sha256": "4f8cf2d5f711096cac19f7dfde11cb3f872b3f27479959d51d9a742291dcc353",
+  "houses": [
+    {
+      "parcel": "43bd92c48531ac02e74cfc29d8e302aa25a114a3d18a5abfdf07facebc392e62",
+      "sha256_base": "ee60700d90c92e1f0c3bd0a58203da5876e454c376f160c8909c2ba84b7ba4a1",
+      "sha256_house": "cf9622f9b3c031dac27eafbcbba38295dc633e42564927e66cf66c42a5e806f5",
+      "sha256_native_with_lf": "256146ce2e9705ad4530ea94260a5ad75ba91a1304e13bc904d468cf1cb9e129",
+      "sha256_wasm_result_no_lf": "7fcdbc3a22a2cb03ec4d7a91a0d203acf0d5eddbf1beb0a0331a537454077fa4",
+      "invalid_packets_rejected": 9,
+      "wasm_replay_byte_identical": true,
+      "source_prisms": 250,
+      "retained": 125,
+      "removed": 2,
+      "routes": [
+        {
+          "target": "01-alcove",
+          "witnesses": 55,
+          "ticks": 1078,
+          "metres": 36.48282557950181
+        },
+        {
+          "target": "01-kitchen",
+          "witnesses": 52,
+          "ticks": 1088,
+          "metres": 36.8211589128491
+        }
+      ],
+      "controls": [
+        {
+          "target": "01-alcove",
+          "closed": "entry-building",
+          "contact_m": 0.3000999999999294,
+          "tick": 298
+        },
+        {
+          "target": "01-alcove",
+          "closed": "01-living",
+          "contact_m": 0.3000999999999294,
+          "tick": 925
+        },
+        {
+          "target": "01-kitchen",
+          "closed": "entry-building",
+          "contact_m": 0.3000999999999294,
+          "tick": 298
+        },
+        {
+          "target": "01-kitchen",
+          "closed": "01-kitchen",
+          "contact_m": 0.30009999999998627,
+          "tick": 1090
+        }
+      ]
+    },
+    {
+      "parcel": "69e4affc1e3686aba5d024f680795b27bf32b9a507d3d94cc279651b42d342bf",
+      "sha256_base": "2056abee0129d85087ca5ee0b110bcd67219a17a0577b0f6bacf92b4c55dc4a8",
+      "sha256_house": "84b9e898445bd5bbc275f447b51ffa0de058308606b7ab5d5ab9d673696756a2",
+      "sha256_native_with_lf": "e006ce5ce298193de01992e99d4a8c8a285381ef7221039a22798617a030e452",
+      "sha256_wasm_result_no_lf": "112d88aa40fcb7584a0fab5f82914f1cfccd83b4a788cc0a56ab12a4dd061240",
+      "invalid_packets_rejected": 9,
+      "wasm_replay_byte_identical": true,
+      "source_prisms": 499,
+      "retained": 205,
+      "removed": 4,
+      "routes": [
+        {
+          "target": "01-wet-room",
+          "witnesses": 52,
+          "ticks": 1151,
+          "metres": 38.95453823949515
+        },
+        {
+          "target": "01-kitchen",
+          "witnesses": 52,
+          "ticks": 1254,
+          "metres": 42.4393715728204
+        }
+      ],
+      "controls": [
+        {
+          "target": "01-wet-room",
+          "closed": "entry-building",
+          "contact_m": 0.3000999999999294,
+          "tick": 342
+        },
+        {
+          "target": "01-wet-room",
+          "closed": "01-wet-room",
+          "contact_m": 0.3000999999999294,
+          "tick": 1153
+        },
+        {
+          "target": "01-kitchen",
+          "closed": "entry-building",
+          "contact_m": 0.3000999999999294,
+          "tick": 342
+        },
+        {
+          "target": "01-kitchen",
+          "closed": "01-kitchen",
+          "contact_m": 0.3000999999999294,
+          "tick": 1256
+        }
+      ]
+    }
+  ]
+}
