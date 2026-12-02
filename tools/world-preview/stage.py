@@ -6,7 +6,9 @@ PLAN="5196d6ca2249ca3218e3f59906842aea7898468a5e82b8b429c072c299a0b5b1"
 PINS={
  "world":(15550447795,"e79beed79dbd7f0f5860160147e725444d0030b35315b3565ea49290e097bf83"),
  "route":(15551618915,"b05734ba2a207e42fcccf5bbffa46a4f14cf4ada993681d2f59a7ea2ab236c2e"),
- "render":(15544121212,"fb01779eaf6d785e8958956eb1db43eab33e9ea9c592c2cd349cb77aa437c34c")}
+ "render":(15544121212,"fb01779eaf6d785e8958956eb1db43eab33e9ea9c592c2cd349cb77aa437c34c"),
+ "terrain-preview":(15554381387,"88e67ca490dac5ecadb331eae7de5ee4cb67c7888d5b869a02b2a2198df346b6"),
+ "history-preview":(15554306207,"0b1e3c6acba3543a9ebc4d303b9147a9d02e081083548eebb93ec20d2069b934")}
 HERE=Path(__file__).resolve().parent
 def sha(b):return hashlib.sha256(b).hexdigest()
 def dump(p,v):p.write_text(json.dumps(v,indent=2)+"\n")
@@ -30,6 +32,7 @@ def main():
     before={p.relative_to(site).as_posix():sha(p.read_bytes()) for p in site.rglob("*") if p.is_file()}
     out.mkdir(parents=True,exist_ok=False)
     w=archive(root,"world");route=archive(root,"route");render=archive(root,"render")
+    tp=archive(root,"terrain-preview");hp=archive(root,"history-preview")
     hashes=json.loads(w.read("hashes.json"));assert len(hashes)==220
     for name,h in hashes.items():assert sha(w.read(name))==h,name
     assert route.read("source.txt").decode().strip()=="4ac9fbedb9dda0d44d030525a0b390267f3db0e2"
@@ -37,7 +40,30 @@ def main():
     def take(z,name,dest):
         p=out/dest;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(z.read(name))
     for name in w.namelist():
-        if name.startswith(("terrain/","history/")) and "/diagnostics/" not in name and not name.endswith("/"):take(w,name,name)
+        if name.startswith(("terrain/","history/")) and "/diagnostics/" not in name and not name.endswith("/"):
+            first,rest=name.split("/",1);take(w,name,first+"-original/"+rest)
+    # Copy complete independently tested A03/A04 packages, including source
+    # bytes and receipts. Check same-world provenance and exact canonical inputs.
+    terrain_receipt=json.loads(tp.read("SHA256SUMS.json"))
+    assert len(terrain_receipt)==36 and set(terrain_receipt)==set(tp.namelist())-{"SHA256SUMS.json"}
+    for n,h in terrain_receipt.items():assert sha(tp.read(n))==h,n
+    history_receipt={}
+    for line in hp.read("SHA256SUMS.preview").decode().splitlines():
+        h,n=line.split(None,1);n=n.removeprefix("./")
+        assert n not in history_receipt;history_receipt[n]=h
+    assert len(history_receipt)==90 and set(history_receipt)==set(hp.namelist())-{"SHA256SUMS.preview"}
+    for n,h in history_receipt.items():assert sha(hp.read(n))==h,n
+    assert json.loads(tp.read("preview-receipt.json"))["world"]==WORLD
+    assert json.loads(hp.read("provenance.json"))["world"]==WORLD
+    assert tp.read("source/genesis/manifest.bin")==hp.read("source/manifest.bin")==w.read("building/manifest.bin")
+    assert tp.read("source/history/selected-parcel.bin")==hp.read("source/selected-parcel.bin")==w.read("history/selected-parcel.bin")
+    for region in ("west","east"):
+        for layer in (0,1):
+            n=f"terrain/{region}-{layer}.bin";assert tp.read("source/"+n)==w.read(n)
+    for n in ("history.json","handoff.json","records.json"):
+        assert hp.read("source/"+n)==w.read("history/"+n),n
+    for z,folder in [(tp,"terrain"),(hp,"history")]:
+        for n in z.namelist():take(z,n,folder+"/"+n)
         if name.startswith("building/") and not name.endswith("/"):take(w,name,name)
     for name in ["native/a07-trace.csv","native/contact-events.csv","native/route-status.txt","native/renderer-sources-native.json","parity-cpu-diagnostic.json"]:
         take(route,name,"route/"+name)

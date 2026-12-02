@@ -46,9 +46,15 @@ try:
    audit=p.evaluate("PREVIEW.gpu()");assert audit==p.evaluate("PREVIEW.audit"),"GPU bytes changed in inspection"
    assert not errors,errors
    (out/(name+"-gpu.json")).write_text(json.dumps(audit,indent=2))
-   p.goto(url+"terrain/");p.wait_for_function("document.body.dataset.ready==='true'");p.select_option("#layer","water");p.select_option("#layer","height");p.screenshot(path=str(out/(name+"-terrain.png")))
-   p.goto(url+"terrain/engineering.html");p.wait_for_function("document.body.dataset.ready==='true'");p.select_option("#layer","surface");p.select_option("#layer","delta");p.screenshot(path=str(out/(name+"-engineering.png")))
-   p.goto(url+"history/");p.wait_for_function("document.querySelectorAll('#eras button').length===7");p.click("#s1-parcel");p.wait_for_function("document.querySelector('#epoch').value==='6'");p.screenshot(path=str(out/(name+"-history.png")))
+   p.goto(url+"terrain/");p.wait_for_function("window.preview?.snapshot().world === '"+receipt["worldId"]+"'")
+   p.click('[data-layer="water"]');p.click('[data-layer="height"]');p.click('[data-surface="1"]');p.screenshot(path=str(out/(name+"-terrain.png")))
+   p.click("#parcel");p.click('[data-layer="delta"]');assert p.evaluate("preview.snapshot().delta[2]")==45
+   p.screenshot(path=str(out/(name+"-engineering.png")))
+   p.goto(url+"history/");p.wait_for_function("document.querySelectorAll('#eras button').length===7")
+   assert receipt["worldId"] in p.locator("#world").inner_text()
+   p.click('#eras button[data-epoch="0"]');p.click("#selected");p.wait_for_function("document.querySelector('#epoch').value==='6'")
+   assert p.locator("#dag [data-event]").count()==38 and p.locator("#dag [data-edge]").count()==47
+   p.click("#natural");p.click("#surface");p.click("#delta");p.screenshot(path=str(out/(name+"-history.png")))
    assert not errors,errors
    browser.close()
    print(name,"PASS: exact GPU audit, camera, facade, floor, walls, portals, stairs, terrain/history")
