@@ -98,7 +98,13 @@ def run(args):
                         assert len(trail)>2 and all(abs(p["feet"][1]-q["feet"][1])<=22*(q["tick"]-p["tick"]) for p,q in zip(trail,trail[1:]))
                     assert after["tick"]>before["tick"] and after["engine"]["frames"]>before["engine"]["frames"]
                     assert after["engine"]["recoveries"]=="0" and after["engine"]["grounded"]
-                    assert after["engine"]["visibleRawParcels"]
+                    if name!="core":
+                        assert math.dist(before["feet"],after["feet"])<700
+                        assert target in after["engine"]["visibleRawParcels"]
+                        assert after["feet"][2]>before["feet"][2]
+                        if name=="civic":assert after["feet"][0]>before["feet"][0]
+                    else:
+                        page.wait_for_function("STRATA_S1_QA().engine.visibleRawParcels.length>0",timeout=12000)
                     assert all(r.startswith(origin) or r.startswith("blob:") for r in requests),requests
                     legacy={"/scene.json","/history.json","/city-catalog.json","/release-atlas.json","/strata-score.wav"}
                     assert not any(urlsplit(r).path in legacy or "/city-buildings/" in r or "/successor-input/agc2/" in r for r in requests),requests
