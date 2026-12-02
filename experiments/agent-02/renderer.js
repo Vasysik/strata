@@ -9,6 +9,14 @@ const $=id=>fixture?document.getElementById(id):null;
 let canvas=initialCanvas, backend, wasm, verts, sky, raf, paused=false, elapsed=0, previous, chunks=[];
 let manifest=null, atlas=null, externalCamera=null, anchor=null, sceneHashes=[], stopped=false, updating=false, disposed=false;
 const landscape=options.landscape===true&&!fixture;
+// Independent visual residency. Never part of the near/physics transaction.
+const horizonEnabled=options.cityHorizon===true&&!fixture;
+const visual=new Map(),visualPending=new Set();
+let visualBytes=0,visualPeakBytes=0,visualLoads=0,visualEvictions=0;
+const VISUAL_LIMIT=40_000_000,VISUAL_COUNT=240;
+const rangeKey=c=>c.kind===4?"mesh:"+c.meshHash:c.kind===10?"tile:"+c.sourceHash:"road:"+c.terrainHash;
+const visualStats=()=>({enabled:horizonEnabled,resident:visual.size,meshBytes:visualBytes,textureBytes:backend?.visualTextureBytes?.()??0,peakBytes:visualPeakBytes,loads:visualLoads,evictions:visualEvictions,limitBytes:VISUAL_LIMIT,limitResources:VISUAL_COUNT,keys:[...visual.keys()].sort()});
+
 let cachedDraws=null, preparing=false, staged=null, newestGeneration=-1;
 const listeners=new AbortController();
 let free=false, eye=[0,5,45], yaw=0, pitch=0, drag=null;
@@ -45,6 +53,15 @@ function drawList(m){
   const matrix=chunkMatrix(m,c);
   if(matrix&&(query.get("cull")==="off"||visible(matrix,c)))list.push({...c,matrix});
  }
+ if(horizonEnabled){
+  const covered=new Set(chunks.map(rangeKey));
+  for(const resource of visual.values())for(const c of resource.chunks){
+   // During promotion/demotion there is exactly one draw of each original range.
+   if(covered.has(rangeKey(c)))continue;
+   const matrix=chunkMatrix(m,c);
+   if(matrix&&(query.get("cull")==="off"||visible(matrix,c)))list.push({...c,matrix,visualResource:resource});
+  }
+ }
  return list;
 }
 const glVS=`#version 300 es
@@ -75,6 +92,7 @@ vec3 encodeSrgb(vec3 v){v=max(v,vec3(0.));return mix(v*12.92,1.055*pow(v,vec3(1.
 void main(){
  float f=1.-exp(-max(0.,distanceZ)*.012);
  if(landscape>.5)f=1.-exp(-max(0.,distanceZ)*.0045)*(1.-smoothstep(185.,255.,distanceZ));
+ if(landscape>1.5)f=1.-exp(-max(0.,distanceZ)*.0016)*(1.-smoothstep(520.,740.,distanceZ));
  if(material==0){
   float g=floor(mix(gray,sky,f)*31.+.5)/31.;color=vec4(g,g,g,1.);return;
  }
@@ -139,7 +157,7 @@ function webgl(){
  if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
  gl.useProgram(prog);const vp=gl.getUniformLocation(prog,"vp"), phase=gl.getUniformLocation(prog,"uvPhase");
  gl.uniform1f(gl.getUniformLocation(prog,"sky"),sky);
- gl.uniform1f(gl.getUniformLocation(prog,"landscape"),landscape?1:0);
+ gl.uniform1f(gl.getUniformLocation(prog,"landscape"),horizonEnabled?2:landscape?1:0);
  gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LESS);gl.clearDepth(1);gl.clearColor(sky,sky,sky,1);
  function upload(data){
   const vao=gl.createVertexArray(),buf=gl.createBuffer();
@@ -151,6 +169,7 @@ function webgl(){
   return {vao,buf,count:data.length/7};
  }
  let batch, textures=[], activePages=[];
+ const visualTextures=new Map();
  function bindTextures(set){for(let i=0;i<set.length;i++){gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,set[i]);}}
  const atlasPages=a=>[a,...(a?.pages??[])];
  function equalPage(a,b){return !!a&&!!b&&a.row===b.row&&a.albedo.every((v,i)=>v===b.albedo[i])&&a.roughness.every((v,i)=>v===b.roughness[i]);}
@@ -191,6 +210,39 @@ function webgl(){
  }
  function replace(data,nextChunks,nextAtlas){const stage=prepare(data,nextChunks,nextAtlas);try{commit(stage);}catch(e){release(stage);throw e;}}
  replace(verts,chunks,atlas);
+ // Separate immutable resource buffers. Texture pairs shared by exact content,
+ // including the single terrain page. All readback is from actual GL objects.
+ function visualTextureKey(page){return page.albedoSha256+":"+page.roughnessSha256+":"+page.row;}
+ function visualTextureBytes(){return visualTextures.size*416160;}
+ function visualAdditionalBytes(page){return visualTextures.has(visualTextureKey(page))?0:416160;}
+ function acquireVisualTexture(page){
+  const key=visualTextureKey(page);
+  let item=visualTextures.get(key);
+  if(item){item.refs++;return item;}
+  const pair=[];
+  try{
+   for(const [unit,internal,fmt,raw] of [[0,gl.RGBA8,gl.RGBA,page.albedo],[1,gl.R8,gl.RED,page.roughness]]){
+    const t=gl.createTexture();pair.push(t);gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,t);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+    gl.texImage2D(gl.TEXTURE_2D,0,internal,408,204,0,fmt,gl.UNSIGNED_BYTE,raw);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+   }
+   if(gl.getError()!==gl.NO_ERROR||gl.isContextLost())throw Error("Visual texture allocation failed");
+   item={key,pair,refs:1,row:page.row};visualTextures.set(key,item);return item;
+  }catch(e){deletePair(pair);throw e;}finally{bindTextures(textures);}
+ }
+ function releaseVisualTexture(item){if(--item.refs===0){deletePair(item.pair);visualTextures.delete(item.key);}}
+ function uploadVisual(projection,page){
+  const item=acquireVisualTexture(page);
+  let mesh;
+  try{
+   mesh=upload(projection.verts);
+   if(gl.getError()!==gl.NO_ERROR||gl.isContextLost())throw Error("Visual buffer allocation failed");
+   return {batch:mesh,texture:item,bytes:projection.verts.byteLength,atlas:page,pages:[item.pair]};
+  }catch(e){if(mesh){gl.deleteBuffer(mesh.buf);gl.deleteVertexArray(mesh.vao);}releaseVisualTexture(item);throw e;}
+  finally{gl.bindVertexArray(batch.vao);bindTextures(textures);}
+ }
+ function releaseVisual(resource){gl.deleteBuffer(resource.batch.buf);gl.deleteVertexArray(resource.batch.vao);releaseVisualTexture(resource.texture);}
  function draw(m,b=null){
   gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   if(b){
@@ -198,10 +250,14 @@ function webgl(){
    return;
   }
   gl.bindVertexArray(batch.vao);
-  let page=-1,road=false;
+  let page=-1,road=false,lastResource=null;
   for(const c of (cachedDraws??drawList(m))){
-   const index=c.materialPage??0;
-   if(index!==page){bindTextures(activePages[index]);gl.uniform1i(gl.getUniformLocation(prog,"atlasRow"),atlasPages(atlas)[index]?.row??0);page=index;}
+   const resource=c.visualResource??null,index=c.materialPage??0;
+   if(resource!==lastResource){gl.bindVertexArray(resource?resource.gpu.batch.vao:batch.vao);page=-1;lastResource=resource;}
+   if(index!==page){
+    bindTextures(resource?resource.gpu.texture.pair:activePages[index]);
+    gl.uniform1i(gl.getUniformLocation(prog,"atlasRow"),resource?resource.gpu.texture.row:atlasPages(atlas)[index]?.row??0);page=index;
+   }
    const isRoad=c.kind==="road";if(isRoad!==road){if(isRoad){gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(-1,-1);}else gl.disable(gl.POLYGON_OFFSET_FILL);road=isRoad;}
    gl.uniformMatrix4fv(vp,false,c.matrix);gl.uniform3fv(phase,c.origin?worldUvPhase(c.origin):[0,0,0]);gl.drawArrays(gl.TRIANGLES,c.first,c.count);
   }
@@ -244,10 +300,10 @@ function webgl(){
   }finally{gl.bindFramebuffer(gl.FRAMEBUFFER,old);gl.deleteFramebuffer(fbo);}
   return {data,albedo:raw[0],roughness:raw[1],pages:Array.from({length:raw.length/2-1},(_,i)=>({albedo:raw[2+i*2],roughness:raw[3+i*2]}))};
  }
- return {name:"WebGL2",draw,replace,prepare,commit,abort:release,readback,resize(){},dispose(){canvas.removeEventListener("webglcontextlost",lost);activePages.forEach(deletePair);gl.deleteBuffer(batch.buf);gl.deleteVertexArray(batch.vao);gl.deleteProgram(prog);}};
+ return {name:"WebGL2",draw,replace,prepare,commit,abort:release,readback,uploadVisual,releaseVisual,visualTextureBytes,visualAdditionalBytes,resize(){},dispose(){canvas.removeEventListener("webglcontextlost",lost);activePages.forEach(deletePair);gl.deleteBuffer(batch.buf);gl.deleteVertexArray(batch.vao);gl.deleteProgram(prog);}};
 }
 async function webgpu(){
- if(atlas?.pages?.length||manifest?.domain)throw Error("Development/multi-page GPU rendering requires WebGL2");
+ if(atlas?.pages?.length||manifest?.domain||horizonEnabled)throw Error("Development/multi-page GPU rendering requires WebGL2");
  if(!navigator.gpu)throw Error("WebGPU API unavailable");
  const adapter=await navigator.gpu.requestAdapter();
  if(!adapter)throw Error("WebGPU adapter unavailable");
@@ -385,7 +441,7 @@ function frame(now){
   else{
    if(!externalCamera)return;
    anchor=externalCamera.eyeCm;
-   ptr=wasm.free_camera_ptr(0,0,0,externalCamera.yawCd*Math.PI/18000,externalCamera.pitchCd*Math.PI/18000,aspect);
+   ptr=horizonEnabled?wasm.city_camera_ptr(externalCamera.yawCd*Math.PI/18000,externalCamera.pitchCd*Math.PI/18000,aspect):wasm.free_camera_ptr(0,0,0,externalCamera.yawCd*Math.PI/18000,externalCamera.pitchCd*Math.PI/18000,aspect);
   }
   const matrix=new Float32Array(wasm.memory.buffer,ptr,16);
   cachedDraws=drawList(matrix);
@@ -398,7 +454,8 @@ function frame(now){
   const visible=cachedDraws??drawList(matrix);
   state.frames++;state.drawCalls=visible.length;
   state.triangles=visible.reduce((n,c)=>n+c.count/3,0);
-  state.totalChunks=chunks.length;state.culledChunks=chunks.length-visible.length;
+  state.totalChunks=chunks.length+(horizonEnabled?[...visual.values()].reduce((n,r)=>n+r.chunks.filter(c=>!chunks.some(b=>rangeKey(b)===rangeKey(c))).length,0):0);state.culledChunks=state.totalChunks-visible.length;
+  if(horizonEnabled)state.horizon={...visualStats(),drawCalls:visible.filter(c=>c.visualResource).length,visiblePlans:[...new Set(visible.filter(c=>c.kind===4).map(c=>c.sourceHash))].sort(),visibleFarPlans:[...new Set(visible.filter(c=>c.kind===4&&c.visualResource).map(c=>c.sourceHash))].sort(),visibleTerrain:visible.filter(c=>c.kind===10).length};
   state.gpuMeshBytes=verts.byteLength;state.gpuAtlasBytes=atlas?[atlas,...(atlas.pages??[])].reduce((n,a)=>n+a.albedo.byteLength+a.roughness.byteLength,0):0;
   state.camera=fixture?(free?[...eye]:null):externalCamera.eyeCm.map(String);
   state.worldId=manifest?.domain?null:manifest?.worldId??null;if(manifest?.domain){state.contextId=manifest.contextId;state.canonicalWorld=false;}state.sourceHashes=sceneHashes.slice();
@@ -548,9 +605,69 @@ const install=next=>{
  cachedDraws=null;
  state.sceneRevision=(state.sceneRevision??0)+1;
 };
+async function verifyVisualReadback(projection,gpu,expected,raw){
+ const proof=[];
+ const v=new Uint8Array(projection.verts.buffer);
+ if(await sha(raw.data)!==await sha(v)||await sha(raw.albedo)!==gpu.atlas.albedoSha256||await sha(raw.roughness)!==gpu.atlas.roughnessSha256)throw Error("Visual GPU bytes differ");
+ const by=new Map(expected.map(x=>[x.hash,x]));
+ for(const c of projection.chunks){
+  const hash=await sha(raw.data.subarray(c.first*28,(c.first+c.count)*28));
+  if(c.kind===4){
+   const e=by.get(c.meshHash);
+   if(!e||e.part!=="exterior"||e.sourceHash!==c.sourceHash||e.count!==c.count||e.gpuSha256!==hash||JSON.stringify(e.origin)!==JSON.stringify(c.origin.map(String))||e.chunk!==c.chunk.join(","))throw Error("Independent exterior GPU range mismatch");
+   const materials={};const d=new DataView(raw.data.buffer,raw.data.byteOffset+c.first*28,c.count*28);
+   for(let j=24;j<d.byteLength;j+=28){const m=d.getFloat32(j,true);materials[m]=(materials[m]??0)+1;}
+   if(JSON.stringify(Object.entries(materials).sort())!==JSON.stringify(Object.entries(e.materials).sort()))throw Error("Exterior material histogram mismatch");
+   by.delete(c.meshHash);
+  }
+  proof.push({kind:c.kind,sourceHash:c.sourceHash,meshHash:c.meshHash??null,terrainHash:c.terrainHash??null,origin:c.origin.map(String),count:c.count,sha256:hash,part:c.part??null,lod:c.kind===4?"exterior-only":"source-terrain"});
+ }
+ if(by.size)throw Error("Missing exterior GPU range");
+ return proof;
+}
 const api={
  get canvas(){return canvas;},
  getStats(){return structuredClone(state);},
+ // A10 supplies exact source records and its independently verified A05
+ // range catalogue. Never call this API to admit collisions or player poses.
+ async putVisual(key,spec,expected=[],signal){
+  if(!horizonEnabled||!manifest?.domain||!backend?.uploadVisual||disposed||!state.ready)throw Error("Visual DEV layer unavailable");
+  if(typeof key!=="string"||key.length>100||visual.has(key)||visualPending.size||!Array.isArray(expected)||spec.records.length>16||spec.records.some(r=>r.near!==false||(r.kind!==10&&!(r.kind===6&&r.schema===2&&r.part==="exterior"))))throw Error("Invalid visual resource");
+  const target=backend;visualPending.add(key);let gpu;
+  const guard=()=>{signal?.throwIfAborted();if(disposed||target!==backend||!state.ready)throw Error("Visual backend changed");};
+  try{
+   guard();
+   const projection=await projectScene(wasm,spec);guard();
+   if(projection.manifest.contextId!==manifest.contextId||projection.manifest.terrainWorldId!==manifest.terrainWorldId||projection.chunks.some(c=>c.near!==false))throw Error("Visual context mismatch");
+   const page=projection.atlas.pages?.[0]??projection.atlas;
+   if((projection.atlas.pages?.length??0)>1||visual.size>=VISUAL_COUNT||visualBytes+target.visualTextureBytes()+target.visualAdditionalBytes(page)+projection.verts.byteLength>VISUAL_LIMIT)throw Error("Visual residency budget");
+   gpu=target.uploadVisual(projection,page);
+   const proof=await verifyVisualReadback(projection,gpu,expected,target.readback(gpu));guard();
+   const resident={gpu,chunks:projection.chunks,proof,meshBytes:projection.verts.byteLength,atlasSha256:[page.albedoSha256,page.roughnessSha256]};
+   visual.set(key,resident);visualBytes+=resident.meshBytes;visualLoads++;gpu=null;
+   visualPeakBytes=Math.max(visualPeakBytes,visualBytes+target.visualTextureBytes());cachedDraws=null;
+   return structuredClone(proof);
+  }finally{if(gpu)target.releaseVisual(gpu);visualPending.delete(key);}
+ },
+ evictVisual(key){
+  const r=visual.get(key);if(!r)return false;
+  backend.releaseVisual(r.gpu);visual.delete(key);visualBytes-=r.meshBytes;visualEvictions++;cachedDraws=null;return true;
+ },
+ visualStats,
+ // Readback the live visual resources, with their own noncanonical catalogue.
+ async auditVisual(){
+  if(!horizonEnabled||!backend?.readback||disposed)throw Error("Visual audit unavailable");
+  const target=backend,rows=[...visual.entries()],out=[];
+  for(const [key,r] of rows){
+   const raw=target.readback(r.gpu);
+   if(await sha(raw.albedo)!==r.atlasSha256[0]||await sha(raw.roughness)!==r.atlasSha256[1])throw Error("Resident visual texture changed");
+   for(const [i,c] of r.chunks.entries())if(await sha(raw.data.subarray(c.first*28,(c.first+c.count)*28))!==r.proof[i].sha256)throw Error("Resident visual range changed");
+   if(visual.get(key)!==r||target!==backend)throw Error("Stale visual audit");
+   out.push({key,ranges:structuredClone(r.proof),atlasSha256:r.atlasSha256.slice()});
+  }
+  if(rows.length!==visual.size)throw Error("Stale visual audit");
+  return {domain:"DEV-CITY-v1-visual-only",contextId:manifest.contextId,terrainWorldId:manifest.terrainWorldId,...visualStats(),resources:out};
+ },
  async auditGpu(){
   if(fixture||disposed||updating||!state.ready||!backend?.readback)throw Error("Actual GPU audit unavailable on this backend");
   const target=backend, revision=state.sceneRevision??0;
@@ -619,7 +736,7 @@ const api={
   }finally{updating=false;previous=undefined;if(!stopped&&!disposed&&state.ready)raf=requestAnimationFrame(frame);}
  },
  dispose(){
-  if(disposed)return;disposed=true;stopped=true;state.ready=false;cancelAnimationFrame(raf);listeners.abort();if(staged){staged.target.abort(staged.gpu);staged=null;}backend?.dispose();backend=null;
+  if(disposed)return;disposed=true;stopped=true;state.ready=false;cancelAnimationFrame(raf);listeners.abort();if(staged){staged.target.abort(staged.gpu);staged=null;}for(const r of visual.values())backend?.releaseVisual(r.gpu);visual.clear();visualBytes=0;backend?.dispose();backend=null;
  }
 };
 try{await start();if(!state.ready)throw Error(state.error??"Renderer unavailable");return api;}
