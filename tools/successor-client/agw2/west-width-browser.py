@@ -86,6 +86,9 @@ with sync_playwright() as pw:
   f=connector['authored_fragments_in_visit_order'][i];mark(f['from']+'-to-'+f['to'])
   for x,z,y in f['exact_c1_ground_waypoints_xzy_cm']:go(x,z)
  try:
+  page.add_init_script("""(() => {const t=window.AGW2gl={readPixels:0,getBufferSubData:0,texImage2D:0};
+   for(const k of Object.keys(t)){const p=WebGL2RenderingContext.prototype,old=p[k];p[k]=function(...a){t[k]++;return old.apply(this,a);};}
+  })()""")
   page.goto(a.url+'?world=dev-successor&qa=1')
   page.wait_for_function("STRATA_S1_QA().ready||!!document.querySelector('#error').textContent",timeout=120000)
   assert snap()['ready'],page.locator('#error').text_content();audit('west-start',-11)
@@ -93,7 +96,14 @@ with sync_playwright() as pw:
   page.locator('#settings-form button[type=submit], #settings-form button:not([type])').last.click()
   page.locator('#play').click();page.wait_for_function('STRATA_S1_QA().playing && STRATA_S1_QA().feet && STRATA_S1_QA().engine.frames>3')
   page.evaluate("""() => {const s={phase:'begin',rows:[]};window.AGW2perf=s;let last=0;const f=t=>{if(last&&s.rows.length<170000)s.rows.push([s.phase,t-last]);last=t;requestAnimationFrame(f)};requestAnimationFrame(f)}""")
-  start=snap();mark('start-exterior-close')
+  start=snap();mark('08da-approach-neutral-regression')
+  gl=page.evaluate('({...window.AGW2gl})')
+  for i in range(3):
+   go(-99140,51249,8);go(-99067,51249,8);page.wait_for_timeout(190)
+  approach_end=page.evaluate('({...window.AGW2gl})')
+  assert approach_end==gl and not stream()['transfers'] and stream()['requested'] is None and stream()['prepared'] is None,(gl,approach_end,stream())
+  dump('08da-approach-regression',{'ordinaryStops':3,'noNeighborGLChurn':True,'oldPoseRetainedDuringStops':True,'callsDuring':{k:approach_end[k]-gl[k] for k in gl}})
+  mark('start-exterior-close')
   go(-99120,51249,8);go(-99120,51341,5);feet=snap()['feet'];orient(math.atan2(-99113.84-feet[0],-(51198-feet[2])))
   page.locator('#physical-door').wait_for(state='visible');assert page.locator('#physical-door').is_enabled()
   page.keyboard.press('e');page.wait_for_function("STRATA_S1_QA().engine.doorNonce===1||document.querySelector('#error').textContent",timeout=25000)
