@@ -96,3 +96,5 @@ jobs:
 # East entry explicitly faces +Z in the existing S1 yaw convention.
 
 # Verify the original exterior weather joint is explicitly included in the GPU source inventory.
+
+# The browser assertion distinguishes numeric C1 range kinds from authored architecture.
