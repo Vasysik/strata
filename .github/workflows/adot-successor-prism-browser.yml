@@ -1,0 +1,133 @@
+name: STRATA exact local prism browser pilot
+on:
+  push:
+    branches:
+      - work/adot-a10-generated-architecture
+    paths:
+      - .github/workflows/adot-successor-prism-browser.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pilot:
+    if: github.repository == 'Vasysik/strata' && github.ref == 'refs/heads/work/adot-a10-generated-architecture'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: client
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 254c0f0c2b244caf951609de2bae41d64c1a32bb
+          path: geometry
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 99419c3a017dae243df506389ba55152fd51e305
+          path: carrier
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 4a19b2cb8b27755450f08aafed6d6e2bdc4a023b
+          path: native-lots
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c1269d67f8a555112b93d0bf8a7d6abf95de389f
+          path: controller
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Fetch and verify exact original artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p staged evidence
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15643351911/zip" > legacy.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15641783493/zip" > source47.zip
+          cat <<'HASHES' | sha256sum --check --strict
+          5e3816b12c2d8563587fbe6b7ce82672801df3e1a51531235c0ce2b9a39505a8  legacy.zip
+          1b3d72ae124ba2fb871f1c0491a7fa7917b1568ffc4ce4440e3db254124b4c17  source47.zip
+          HASHES
+          unzip -q legacy.zip 'city/*' -d staged
+      - name: Install pinned Rust and calculate authentic lot assignments
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          cd native-lots
+          terrain=abb22b4b014b0c7b4fa5cf1818a21738b3a61c8d
+          history=1ff6e77ad485a3d9fae6f1e2a154e15536ecf074
+          git fetch origin --depth 1 "$terrain" "$history"
+          mkdir -p crates/strata-terrain/src/successor crates/strata-terrain/examples
+          for p in lib.rs successor.rs successor/water.rs; do
+            git show "$terrain:crates/strata-terrain/src/$p" > "crates/strata-terrain/src/$p"
+          done
+          git show "$history:crates/strata-history/src/organic.rs" > crates/strata-history/src/organic.original.rs
+          python3 tools/metro/instrument_lot_assignments.py organic crates/strata-history/src/organic.original.rs > crates/strata-history/src/organic.rs
+          cp tools/metro/economy.rs crates/strata-terrain/examples/hq_economy.rs
+          python3 tools/metro/instrument_lot_assignments.py metro tools/metro/hq_metro.rs > crates/strata-terrain/examples/hq_metro.rs
+          cargo +1.85.1 run --locked --release -p strata-terrain --example hq_metro -- "$GITHUB_WORKSPACE/lot-output" forward -1 0 economy
+          python3 tools/metro/audit_lot_assignments.py "$GITHUB_WORKSPACE/lot-output"
+          cd "$GITHUB_WORKSPACE"
+          printf '%s  %s\n' 941f6c874369ad999f7a02a90fef3839bad7102dd9eabb970fd5a07a1d3b6e63 lot-output/lot-assignments.tsv | sha256sum --check --strict
+      - name: Compile exact A07 and generate source-bound C1 carrier
+        run: |
+          set -euo pipefail
+          manifest=controller/experiments/agent-07/integration/successor-admission/Cargo.toml
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/a07-target" cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown --manifest-path "$manifest"
+          python3 carrier/tools/metro/export_dev_terrain_c1.py source47.zip -11 4 -8 5 > dev-terrain.json
+          cat <<'HASHES' | sha256sum --check --strict
+          cd6f9a119979f75947fdc41da9b6315ad6c1a9f0333f3ffbc2719b93c826542a  a07-target/wasm32-unknown-unknown/release/strata_a07_successor_admission.wasm
+          67abcc14e7c5dd0af5410b4bb9b2c4c9be74415d70d2fa1733a00898e1721c6c  dev-terrain.json
+          HASHES
+      - name: Stage shared game only for local DEV pilot
+        run: |
+          set -euo pipefail
+          sc=client/tools/successor-client
+          GEN=(python3 "$sc/serve_raw_successor.py" --producer-checkout geometry --archive source47.zip --assignments lot-output/lot-assignments.tsv)
+          "${GEN[@]}" make-pins -1 0 1 \
+            --parcel c57a67343e19b48691399ac880452445a75d65dbdeea74c2c8bf25cda2175dd9 \
+            --parcel 2fdde0a8776593968085d820b3793c52865dcb6dc427e6bb33a60322e6870acb > evidence/raw-pins.json
+          python3 "$sc/stage_successor_entry.py" staged/city pilot --raw-pins evidence/raw-pins.json \
+            --prism-terrain dev-terrain.json --prism-wasm a07-target/wasm32-unknown-unknown/release/strata_a07_successor_admission.wasm \
+            --prism-wasm-sha cd6f9a119979f75947fdc41da9b6315ad6c1a9f0333f3ffbc2719b93c826542a
+      - name: Install real smoke browser
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps "$BROWSER"
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+      - name: Actual WebGL2 readback, Play and keyboard locomotion
+        env:
+          BROWSER: ${{ matrix.browser }}
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
+        run: |
+          set -euo pipefail
+          sc=client/tools/successor-client
+          python3 "$sc/serve_raw_successor.py" --producer-checkout geometry --archive source47.zip --assignments lot-output/lot-assignments.tsv serve pilot evidence/raw-pins.json --port 0 > evidence/server.url 2> evidence/server.log &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..100}; do test ! -s evidence/server.url || break; kill -0 "$pid"; sleep .1; done
+          test -s evidence/server.url
+          xvfb-run -a -s '-screen 0 1600x1000x24' python3 "$sc/successor-prism-browser-smoke.py" "$(head -1 evidence/server.url)" evidence/browser --browser "$BROWSER"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-local-prism-pilot-${{ matrix.browser }}
+          path: evidence
+          if-no-files-found: warn
+          retention-days: 7
