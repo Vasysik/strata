@@ -71,7 +71,7 @@ function readPose(s,p,m){
 }
 
 let run=null, pos=[0,0], generation=0, startupStatus="Disconnected";
-const metrics=()=>({sent:0,received:0,poses:0,rejected:0,rtt:null,rtc:[]});
+const metrics=()=>({sent:0,received:0,poses:0,rejected:0,rtt:null,rtc:[],rtcUnavailable:[]});
 function closePeer(s,id){const p=s.peers.get(id);if(!p)return;s.peers.delete(id);p.e1?.close();p.pc.close();}
 function failPeer(s,p,reason){
   if(run!==s||s.peers.get(p.id)!==p)return;
@@ -333,24 +333,44 @@ setInterval(()=>{
     }
   }
 },200);
+// Select only explicitly chosen pairs; Firefox 141 exposes candidate-pair.selected.
+// Never infer selection from positive bytes, nomination or candidate type.
+function selectedIcePair(stats){
+  const standard=new Map(),legacy=new Map();
+  for(const row of stats.values()){
+    if(row.type==="transport"&&row.selectedCandidatePairId){
+      const pair=stats.get(row.selectedCandidatePairId);
+      if(pair?.type==="candidate-pair")standard.set(pair.id,pair);
+    }
+    if(row.type==="candidate-pair"&&row.selected===true)legacy.set(row.id,row);
+  }
+  if(standard.size===1)return {pair:standard.values().next().value,selection:"transport"};
+  if(standard.size===0&&legacy.size===1)return {pair:legacy.values().next().value,selection:"firefox-selected"};
+  return null;
+}
 // Collect actual selected ICE candidate-pair counters, without candidate IPs.
 let collecting=false;
 setInterval(async()=>{
   const s=run;if(!s||collecting)return;collecting=true;
   try{
-    const rows=[];
+    const rows=[],unavailable=[];
     for(const p of s.peers.values()){
       if(!p.hello)continue;
       try{
         const stats=await p.pc.getStats();
-        let pair=null;
-        for(const v of stats.values())if(v.type==="transport"&&v.selectedCandidatePairId)pair=stats.get(v.selectedCandidatePairId);
-        if(!pair)continue;
-        rows.push({peer:p.id,policy:p.policy,localType:stats.get(pair.localCandidateId)?.candidateType||null,remoteType:stats.get(pair.remoteCandidateId)?.candidateType||null,
+        const chosen=selectedIcePair(stats);
+        if(!chosen){
+          const entries=[...stats.values()];
+          unavailable.push({peer:p.id,transports:entries.filter(v=>v.type==="transport").length,
+            candidatePairs:entries.filter(v=>v.type==="candidate-pair").map(v=>({selected:v.selected===true,nominated:v.nominated===true,state:v.state??null})).slice(0,16)});
+          continue;
+        }
+        const {pair,selection}=chosen;
+        rows.push({peer:p.id,policy:p.policy,selection,localType:stats.get(pair.localCandidateId)?.candidateType||null,remoteType:stats.get(pair.remoteCandidateId)?.candidateType||null,
           bytesSent:pair.bytesSent??null,bytesReceived:pair.bytesReceived??null,rttMs:typeof pair.currentRoundTripTime==="number"?Math.round(pair.currentRoundTripTime*1000):null});
       }catch{}
     }
-    if(run===s)s.stats.rtc=rows;
+    if(run===s){s.stats.rtc=rows;s.stats.rtcUnavailable=unavailable;}
   }finally{collecting=false;}
 },1000);
 function move(x,z){pos=[Math.max(-LIMIT,Math.min(LIMIT,Math.round(x))),Math.max(-LIMIT,Math.min(LIMIT,Math.round(z)))];}
