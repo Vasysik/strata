@@ -1,6 +1,7 @@
 import {openAgc2City} from './successor-agc2-runtime.mjs';
 import {PILOT_CONTEXT,PILOT_WORLD,PILOT_TERRAIN_BODY} from './render/successor-prism-render.mjs';
 import {ensembleCatalog,expectedEnsembleGpu,verifyEnsembleGpuAudit} from './render/successor-ensemble-render.mjs';
+import {STREET_SHA} from './render/successor-ensemble-street.mjs';
 import {exactRead} from './successor-agc2-source.mjs';
 import {openEnsembleSource,verifyEnsembleWindow,ensemblePacket,ENSEMBLE_INDEX,ENSEMBLE_RECEIPT} from './successor-ensemble-source.mjs';
 
@@ -20,10 +21,12 @@ export async function makeEnsembleEntry({pins,pageURL=location.href,fetchAsset=f
  need(pins?.schema==='strata-a10-agc3-ensemble-local-v1'&&pins.terrainSha256===PILOT_TERRAIN_BODY&&
   pins.indexSha256===ENSEMBLE_INDEX&&pins.receiptSha256===ENSEMBLE_RECEIPT&&/^[a-f0-9]{64}$/.test(pins.physicsSha256),
   'AGC3 cannot start without exact City source and independent A07 release digest');
- const [source,physics,engine]=await Promise.all([
+ need(pins.streetSha256===STREET_SHA,"Missing separate road-render-only content pin");
+ const [source,physics,engine,streetBytes]=await Promise.all([
   openEnsembleSource({pins,baseURL:pageURL,fetchAsset}),
   exactRead(new URL('./successor-input/agc3.wasm',url),16*1024*1024,pins.physicsSha256,{fetchAsset}),
-  exactRead(new URL('./render/strata_a02.wasm',url),16*1024*1024,ENGINE_SHA,{fetchAsset})]);
+  exactRead(new URL('./render/strata_a02.wasm',url),16*1024*1024,ENGINE_SHA,{fetchAsset}),
+  exactRead(new URL('./successor-input/street-rational.json',url),32000,STREET_SHA,{fetchAsset})]);
  const start=Object.freeze({stage:ENSEMBLE_STAGE,contextId:PILOT_CONTEXT,sourceWorld:PILOT_WORLD,
   firstWindowParcels:pins.windows[String(entry.west)].count,canonicalWorld:false,E1:false,closedDevelopmentPresence:false});
  let opened=false;
@@ -49,7 +52,7 @@ export async function makeEnsembleEntry({pins,pageURL=location.href,fetchAsset=f
    stage:ENSEMBLE_STAGE,prefix:'a07_ensemble_',startWest:entry.west,spawnCm:entry.spawnCm,initialYaw:entry.yaw,
    async buildInput(input){
     const body=await verifyEnsembleWindow(input,pins);
-    return {body,catalog:ensembleCatalog(body),spec:{successorEnsemble:{input,pins}}};
+    return {body,catalog:ensembleCatalog(body),spec:{successorEnsemble:{input,pins,streetBytes}}};
    },
    packet:(body,rev)=>ensemblePacket(body,rev,pins,entry.code),expectedGpu:expectedEnsembleGpu,verifyGpu:verifyEnsembleGpuAudit
   };

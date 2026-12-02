@@ -51,6 +51,13 @@ def run(args):
                     assert len([b for b in data["batches"] if b["kind"]==10])==tiles
                     raw=[b for b in data["batches"] if b["kind"]=="successor-exterior"]
                     assert len(raw)==lots==len(data["materialPages"])
+                    street=[b for b in data["batches"] if b["kind"]=="road"]
+                    street_triangles=153 if tiles==4 else (177 if lots==22 else 133)
+                    assert sum(b["count"] for b in street)==3*street_triangles
+                    assert data["roadMeshBytes"]==street_triangles*3*28
+                    assert all(b["sourceHash"]=="dfa3e13c9388561d19c2650a3228babb823b96a39a7faf491ba6f841f7b55c1c"
+                               and b["terrainHash"] in data["sourceCatalog"]["tileHashes"].values()
+                               and b["materialPage"]==0 for b in street)
                     assert data["sourceCatalog"]==data["nearSourceCatalog"] and not data["sourceCatalog"]["planHashes"]
                     return {b["parcel"]:b for b in raw}
                 def walk_until(predicate,timeout=40000):
@@ -68,6 +75,7 @@ def run(args):
                         before=snap();still("start-wide")
                         drag(500,748)
                         page.wait_for_function("STRATA_S1_QA().engine.yawCd>=10100 && STRATA_S1_QA().engine.yawCd<=10600",timeout=12000)
+                        still("street-spawn")
                         walk_until("""() => {
                             const q=STRATA_S1_QA();
                             return q.playing && q.engine?.windowWest===-10 && q.feet?.[0]>=-98900;
@@ -82,6 +90,11 @@ def run(args):
                         drag(802,390)
                         page.wait_for_function("STRATA_S1_QA().engine.yawCd>=3600 && STRATA_S1_QA().engine.yawCd<=3900",timeout=12000)
                         still("arrived-wide")
+                        page.mouse.move(636,365);page.mouse.down()
+                        try:page.mouse.move(636,300,steps=8)
+                        finally:page.mouse.up()
+                        page.wait_for_function("STRATA_S1_QA().view?.pitch>=.16",timeout=12000)
+                        still("tall-low-slope")
                     else:
                         local=startup(5,22 if name=="tower" else 4)
                         target=TOWER if name=="tower" else CIVIC
@@ -105,6 +118,7 @@ def run(args):
                         if name=="civic":assert after["feet"][0]>before["feet"][0]
                     else:
                         page.wait_for_function("STRATA_S1_QA().engine.visibleRawParcels.length>0",timeout=12000)
+                    assert len([r for r in requests if r.endswith("/street-rational.json")])==1
                     assert all(r.startswith(origin) or r.startswith("blob:") for r in requests),requests
                     legacy={"/scene.json","/history.json","/city-catalog.json","/release-atlas.json","/strata-score.wav"}
                     assert not any(urlsplit(r).path in legacy or "/city-buildings/" in r or "/successor-input/agc2/" in r for r in requests),requests

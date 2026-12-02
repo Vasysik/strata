@@ -4,7 +4,7 @@ const palette={
  workshop:[[106,91,77],[144,116,97],[59,67,65],[119,116,99],[121,101,84],[107,107,93]],
  public:[[109,105,92],[168,157,137],[69,74,68],[115,116,104],[103,102,90],[131,120,102]],
 };
-const ground=[[103,100,77],[105,108,80],[90,93,76],[105,94,72],[104,96,79],[113,111,85]];
+const ground=[[103,100,77],[105,108,80],[77,77,69],[88,83,72],[104,96,79],[131,122,103]];
 const clamp=x=>Math.min(255,Math.max(0,Math.round(x)));
 const mix=(a,b,t)=>a+(b-a)*t;
 const ease=t=>t*t*(3-2*t);
@@ -39,7 +39,9 @@ async function make(hash,purpose,epoch){
   const u=(U+.5)/64,v=(V+.5)/64, n=noise(u,v,4,j), fine=noise(u,v,12,j+9), grit=dot(U,V,j+21)-.5;
   let tone=(n-.5)*8+(fine-.5)*6+grit*3,c=[0,0,0],r=214;
   if(earth){const s=noise(u,v,7,31),pebble=dot(U,V,42)>.986;
-   tone=(s-.5)*14+(fine-.5)*8+(pebble?14:grit*4);c=[(n-.5)*8,(n-.5)*10,(n-.5)*4];r=242;
+   tone=(s-.5)*14+(fine-.5)*8+(pebble?14:grit*4);
+   if(j===2||j===3){const patch=noise(u,v,3,73);tone+=(patch>.67?-13:0)+(patch<.27?10:0);}
+   if(j===5&&edge(v)<.021)tone-=22;c=[(n-.5)*8,(n-.5)*10,(n-.5)*4];r=242;
   }else if(j===0||j===4){
    const damp=noise(u,v,4,43)*noise(u,v,13,44);
    tone-=damp*(j===4?33:19);c=[-damp*4,damp*4,-damp*9];r=230-damp*38;

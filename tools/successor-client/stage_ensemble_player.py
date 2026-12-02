@@ -34,7 +34,8 @@ def stage_projection(out):
     src=one(src,"Object.hasOwn(MATERIAL_ID,tag)","Object.hasOwn(materialId,tag)")
     src=one(src,"...n,MATERIAL_ID[tag]","...n,materialId[tag]")
     prism.write_text(src)
-    shutil.copyfile(HERE/"successor-ensemble-render.mjs",out/"render/successor-ensemble-render.mjs")
+    for name in ("successor-ensemble-render.mjs","successor-ensemble-street.mjs"):
+        shutil.copyfile(HERE/name,out/"render"/name)
 
 def build(legacy,out,terrain,index,receipt,wasm,wasm_sha):
     import re
@@ -54,7 +55,7 @@ def build(legacy,out,terrain,index,receipt,wasm,wasm_sha):
                       (receipt,"agc3-ensemble-receipt.json"),(wasm,"agc3.wasm")):
         shutil.copyfile(path,source/name)
     pins={"schema":"strata-a10-agc3-ensemble-local-v1","indexSha256":INDEX_SHA,"receiptSha256":STYLE_SHA,
-          "terrainSha256":PRISM_TERRAIN_SHA,"physicsSha256":wasm_sha,"windows":WINDOWS}
+          "terrainSha256":PRISM_TERRAIN_SHA,"physicsSha256":wasm_sha,"streetSha256":"dfa3e13c9388561d19c2650a3228babb823b96a39a7faf491ba6f841f7b55c1c","windows":WINDOWS}
     (out/"ensemble-pins.mjs").write_text("export const ensemblePins="+json.dumps(pins,sort_keys=True)+";\n")
     entry=out/"successor-entry.mjs"
     src="import {ensemblePins} from './ensemble-pins.mjs';\n"+entry.read_text()

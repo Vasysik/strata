@@ -98,7 +98,7 @@ uniform int artKind;uniform float baseHeight;""")
   gl.uniform1i(artKind,0);
   gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);""")
     ren=one(ren, "   gl.uniformMatrix4fv(vp,false,c.matrix);gl.uniform3fv(phase,c.origin?worldUvPhase(c.origin):[0,0,0]);", """   if(weather){
-    gl.uniform1i(artKind,c.kind===10?1:c.kind==="successor-exterior"?2:0);
+    gl.uniform1i(artKind,c.kind===10?1:c.kind==="successor-exterior"?2:c.kind==="road"?3:0);
     gl.uniform3fv(artOrigin,c.origin?c.origin.map(v=>Number(v)*.01):[0,0,0]);
     gl.uniform1f(baseHeight,c.min?.[1]??0);
    }

@@ -1,6 +1,7 @@
 // Source-bound visual meshes for the separately admitted AGC3 DEV window.
 import {verifyEnsembleWindow} from '../successor-ensemble-source.mjs';
 import {PILOT_CONTEXT,PILOT_WORLD,PILOT_TERRAIN_BODY,exterior,expectedPilotGpu} from './successor-prism-render.mjs';
+import {stageStreet,STREET_SHA} from './successor-ensemble-street.mjs';
 import {weatherPage} from './successor-agc2-weather.mjs';
 export const ENSEMBLE_RENDER='DEV-PRISM-ENSEMBLE-v1';
 const materialIds=Object.freeze({
@@ -18,7 +19,7 @@ export function ensembleCatalog({tiles,buildings}){
   tileHashes:Object.fromEntries(tiles.map(t=>[t.key,t.sourceHash])),rawHashes:buildings.map(p=>p.sourceHash).sort()};
 }
 export async function projectEnsemble(w,spec,projectTerrain){
- const {input,pins}=spec.successorEnsemble;
+ const {input,pins,streetBytes}=spec.successorEnsemble;
  const {manifest,tiles,buildings}=await verifyEnsembleWindow(input,pins);
  const atlas={...await weatherPage(PILOT_TERRAIN_BODY),worldId:PILOT_WORLD,terrainWorldId:PILOT_WORLD,scope:'terrain-v1',
   sourceHashes:[],provenanceSha256:PILOT_TERRAIN_BODY};
@@ -35,6 +36,18 @@ export async function projectEnsemble(w,spec,projectTerrain){
    sourceHash,parcel,near:true,materialPage:pages.length,domain:ENSEMBLE_RENDER,type});
   pieces.push(data);size+=data.length;
  }
+ if(streetBytes){
+  const groups=await stageStreet(streetBytes,ground,tiles);
+  for(const {tile,data,origin} of groups){
+   const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+   for(let i=0;i<data.length;i+=7)for(let j=0;j<3;j++){
+    min[j]=Math.min(min[j],data[i+j]);max[j]=Math.max(max[j],data[i+j]);
+   }
+   ranges.push({slot:ranges.length,first:size/7,count:data.length/7,origin,min,max,kind:'road',
+    sourceHash:STREET_SHA,terrainHash:tile.sourceHash,materialPage:0,near:true,domain:'DEV-PRISM-ENSEMBLE-STREET-v1'});
+   pieces.push(data);size+=data.length;
+  }
+ }
  need(pages.length===buildings.length&&pages.length<=32&&size*4<=8*1024*1024,'AGC3 bounded GPU working set');
  const verts=new Float32Array(size);let off=0;
  for(const p of pieces){verts.set(p,off);off+=p.length;}
@@ -48,4 +61,10 @@ export function verifyEnsembleGpuAudit(a,expected,catalog){
  for(const k of Object.keys(expected))need(same(a[k],expected[k]),'AGC3 GPU bytes differ: '+k);
  need(same(a.sourceCatalog,catalog)&&same(a.nearSourceCatalog,catalog),'AGC3 GPU/physics source inventory mismatch');
 }
-export const expectedEnsembleGpu=expectedPilotGpu;
+export async function expectedEnsembleGpu(projection){
+ const base=await expectedPilotGpu(projection);
+ for(const [i,c] of projection.chunks.entries())if(c.kind==='road'){
+  Object.assign(base.batches[i],{domain:c.domain,terrainHash:c.terrainHash,materialPage:0});
+ }
+ return base;
+}

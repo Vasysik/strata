@@ -16,6 +16,37 @@ BASELINE_SHA="954d2031edcb4b38227626eec90b88a67a54b39185eef68eb6c2babfa76ff7da"
 CONTENT_SHA="76734aac37c87b6f3a56d96c907fbb581a3850a9e26055889c32750d5e2638c6"
 ROUTE=re.compile(r"/successor-input/agc3/([0-9a-f]{64})\.json")
 MAX_RESPONSE=512*1024
+STREET_COMMIT="76394658396ec3325e43446f6f990aaee11c44f3"
+STREET_SHA="dfa3e13c9388561d19c2650a3228babb823b96a39a7faf491ba6f841f7b55c1c"
+STREET_PATH="/successor-input/street-rational.json"
+
+def open_street(checkout, source_path, assignments_path):
+    def git(*args):
+        return subprocess.check_output(["git","-C",str(checkout),*args],text=True).strip()
+    require(git("rev-parse","HEAD")==STREET_COMMIT and
+            not git("status","--porcelain","--untracked-files=all","--","tools/metro"),
+            "Require exact clean official City source candidate for unengineered road layer")
+    metro=checkout/"tools/metro"
+    raw=read_bounded(source_path,32*1024*1024)
+    tsv=read_bounded(assignments_path,4*1024*1024)
+    prior=read_bounded(metro/"agc2-cluster-index.json",32*1024)
+    mod=None
+    result=None
+    def load():
+        nonlocal mod,result
+        if result is None:
+            sys.path.insert(0,str(metro))
+            try:
+                mod=importlib.import_module("export_dev_rational_street")
+                package=mod.build(raw,tsv,prior)
+                content=mod.canonical(package)
+            finally:
+                sys.path.pop(0)
+            require(len(content)==17928 and sha(content)==STREET_SHA and package["has_new_collision"] is False,
+                    "Exact natural road overlay independently rejected")
+            result=content
+        return result
+    return load
 
 def open_source(checkout, source_path, assignments_path, index_path):
     def git(*args):
@@ -66,11 +97,13 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     for n in ("root","producer","source","assignments","index"):
         p.add_argument(n,type=Path)
+    p.add_argument("--street-producer",type=Path,required=False)
     p.add_argument("--port",type=int,default=8080)
     a=p.parse_args()
     root=a.root.resolve()
     require((root/"index.html").is_file() and (root/"successor-entry.mjs").is_file(),"stage the shared player first")
     get=open_source(a.producer.resolve(),a.source,a.assignments,a.index)
+    street=open_street(a.street_producer.resolve(),a.source,a.assignments) if a.street_producer else None
 
     class Handler(SimpleHTTPRequestHandler):
         extensions_map={**SimpleHTTPRequestHandler.extensions_map,".mjs":"text/javascript",".js":"text/javascript",".wasm":"application/wasm"}
@@ -84,6 +117,21 @@ def main():
                 self.send_error(403,"Matching loopback host required")
                 return
             url=urlsplit(self.path)
+            if url.path==STREET_PATH:
+                if street is None or head or url.query:
+                    self.send_error(404,"Street overlay not enabled")
+                    return
+                try:data=street()
+                except ValueError as e:
+                    self.log_error("Street overlay source digest rejected: %s",e)
+                    self.send_error(409,"Source terrain rejected")
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type","application/json")
+                self.send_header("Content-Length",str(len(data)))
+                self.send_header("Cache-Control","no-store")
+                self.end_headers();self.wfile.write(data)
+                return
             m=ROUTE.fullmatch(url.path)
             if not m:
                 if url.path.startswith("/successor-input/agc3/"):
