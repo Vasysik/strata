@@ -221,3 +221,112 @@ mod tests {
         ));
     }
 }
+
+const SOURCE_XZ_DEN: i128 = 1_000_000;
+
+/// The A00 raw development export provides global XZ centimetre numerators
+/// (denominator 1,000,000) and signed global integer Y centimetres. This is
+/// downstream of source verification, not a C1/DEV-CITY plan or packet.
+#[derive(Clone, Debug)]
+pub struct VerifiedRationalVerticalPrism {
+    pub context: Id,
+    pub source_decision: Id,
+    pub collider: Id,
+    pub corners_xz_numerator_cm: [[i64; 2]; 4],
+    pub y_range_cm: [i64; 2],
+    pub material: u16,
+}
+
+impl VerifiedRationalVerticalPrism {
+    fn solid(&self, frame: Frame) -> Result<Solid, Error> {
+        let [y0, y1] = self.y_range_cm;
+        if y0 >= y1 {
+            return Err(Error::Bounds);
+        }
+        let lo_y = frame.local([frame.origin[0], y0, frame.origin[2]], [0; 3])?.1;
+        let hi_y = frame.local([frame.origin[0], y1, frame.origin[2]], [0; 3])?.1;
+        let mut ring = self.corners_xz_numerator_cm;
+        let offsets = [i128::from(frame.origin[0]), i128::from(frame.origin[2])]
+            .map(|x| x * SOURCE_XZ_DEN);
+        let limit = i128::from(frame.horizontal_limit) * SOURCE_XZ_DEN;
+        let local = |p: [i64; 2]| -> Result<V, Error> {
+            let g = p.map(i128::from);
+            if g.iter().any(|&v| v < -limit || v >= limit) {
+                return Err(Error::Bounds);
+            }
+            let delta = [g[0] - offsets[0], g[1] - offsets[1]];
+            if delta.iter().any(|v| v.abs() > 1_000_000 * SOURCE_XZ_DEN) {
+                return Err(Error::Bounds);
+            }
+            // Subtract the frame origin in integer space, only then convert.
+            // Neither cell floor nor integer-centimetre snapping is performed.
+            Ok(V(delta[0] as f64 / 100_000_000., 0., delta[1] as f64 / 100_000_000.))
+        };
+        let mut lo = V(f64::INFINITY, lo_y, f64::INFINITY);
+        let mut hi = V(f64::NEG_INFINITY, hi_y, f64::NEG_INFINITY);
+        for &p in &ring {
+            let v = local(p)?;
+            lo.0 = lo.0.min(v.0);
+            lo.2 = lo.2.min(v.2);
+            hi.0 = hi.0.max(v.0);
+            hi.2 = hi.2.max(v.2);
+        }
+        let wind = cross(ring[0], ring[1], ring[2]).signum();
+        if wind == 0 || (0..4).any(|i| {
+            (2..4).any(|k| cross(ring[i], ring[(i+1)%4], ring[(i+k)%4]).signum() != wind)
+        }) {
+            return Err(Error::UnsupportedShape);
+        }
+        if wind < 0 {
+            ring.reverse();
+        }
+        let first = (0..4).min_by_key(|&i| ring[i]).expect("quad is nonempty");
+        ring.rotate_left(first);
+        let mut solid = Solid::aabb(lo, hi);
+        solid.material = self.material;
+        for i in 0..4 {
+            let a = ring[i];
+            let b = ring[(i+1)%4];
+            let normal = V((b[1]-a[1]) as f64, 0., -(b[0]-a[0]) as f64);
+            if normal.0 != 0. && normal.2 != 0. {
+                solid.planes.push(Plane::new(normal, normal.dot(local(a)?)));
+            }
+        }
+        Ok(solid)
+    }
+}
+
+impl World {
+    /// Apply checked raw developer records. The verifier retains responsibility
+    /// for the expected source decisions, hashes, closure and independent renderer.
+    pub fn with_verified_rational_vertical_prisms(
+        mut self,
+        frame: Frame,
+        context: Id,
+        expected_decisions: &BTreeSet<Id>,
+        prisms: &[VerifiedRationalVerticalPrism],
+    ) -> Result<Self, Error> {
+        if context == ZERO {
+            return Err(Error::SourceMismatch);
+        }
+        if prisms.len() > MAX_SOLIDS.saturating_sub(self.solids.len()) {
+            return Err(Error::ResourceLimit);
+        }
+        let mut ids = BTreeSet::new();
+        let mut order: Vec<_> = prisms.iter().collect();
+        order.sort_by_key(|p| (p.source_decision, p.collider));
+        for record in order {
+            if record.context != context || record.source_decision == ZERO
+                || !expected_decisions.contains(&record.source_decision)
+                || !(1..=6).contains(&record.material)
+            {
+                return Err(Error::SourceMismatch);
+            }
+            if record.collider == ZERO || !ids.insert(record.collider) {
+                return Err(Error::InvalidId);
+            }
+            self.solids.push(record.solid(frame)?);
+        }
+        Ok(Self::new(self.solids, self.ladders))
+    }
+}
