@@ -1,7 +1,7 @@
 name: STRATA browser preview
 on:
   push:
-    branches: [main]
+    branches: [main, work/hq-01-city-release]
   pull_request:
     paths:
       - 'prototype/**'
@@ -52,6 +52,8 @@ jobs:
           python3 tools/release-01/stage-release.py city-rc.zip site/city
           node --check site/city/release-atlas.mjs
           node --check site/city/s1-app.mjs
+          unzip -q city-rc.zip -d admission-original
+          node tools/release-01/admission-bench.mjs admission-original site/city/architecture-assets.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: strata-browser-preview
