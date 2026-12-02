@@ -20,6 +20,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.85.1
         with:
           components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
       - name: Fetch immutable 004 data and exact renderer decoder
         env:
           GH_TOKEN: ${{ github.token }}
@@ -46,6 +47,15 @@ jobs:
           cargo run --locked --release -p strata-terrain --example city_stream -- producer site | tee evidence/pack.log
           python3 experiments/agent-03/city-stream/stage.py catalog site producer records.mjs
           git diff --exit-code -- Cargo.lock crates/strata-terrain/src
+      - name: Build exact common A01 runtime for consumer integration
+        run: |
+          git fetch origin f888600d76a99569b3b8666d86a56a1425385125
+          git worktree add --detach /tmp/a01-runtime f888600d76a99569b3b8666d86a56a1425385125
+          cargo build --manifest-path /tmp/a01-runtime/Cargo.toml --locked --release -p strata-web --target wasm32-unknown-unknown
+          cp /tmp/a01-runtime/target/wasm32-unknown-unknown/release/strata_web.wasm site/
+          cp /tmp/a01-runtime/crates/strata-web/www/world-stream.mjs site/
+          git -C /tmp/a01-runtime rev-parse HEAD > evidence/a01-source.txt
+          python3 -c 'import json,hashlib,pathlib; p=pathlib.Path("site"); receipt=p/"SHA256SUMS.json"; receipt.write_text(json.dumps({str(f.relative_to(p)):hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(p.rglob("*")) if f.is_file() and f!=receipt},indent=2)+"\n")'
       - name: Browser runtime regression
         run: |
           python3 -m pip install playwright==1.55.0
@@ -54,7 +64,7 @@ jobs:
           server=$!
           trap 'kill "$server"' EXIT
           for i in {1..20}; do curl -fsS http://127.0.0.1:8765/manifest.bin -o /dev/null && break; sleep 1; done
-          python3 experiments/agent-03/city-stream/smoke.py http://127.0.0.1:8765 evidence
+          python3 experiments/agent-03/city-stream/smoke.py http://127.0.0.1:8765 evidence site
           git rev-parse HEAD > evidence/source.txt
       - uses: actions/upload-artifact@v4
         if: always()

@@ -54,6 +54,8 @@ elif sys.argv[1]=="catalog":
     (out/"catalog.json").write_text(json.dumps(doc,separators=(",",":"))+"\n")
     shutil.copyfile(Path(__file__).with_name("terrain-stream.mjs"),out/"terrain-stream.mjs")
     shutil.copyfile(decoder,out/"records.mjs")
+    shutil.copyfile(producer/"genesis/generator.txt",out/"generator.txt")
+    shutil.copyfile(producer/"genesis/params.txt",out/"params.txt")
     shutil.copyfile(producer/"history/handoff.json",out/"handoff.json")
     shutil.copyfile(producer/"history/diagnostics/nature/cells.csv",out/"cells.csv")
     receipt={str(p.relative_to(out)):sha(p.read_bytes()) for p in sorted(out.rglob("*")) if p.is_file()}
