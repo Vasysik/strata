@@ -48,7 +48,7 @@ try:
    (out/(name+"-gpu.json")).write_text(json.dumps(audit,indent=2))
    p.goto(url+"terrain/");p.wait_for_function("document.body.dataset.ready==='true'");p.select_option("#layer","water");p.select_option("#layer","height");p.screenshot(path=str(out/(name+"-terrain.png")))
    p.goto(url+"terrain/engineering.html");p.wait_for_function("document.body.dataset.ready==='true'");p.select_option("#layer","surface");p.select_option("#layer","delta");p.screenshot(path=str(out/(name+"-engineering.png")))
-   p.goto(url+"history/");p.wait_for_function("document.querySelectorAll('#eras button').length===7");p.click("#s1-parcel");p.wait_for_function("document.querySelector('#epoch').value==='6'");p.screenshot(path=str(out/(name+"-history.png"))
+   p.goto(url+"history/");p.wait_for_function("document.querySelectorAll('#eras button').length===7");p.click("#s1-parcel");p.wait_for_function("document.querySelector('#epoch').value==='6'");p.screenshot(path=str(out/(name+"-history.png")))
    assert not errors,errors
    browser.close()
    print(name,"PASS: exact GPU audit, camera, facade, floor, walls, portals, stairs, terrain/history")

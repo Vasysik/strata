@@ -22,6 +22,7 @@ jobs:
           bash tools/world-preview/fetch_inputs.sh inputs
       - name: Assemble actual world preview; no generation
         run: |
+          python3 -m py_compile tools/world-preview/stage.py tools/world-preview/smoke.py
           python3 tools/world-preview/stage.py inputs site/preview/004
           node --check site/preview/004/viewer.mjs
       - name: Browser inspection and exact GPU readback
