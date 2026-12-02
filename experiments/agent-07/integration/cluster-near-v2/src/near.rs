@@ -307,7 +307,7 @@ impl PilotStage {
     pub fn commit(&mut self, revision:u32)->Result<()> {
         self.validate(revision)?;
         let (_,w,count,world)=self.prepared.take().ok_or("no prepared successor stage")?;
-        let player=self.player_for(&world)?;
+        let player=self.player_for(w,&world)?;
         let old=self.active.replace(Active{revision,window:w,count,world,player,blocked:false});
         self.rollback=Some((revision,old));
         Ok(())
