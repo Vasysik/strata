@@ -1,0 +1,40 @@
+--- a/player/successor-agc2-runtime.mjs
++++ b/player/successor-agc2-runtime.mjs
+@@ -117,10 +117,14 @@
+   })().catch(e=>{if(!disposed)fatal=e;}).finally(()=>{working=null;requested=null;});
+  }
+  function tryTransfer(x,moveX){
+-  const wanted=candidateFor(x,moveX);
+-  if(latest&&latest.west!==wanted){renderer.abortScene(latest.revision);latest=null;}
++  const streamAllowed=profile?.canStream?profile.canStream(fn.read):true;
++  const wanted=streamAllowed?candidateFor(x,moveX):null;
++  if(latest&&latest.west!==wanted&&!profile?.keepPrepared?.(active.west,latest.west,x)){
++   renderer.abortScene(latest.revision);latest=null;
++  }
++  if(!streamAllowed)return;
+   if(!latest){queue(wanted);return;}
+-  if(!inTransferRange(active.west,latest.west,x))return;
++  if(latest.west!==wanted||!inTransferRange(active.west,latest.west,x))return;
+   const next=latest,prior=active,before=pose(),preserved=profile?.streamState?.(fn.read),commitStart=performance.now();
+   let physicsPrepared=false,physicsUnsealed=false,gpuUnsealed=false,physicsSealed=false;
+   renderer.pause(true);
+--- a/player/west-unified-runtime.mjs
++++ b/player/west-unified-runtime.mjs
+@@ -35,6 +35,17 @@
+    initialStates:Object.freeze({heavy:1,historic:1}),states:r=>({heavy:r(12),historic:r(14)}),
+    streamState:r=>[r(12),r(14),r(15),r(19)],
+    doorId:t=>t===1?UNIT:FRONT,unifiedDoors:doors,
++   // A frame inside 08da must not upload a new district simply because X crosses a street seam.
++   canStream:r=>r(3)===1&&r(23)===1,
++   // Keep at most the existing single audited pending stage while at a relevant approach.
++   // Never commit merely because it remains held; direction and crossing are still required.
++   keepPrepared(from,to,x){
++    if(from===-11&&to===-10)return x>=-994;
++    if(from===-10&&to===-11)return x<=-976;
++    if(from===-10&&to===-9)return x>=-922;
++    if(from===-9&&to===-10)return x<=-892;
++    return false;
++   },
+    candidate(w,x,dx){
+     if(w===-11&&x>-991.10&&dx>.005)return -10;
+     if(w===-10&&x<-980&&dx<-.005)return -11;
