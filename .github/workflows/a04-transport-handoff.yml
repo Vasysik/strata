@@ -27,7 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/transport-input"
-          for pair in '15593211974 city' '15558679532 engineering' '15558808538 selected' '15592806628 transport' '15556991807 runtime'; do
+          for pair in '15593211974 city' '15558679532 engineering' '15558808538 selected' '15592806628 transport_old' '15593456144 transport' '15591599822 geometry' '15556991807 runtime'; do
             read -r id name <<< "$pair"
             curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/vnd.github+json' "https://api.github.com/repos/Vasysik/strata/actions/artifacts/$id/zip" --output "$RUNNER_TEMP/transport-input/$name.zip"
           done
