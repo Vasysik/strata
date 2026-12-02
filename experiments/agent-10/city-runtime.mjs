@@ -42,8 +42,8 @@ export async function openCity({canvas,scene}){
    },
    draw,async auditGpu(){return stream.audit();},streamEvidence(){return {...stream.stats(),horizon:horizon?.stats()??null};},async auditHorizon(){return horizon?await horizon.audit():null;},streamHeartbeat(){return stream.heartbeat();},
    evidence(){const s=renderer.getStats();return {backend:s.backend,frames:s.frames,triangles:s.triangles,gpuMeshBytes:s.gpuMeshBytes,gpuAtlasBytes:s.gpuAtlasBytes,sourceHashes:s.sourceHashes,gpuAuditRevision:sim.streamStatus().revision,yawCd:pose.pose.yaw,eyeCm:cameraFromA07(scene.contextId,source.origin,pose,lastInput.yaw,lastInput.pitch).eyeCm.map(String),grounded:pose.grounded,recoveries:String(pose.recoveries),droppedEvents:String(pose.droppedEvents)};},
-   pause(){paused=true;if(!stream.blocked())sim.advance(0,{focused:false,yaw:lastInput.yaw,pitch:lastInput.pitch});stream.setPlaying(false);},
-   resume(){stream.check();paused=false;stream.setPlaying(true);},setQuality(w){renderer.setQuality(w);},dispose(){horizon?.close();stream.close();renderer.dispose();}
+   pause(){horizon?.setPlaying(false);paused=true;if(!stream.blocked())sim.advance(0,{focused:false,yaw:lastInput.yaw,pitch:lastInput.pitch});stream.setPlaying(false);},
+   resume(){stream.check();horizon?.setPlaying(true);paused=false;stream.setPlaying(true);},setQuality(w){renderer.setQuality(w);},dispose(){horizon?.close();stream.close();renderer.dispose();}
   };
  }catch(e){horizon?.close();if(stream)stream.close();else source.close();renderer?.dispose();throw e;}
 }

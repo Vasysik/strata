@@ -84,7 +84,7 @@ b["baseArtifact"]=15595213517;b["transportArtifact"]=15594041356;b["materialArti
 b["sourceCommits"]["A10Base"]="092cc7ec852f0d2ed19b0b22f22dd51ddc409e7d"
 b["sourceArtifacts"]["A04Transport"]=15594041356
 b["sourceArtifacts"]["A06Art"]=15608733154
-b["sourceCommits"].update(A02="4d86c339a832bf32f4cc9966b87cbbc92a2e80be",A05AssetReader="1e8ba1031ef0d5b471fe7bbef9e510e2839c71fa",A06="10298bfd5e4075b07016db99206f9070182d1253",A08="1814d355598d458ae67105aa8ad0a9e65fb524cd")
+b["sourceCommits"].update(A02="b491562414cd4696a18fc6bf6072bee543a6eee3",A05AssetReader="1e8ba1031ef0d5b471fe7bbef9e510e2839c71fa",A06="10298bfd5e4075b07016db99206f9070182d1253",A08="1814d355598d458ae67105aa8ad0a9e65fb524cd")
 b["assets"]={p.relative_to(out).as_posix():sha(p) for p in sorted(out.rglob("*")) if p.is_file() and p.name!="build.json"}
 dump(out/"build.json",b)
 print("Single RC package",len(b["assets"]),"verified assets; original city and plan bytes unchanged")

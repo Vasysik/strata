@@ -80,7 +80,7 @@ export async function openCitySource(scene){
   const parcels=new Set();
   for(;;){const n=keys.size,m=parcels.size;for(const k of keys)for(const p of index[k]??[])parcels.add(p);for(const p of parcels)for(const k of plans[p].chunks)keys.add(k);if(n===keys.size&&m===parcels.size)break;need(keys.size<=64&&parcels.size<=63,'Complete closure exceeds budget');}
   const out={keys:[...keys].sort(),parcels:[...parcels].sort()};
-  return {...out,key:out.keys.join(';')+'|'+out.parcels.join(';')+(transport?'|'+ck(Math.floor(x/10000),Math.floor(z/10000)):'')};
+  return {...out,key:out.keys.join(';')+'|'+out.parcels.join(';')};
  }
  const origin=catalog.spawn.slice();
  const terrainIndex=scene.horizon?await readJSON('./terrain/catalog.json',2*1024*1024,scene.terrainCatalogSha256):null;
