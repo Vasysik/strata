@@ -171,6 +171,19 @@ impl BuildingPlan {
         z: i32,
         holes: &[Hole],
     ) -> Vec<String> {
+        self.wall_height(id, plane, a, b, z, holes, FLOOR - 15)
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn wall_height(
+        &mut self,
+        id: &str,
+        plane: (u8, i32),
+        a: i32,
+        b: i32,
+        z: i32,
+        holes: &[Hole],
+        height: i32,
+    ) -> Vec<String> {
         let (axis, k) = plane;
         let prism = |l, r, lo, hi| {
             if axis == 0 {
@@ -180,7 +193,7 @@ impl BuildingPlan {
             }
         };
         let mut cuts = vec![a, b];
-        let mut heights = vec![0, FLOOR - 15];
+        let mut heights = vec![0, height];
         let mut ids = Vec::new();
         for (i, h) in holes.iter().enumerate() {
             assert!(
@@ -189,7 +202,7 @@ impl BuildingPlan {
                     && h.b <= b
                     && 0 <= h.low
                     && h.low < h.high
-                    && h.high <= FLOOR - 15
+                    && h.high <= height
             );
             cuts.extend([h.a, h.b]);
             heights.extend([h.low, h.high]);
@@ -319,6 +332,18 @@ impl BuildingPlan {
     }
 }
 pub fn generate(site: SiteFixture) -> Result<BuildingPlan, &'static str> {
+    generate_levels(site, 9, true)
+}
+
+/// Successor-only reuse of the original bay, wall and stair grammar.
+pub(crate) fn generate_levels(
+    site: SiteFixture,
+    floors: i32,
+    basement: bool,
+) -> Result<BuildingPlan, &'static str> {
+    if !matches!(floors, 2 | 5 | 9 | 16) {
+        return Err("unsupported floor count");
+    }
     if !(1..=4).contains(&site.sections)
         || !(1200..=1800).contains(&site.width)
         || site.width % 100 != 0
@@ -355,7 +380,7 @@ pub fn generate(site: SiteFixture) -> Result<BuildingPlan, &'static str> {
         let r = c + 150;
         let prefix = format!("{}/section/{s}", site.parcel);
         let id = |f: i32, name: &str| format!("{prefix}/floor/{f}/{name}");
-        for f in -1..=8 {
+        for f in (if basement { -1 } else { 0 })..floors {
             let z = f * FLOOR;
             let hall = id(f, "hall");
             let landing = id(f, "landing");
@@ -563,28 +588,28 @@ pub fn generate(site: SiteFixture) -> Result<BuildingPlan, &'static str> {
             steps.push([r - 72, 750, z + FLOOR]);
             p.connect(landing, id(f + 1, "landing"), None, steps);
         }
-        let z = 9 * FLOOR;
+        let z = floors * FLOOR;
         // Roof service deck with open stairwell and solid fixture parapets.
         p.room(
-            id(9, "landing"),
+            id(floors, "landing"),
             "roof_access",
             bounds(l + 5, 650, z, r - 5, LAND, z + 255),
         );
         p.solid(
-            id(9, "roof-core"),
+            id(floors, "roof-core"),
             "concrete",
             bounds(l, 0, z - 15, r, LAND, z),
         );
         for (a, b, side) in [(x, l, "left"), (r, end, "right")] {
-            let rid = id(9, side);
+            let rid = id(floors, side);
             p.room(rid.clone(), "roof", bounds(a, 0, z, b, DEPTH, z + 255));
             p.solid(
-                id(9, &format!("roof-{side}")),
+                id(floors, &format!("roof-{side}")),
                 "concrete",
                 bounds(a, 0, z - 15, b, DEPTH, z),
             );
             p.connect(
-                id(9, "landing"),
+                id(floors, "landing"),
                 rid,
                 None,
                 vec![[if side == "left" { l } else { r }, 725, z]],
@@ -600,18 +625,18 @@ pub fn generate(site: SiteFixture) -> Result<BuildingPlan, &'static str> {
         .into_iter()
         .enumerate()
         {
-            p.solid(id(9, &format!("parapet-{n}")), "concrete", b);
+            p.solid(id(floors, &format!("parapet-{n}")), "concrete", b);
         }
         if s == 0 {
             p.solid(
-                id(9, "parapet-left"),
+                id(floors, "parapet-left"),
                 "concrete",
                 bounds(x - 5, 0, z, x, DEPTH, z + 110),
             );
         }
         if s == i32::from(site.sections) - 1 {
             p.solid(
-                id(9, "parapet-right"),
+                id(floors, "parapet-right"),
                 "concrete",
                 bounds(end, 0, z, end + 5, DEPTH, z + 110),
             );
@@ -620,7 +645,7 @@ pub fn generate(site: SiteFixture) -> Result<BuildingPlan, &'static str> {
         p.solid(
             format!("{prefix}/footing"),
             "concrete",
-            bounds(x, 0, -330, end, DEPTH, -285),
+            bounds(x, 0, if basement { -330 } else { -60 }, end, DEPTH, if basement { -285 } else { -15 }),
         );
     }
     Ok(p)
@@ -821,4 +846,71 @@ mod tests {
             assert_eq!(w[0].bounds.max[0], w[1].bounds.min[0]);
         }
     }
+}
+
+/// Public circulation and industrial hall share the panel wall/opening partition.
+/// Dimensions come from the historical lot, not a local random choice.
+pub(crate) fn generate_hall(
+    site: SiteFixture,
+    depth: i32,
+    industrial: bool,
+) -> Result<BuildingPlan, &'static str> {
+    let w = site.width;
+    if site.sections != 1 || !(1200..=3000).contains(&w)
+        || !(1200..=4000).contains(&depth)
+    {
+        return Err("unsupported hall dimensions");
+    }
+    let h = if industrial { 540 } else { 330 };
+    let mut p = BuildingPlan {
+        site: site.clone(),
+        rooms: vec![],
+        openings: vec![],
+        solids: vec![],
+        portals: vec![],
+        nodes: BTreeMap::new(),
+    };
+    let prefix = format!("{}/section/0/floor/0", site.parcel);
+    let id = |name: &str| format!("{prefix}/{name}");
+    let out = format!("{}/outside", site.parcel);
+    let c = w / 2;
+    let split = 450;
+    let hall = id("hall");
+    let left = id("left-front");
+    let right = id("right-front");
+    p.nodes.insert(out.clone(), [c, -300, 0]);
+    p.room(hall.clone(), "entrance_hall", bounds(10, 10, 0, w - 10, split - 10, h));
+    p.room(left.clone(), if industrial { "workshop" } else { "public_hall" },
+        bounds(10, split + 10, 0, c - 10, depth - 10, h));
+    p.room(right.clone(), if industrial { "warehouse" } else { "service_room" },
+        bounds(c + 10, split + 10, 0, w - 10, depth - 10, h));
+    p.solid(id("core-slab"), "concrete", bounds(0, 0, -15, w, depth, 0));
+    p.solid(format!("{}/section/0/footing", site.parcel), "concrete",
+        bounds(0, 0, -60, w, depth, -15));
+    p.solid(format!("{}/approach-slab", site.parcel), "concrete",
+        bounds(c - 150, -400, -15, c + 150, 0, 0));
+    let entry = if industrial {
+        Hole { a: c - 150, b: c + 150, low: 0, high: 360, kind: "door" }
+    } else { door(c - 100, c + 100) };
+    let ids = p.wall_height(&id("core-front"), (0, 0), 0, w, 0,
+        &[entry, window(100, 230), window(w - 230, w - 100)], h);
+    p.doorway(out, hall.clone(), ids[0].clone());
+    let a = c / 2;
+    let b = c + c / 2;
+    let ids = p.wall_height(&id("partition"), (0, split), 5, w - 5, 0,
+        &[door(a - 55, a + 55), door(b - 55, b + 55)], h);
+    p.doorway(hall.clone(), left.clone(), ids[0].clone());
+    p.doorway(hall, right.clone(), ids[1].clone());
+    let center = split + (depth - split) / 2;
+    let ids = p.wall_height(&id("left-core-wall"), (1, c), split + 5, depth - 5, 0,
+        &[door(center - 60, center + 60)], h);
+    p.doorway(left, right, ids[0].clone());
+    for (name, x) in [("left-end", 0), ("right-end", w)] {
+        p.wall_height(&id(name), (1, x), 5, depth - 5, 0,
+            &[window(center - 100, center + 100)], h);
+    }
+    p.wall_height(&id("core-rear"), (0, depth), 0, w, 0,
+        &[window(a - 80, a + 80), window(b - 80, b + 80)], h);
+    p.solid(id("roof-core"), "concrete", bounds(-5, -5, h, w + 5, depth + 5, h + 25));
+    Ok(p)
 }
