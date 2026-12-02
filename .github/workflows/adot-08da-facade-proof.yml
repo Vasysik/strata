@@ -220,3 +220,5 @@ jobs:
           retention-days: 7
 
 # Recenter ordinary keys on a sloped surface before exact signed waypoint checks.
+
+# Corridor test targets unchanged; recenter normal player keys on tilted ground.

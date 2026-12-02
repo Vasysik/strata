@@ -63,8 +63,15 @@ with sync_playwright() as pw:
    move(0,x);move(2,z)
   elif abs(dx)>=abs(dz):move(2,z);move(0,x)
   else:move(0,x);move(2,z)
+  # A tilted support normal can shift the orthogonal axis after key release.
+  # Keep the signed tolerance and use only ordinary grounded key corrections.
+  for _ in range(6):
+   s=snap();ex=x-s['feet'][0];ez=z-s['feet'][2]
+   if math.hypot(ex,ez)<=14:break
+   axis=0 if abs(ex)>=abs(ez) else 2
+   move(axis,x if axis==0 else z,6)
   s=snap()
-  assert s['engine']['recoveries']=='0' and math.hypot(s['feet'][0]-x,s['feet'][2]-z)<=14
+  assert s['engine']['recoveries']=='0' and math.hypot(s['feet'][0]-x,s['feet'][2]-z)<=14,(x,z,s['feet'],s['engine']['recoveries'])
   return s
  def audit(w,name):
   v=page.evaluate('STRATA_S1_GPU_AUDIT()')
