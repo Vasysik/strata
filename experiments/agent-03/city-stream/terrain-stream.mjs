@@ -6,6 +6,7 @@ const id=(l,x,z)=>[l,x,z].join(",");
 const digest=/^[0-9a-f]{64}$/;
 export async function openTerrainStream(base,expectedWorld,{fetcher=fetch}={}){
     base=new URL(base,globalThis.location?.href);
+    need(base.pathname.endsWith("/")&&!base.search&&!base.hash,"terrain base directory");
     const read=async(path,max)=>{
         const url=new URL(path,base);
         need(url.origin===base.origin&&url.pathname.startsWith(base.pathname),"resource outside terrain package");

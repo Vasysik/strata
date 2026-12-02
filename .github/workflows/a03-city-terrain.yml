@@ -31,9 +31,16 @@ jobs:
       - name: Strict native build and tests
         run: |
           mkdir -p evidence
-          cargo test --locked -p strata-terrain --example city_stream
-          cargo clippy --locked -p strata-terrain --example city_stream -- -D warnings
-          rustfmt --edition 2021 --check crates/strata-terrain/examples/city_stream.rs
+          set +e
+          cargo test --locked -p strata-terrain --example city_stream > evidence/native-tests.log 2>&1
+          tests=$?
+          cargo clippy --locked -p strata-terrain --example city_stream -- -D warnings > evidence/clippy.log 2>&1
+          clippy=$?
+          rustfmt --edition 2021 --check crates/strata-terrain/examples/city_stream.rs > evidence/fmt.log 2>&1
+          fmt=$?
+          cat evidence/native-tests.log evidence/clippy.log evidence/fmt.log
+          printf 'tests=%s\nclippy=%s\nfmt=%s\n' "$tests" "$clippy" "$fmt" | tee evidence/native-status.txt
+          test "$tests" = 0 && test "$clippy" = 0 && test "$fmt" = 0
       - name: Package actual game terrain
         run: |
           cargo run --locked --release -p strata-terrain --example city_stream -- producer site | tee evidence/pack.log

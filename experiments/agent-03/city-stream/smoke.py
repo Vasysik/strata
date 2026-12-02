@@ -11,7 +11,7 @@ with sync_playwright() as p:
     for name in ("chromium","firefox"):
         browser=getattr(p,name).launch()
         page=browser.new_page()
-        page.goto(url+"/catalog.json")
+        page.goto(url+"/")
         result=page.evaluate("""async base=>{
             const {openTerrainStream}=await import(base+"/terrain-stream.mjs");
             const W="347321482b9cdf11462e106f343e8999c2f50c80b43db196adb5db752b96733b";

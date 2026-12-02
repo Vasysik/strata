@@ -22,6 +22,14 @@ if sys.argv[1]=="extract":
         wanted += [f"terrain/{r}-{l}.{ext}" for r in ("west","east") for l in (0,1) for ext in ("bin","csv")]
         for p in wanted:
             target=out/p;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(z.read(p))
+        handoff=json.loads(z.read("history/handoff.json"))
+        assert handoff["world"]==WORLD and len(handoff["grade_patches"])==6
+        with (out/"lot-intents.csv").open("w") as f:
+            f.write("parcel,min_x,min_z,max_x,max_z\n")
+            for p in handoff["grade_patches"]:
+                # Outward 10m grid support; no change to A04 actual footprint.
+                rect=[p["min_x"]//1000*1000,p["min_z"]//1000*1000,-(-p["max_x"]//1000)*1000,-(-p["max_z"]//1000)*1000]
+                f.write(p["parcel"]+","+",".join(map(str,rect))+"\n")
     print("240/240 original hashes")
 elif sys.argv[1]=="catalog":
     out,producer,decoder=map(Path,sys.argv[2:])
