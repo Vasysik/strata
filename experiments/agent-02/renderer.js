@@ -535,9 +535,9 @@ async function describeGpu(raw,projection,revision,backendName){
 }
 function sameCatalog(a,b){
  if(!a||!b||a.worldId!==b.worldId||a.domain!==b.domain||a.contextId!==b.contextId||a.terrainWorldId!==b.terrainWorldId||a.canonicalWorld!==b.canonicalWorld)return false;
- const plans=c=>[...(c.planHashes??[c.planHash])].sort().join(",");
+ const plans=c=>{const p=c.planHashes??(typeof c.planHash==="string"?[c.planHash]:null);return Array.isArray(p)&&p.every(h=>typeof h==="string"&&/^[a-f0-9]{64}$/.test(h))&&new Set(p).size===p.length?JSON.stringify([...p].sort()):null;};
  const tiles=c=>JSON.stringify(Object.entries(c.tileHashes??{}).sort(([a],[b])=>a.localeCompare(b)));
- return plans(a)===plans(b)&&tiles(a)===tiles(b);
+ return plans(a)!==null&&plans(a)===plans(b)&&tiles(a)===tiles(b);
 }
 
 const currentProjection=()=>({manifest,verts,chunks,atlas});

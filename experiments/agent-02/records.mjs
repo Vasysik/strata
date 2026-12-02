@@ -145,7 +145,7 @@ export async function projectScene(w, spec) {
     for(const entry of spec.records){
         const b=bytes(entry.bytes),hash=unhex(entry.sourceHash),dev=entry.schema===2;
         const near=entry.near!==false,lod=entry.renderLod??0;
-        if(![0,1].includes(lod)||(lod!==0&&(entry.kind!==10||near&&manifest.domain)))throw Error("Invalid render-only LOD");
+        if(![0,1].includes(lod)||(lod!==0&&(entry.kind!==10||near)))throw Error("Invalid render-only LOD");
         inputBytes+=b.length;if(inputBytes>MAX)throw Error("Scene input budget");
         let result;
         if(dev){
@@ -179,7 +179,7 @@ export async function projectScene(w, spec) {
             result=readGPU(w,lod===0?w.render_project(entry.kind,manifest.l,manifest.h):w.render_project_lod(entry.kind,manifest.l,manifest.h,lod));
         }
         for(const {origin,data} of result){
-            const id=entry.sourceHash+":"+origin.join(",");
+            const id=dev?entry.sourceHash+":"+hex(b.subarray(34,50)):entry.sourceHash+":"+origin.join(",");
             if(seen.has(id))throw Error("Duplicate source/chunk");
             seen.add(id);
             if(chunks.length>=64||(floats+data.length)*4>MAX)throw Error("Scene GPU mesh budget");

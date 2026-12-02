@@ -91,7 +91,12 @@ fn terrain(
     .mesh(source, id, lod, limits)
 }
 
-fn mesh(r: &mut Reader<'_>, source: Id, limits: Limits) -> Result<MeshBatch, Error> {
+fn mesh(
+    r: &mut Reader<'_>,
+    source: Id,
+    limits: Limits,
+    development: bool,
+) -> Result<MeshBatch, Error> {
     let chunk = [r.i64()?, r.i64()?];
     let source_hash = r.take::<32>()?;
     let origin = r.point()?;
@@ -127,7 +132,7 @@ fn mesh(r: &mut Reader<'_>, source: Id, limits: Limits) -> Result<MeshBatch, Err
         indices,
         spans,
     };
-    batch.validate(source, limits)?;
+    batch.validate_origin(source, limits, development)?;
     Ok(batch)
 }
 
@@ -231,7 +236,7 @@ fn project_version(
     }
     let batches = match kind {
         4 => building(&mut r, source, limits)?,
-        6 => vec![mesh(&mut r, source, limits)?],
+        6 => vec![mesh(&mut r, source, limits, schema == 2)?],
         10 => vec![terrain(&mut r, source, component, limits, lod)?],
         _ => return Err(Error::UnknownKind),
     };
@@ -241,7 +246,11 @@ fn project_version(
     let mut out = Vec::new();
     out.extend_from_slice(&(batches.len() as u32).to_le_bytes());
     for batch in batches {
-        let gpu = batch.to_gpu_material(source, limits)?;
+        let gpu = if schema == 2 {
+            batch.to_gpu_material_origin(source, limits, true)?
+        } else {
+            batch.to_gpu_material(source, limits)?
+        };
         if out.len() + 28 + gpu.len() * 4 > MAX_PACKET {
             return Err(Error::ResourceLimit);
         }

@@ -106,7 +106,7 @@ export async function createWorldStream({renderer,scene,index,fetchTile,radius=3
     need(candidates.length<=capacity,"stream window exceeds record budget");
     const rows=[];
     // Sequential prioritized requests bound in-flight payloads to one tile.
-    for(const {e} of candidates){if(signal.aborted)throw new DOMException("stale","AbortError");const r=await obtain(e,signal);rows.push({...r,renderLod:Math.max(Math.abs(e.x-job.x),Math.abs(e.z-job.z))>=2?1:0});}
+    for(const {e} of candidates){if(signal.aborted)throw new DOMException("stale","AbortError");const r=await obtain(e,signal);rows.push({...r,near:false,renderLod:Math.max(Math.abs(e.x-job.x),Math.abs(e.z-job.z))>=2?1:0});}
     if(signal.aborted||job.generation!==generation)throw new DOMException("stale","AbortError");
     const records=[...buildings,...pinned.values(),...rows];
     checkSeams(records);
