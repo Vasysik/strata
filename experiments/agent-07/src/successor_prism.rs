@@ -330,3 +330,39 @@ impl World {
         Ok(Self::new(self.solids, self.ladders))
     }
 }
+
+impl World {
+    /// Build a local world from a separately verified carrier window.
+    /// Caller validates canonical byte records, source identity and all seams.
+    pub fn from_verified_successor_terrain(
+        frame: Frame,
+        tiles: &[crate::c1::TerrainTile],
+    ) -> Result<Self, Error> {
+        if tiles.is_empty() || tiles.len() > 200 {
+            return Err(Error::ResourceLimit);
+        }
+        let mut keys = BTreeSet::new();
+        let mut order: Vec<_> = tiles.iter().collect();
+        order.sort_by_key(|t| t.chunk);
+        let mut solids = Vec::new();
+        for t in order {
+            if !keys.insert(t.chunk) || t.layer != 0 {
+                return Err(Error::SourceMismatch);
+            }
+            crate::c1::append_terrain(frame, t, t.source_hash, &mut solids)?;
+        }
+        Ok(Self::new(solids, vec![]))
+    }
+
+    /// Check the exact current controller shape without moving/recovering it.
+    pub fn successor_pose_clear(&self, player: &crate::Controller) -> bool {
+        self.free(player.position(), player.height)
+    }
+}
+
+impl crate::Controller {
+    /// Bounded successor spawn, not legacy fallback that may move farther away.
+    pub fn spawn_successor_near(world: &World, anchor: V) -> Option<Self> {
+        Self::spawn_near(world, anchor)
+    }
+}
