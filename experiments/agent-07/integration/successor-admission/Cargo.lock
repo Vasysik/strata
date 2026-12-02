@@ -162,6 +162,7 @@ dependencies = [
  "serde_json",
  "strata-a07-controller",
  "strata-core",
+ "strata-world",
 ]
 
 [[package]]
@@ -169,6 +170,21 @@ name = "strata-core"
 version = "0.1.0"
 dependencies = [
  "sha2",
+]
+
+[[package]]
+name = "strata-math"
+version = "0.1.0"
+dependencies = [
+ "strata-core",
+]
+
+[[package]]
+name = "strata-world"
+version = "0.1.0"
+dependencies = [
+ "strata-core",
+ "strata-math",
 ]
 
 [[package]]
