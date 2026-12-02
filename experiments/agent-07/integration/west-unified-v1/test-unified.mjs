@@ -8,6 +8,7 @@ const sha=b=>createHash('sha256').update(b).digest('hex');
 const ix=await readFile(indexPath),r=await readFile(routePath);
 assert.equal(sha(ix),'188ddfbb409b7077a98c1cf4c0951481198a209712626268ac850395a80565d3');
 const index=JSON.parse(ix);
+assert.equal(sha(r),'428702e5ea3bbac251a788a5f518531d17231d06549451cd7f46a5da42ffffdc');
 const route=JSON.parse(r);
 assert.equal(route.content_sha256,'d5bce24290137e7a5a899d528c4c5a62867b26d3790a8eaa17292f7df8e9b95d');
 const way=route.retained_C1_center_witness_xzy_cm.map(([x,z])=>[x/100,z/100]);
@@ -91,8 +92,10 @@ function switching(w,rev,roll){
 function go(x,z,tol=.064,stream=false){
  for(let i=0;i<6000;i++){
   let p=read();
-  if(stream&&p[9]===-11&&p[0]>=-990) switching(-10,3,true);
-  if(stream&&p[9]===-10&&p[0]>=-905) switching(-9,5,true);
+  if(stream===true&&p[9]===-11&&p[0]>=-990) switching(-10,3,true);
+  if(stream===true&&p[9]===-10&&p[0]>=-905) switching(-9,5,true);
+  if(stream==='return'&&p[9]===-9&&p[0]<=-905) switching(-10,9,false);
+  if(stream==='return'&&p[9]===-10&&p[0]<=-990) switching(-11,10,false);
   p=read();
   const dx=x-p[0],dz=z-p[2],d=Math.hypot(dx,dz);
   if(d<=tol){assert.equal(p[3],1);return p;}
@@ -100,7 +103,7 @@ function go(x,z,tol=.064,stream=false){
   const q=read(),hd=Math.hypot(q[0]-p[0],q[2]-p[2]),dy=Math.abs(q[1]-p[1]);
   assert(q[5]===p[5]+1&&q[6]===0&&q[7]===0&&hd<=.065&&dy<=.321,
     'same-controller route lost fixed movement '+JSON.stringify({p,q,x,z,section}));
-  if(stream){traveled+=hd;groundMax=Math.max(groundMax,dy);}
+  if(stream===true){traveled+=hd;groundMax=Math.max(groundMax,dy);}
  }
  throw Error('combined route input budget');
 }
@@ -131,6 +134,19 @@ assert.equal(read()[14],2);assert.equal(read()[15],1);
 for(const [x,z] of [...lowerPathPoints].reverse().slice(1))go(x/100,z/100);
 const end=go(-875,512.5);
 assert.equal(end[6],0);
+for(const [x,z] of [...way].reverse().slice(1))go(x,z,.064,'return');
+let returned=read();
+assert.equal(returned[9],-11);assert.equal(returned[14],2);assert.equal(returned[15],1);assert.equal(returned[19],2);
+assert.equal(returned[18],253);assert.equal(swaps.length,4);
+go(-991.20,512.49);
+let blocked=null,stationary=0;
+for(let i=0;i<100;i++){
+ const a=read();assert.equal(step(.58,0),0);const b=read();
+ stationary=(Math.hypot(a[0]-b[0],a[2]-b[2])<.0007&&a[1]===b[1])?stationary+1:0;
+ if(stationary===30){blocked=b;break;}
+}
+assert(blocked&&blocked[3]===1&&blocked[6]===0&&Math.abs(blocked[0]+990.9485)<.002,
+   'historic sealed closed state did not remount physically');
 console.log(JSON.stringify({status:'PASS',wasmSha256:sha(wb),routeRaw:sha(r),windowCounts:[start[10],swaps[0].next[10],approached[10]],
- start,action,swaps,seen,traveled,groundMax,approached,cellar,end,
+ start,action,swaps,seen,traveled,groundMax,approached,cellar,end,returned,blocked,
  scope:'one actual controller across bound west historic, original road and hillside physics; no paving render/browser performance'}));
