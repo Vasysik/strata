@@ -11,6 +11,7 @@ PARCEL = "6fed7568d29540731f18abeae745874b7033cbc63dde179d406d9d17f5b4b65f"
 DECISION = "fca8cd9f87d300d361a97da2d422e81f36077cc35a6eebf414c1537a5ac7c54e"
 TRACE = "5813928e88aba395c03e8f7930bae1608ccd9b52d792dca50351fbaa520bcd0f"
 DEN = 1000000
+APARTMENT_RAW = "be5a91ff96ed2f9026c9c8d2e2093a48c7bbca125836533a30a6fedb30ad08b2"
 
 
 def cross(a, b, p):
@@ -32,7 +33,7 @@ def intersects(poly, box):
     return True
 
 
-def bind(world, exact_building):
+def bind(world, exact_building, apartment_overlay=None):
     require(sha(exact_building) == RAW, "unverified tower bytes")
     shape = json.loads(exact_building)
     lifecycle = world.load(PARCEL)
@@ -72,6 +73,32 @@ def bind(world, exact_building):
         "clearance_cm":[60,180,60], "validated_support":True,
         "decorative_mesh_supplied":False, "ui_or_runtime_admitted":False,
     }
+    if apartment_overlay is not None:
+        require(sha(apartment_overlay) == APARTMENT_RAW, "unverified apartment overlay bytes")
+        apartment = json.loads(apartment_overlay)
+        require(apartment["parcel_id"] == PARCEL and apartment["base_raw_sha256"] == RAW
+                and apartment["base_decision_id"] == DECISION
+                and apartment["source_nature_sha256"] == d["source_nature_sha256"]
+                and apartment["source_assignment_id"] == d["assignment_id"]
+                and apartment["entry_landing_anchor_xzy_numerator_cm"] == [x,z,y],
+                "apartment overlay lineage")
+        rooms = [r for r in apartment["rooms"] if r["room_id"] == "floor-0-common-landing"]
+        require(len(rooms) == 1 and rooms[0]["floor"] == 0, "missing actual entrance room")
+        solids = list(apartment["static_overlay"]["raw_development_collision_solids"])
+        for portal in apartment["portals"]:
+            for state in ("open","closed"):
+                solids.extend(portal["state_payloads"][state]["raw_development_collision_solids"])
+        for solid in solids:
+            require(solid["xz_denominator"] == DEN, "invalid interior solid denominator")
+            lo,hi = solid["y_range_cm"]
+            if lo < y+180 and y < hi:
+                require(not intersects(solid["corners_xz_numerator_cm"],box),
+                        "apartment overlay obstructs observation trigger")
+        out["apartment_geometry"] = {
+            "raw_sha256": APARTMENT_RAW, "room_id": rooms[0]["room_id"],
+            "room_floor": 0, "clear_in_all_door_states_at_anchor": True,
+            "requires_matching_active_overlay": True,
+        }
     out["content_sha256"] = digest("trace-placement", out)
     return out
 
@@ -80,6 +107,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for n in ("archive","assignments","index","building"):
         p.add_argument(n,type=Path)
+    p.add_argument("--apartment-overlay", type=Path)
     o=p.parse_args()
     w=build_sources(o.archive.read_bytes(),o.assignments.read_bytes(),o.index.read_bytes())
-    print(encode(bind(w,o.building.read_bytes())).decode())
+    print(encode(bind(w,o.building.read_bytes(), None if o.apartment_overlay is None
+                      else o.apartment_overlay.read_bytes())).decode())
