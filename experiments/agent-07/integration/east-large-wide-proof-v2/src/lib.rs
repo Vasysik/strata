@@ -319,7 +319,7 @@ fn probe(a:&[u8],b:&[u8],reserve:&[u8],raw:&[u8])->Result<Value>{
         if q.role=="unit-hall"&&(q.p.2-345.28).abs()<1e-9{
           // Approach lead compensates ordinary +/-5.9cm controller
           // witness radius. The actual transverse target stays +/-25cm.
-          let approach_lead=if control_count==0{0.055*(off_cm as f64).signum()}else{0.};
+          let approach_lead=if control_count==0&&off_cm>0{0.055}else{0.};
           q.p.2+=off_cm as f64/100.+approach_lead;control_count+=1;
         }
       }
