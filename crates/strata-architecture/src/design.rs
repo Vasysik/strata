@@ -14,6 +14,8 @@ pub enum Purpose {
     Retail,
     Workshop,
     Warehouse,
+    Heating,
+    Substation,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Technology {
@@ -145,6 +147,33 @@ pub fn choose(site: Aabb, entrance: Vec3, b: &Brief) -> Result<Design, String> {
                         120,
                     );
                 }
+            }
+        }
+    } else if matches!(b.purpose, Purpose::Heating | Purpose::Substation) {
+        // Compact plant/substation: directly accessible plant and service
+        // rooms, no unnecessary public lobby or factory loading bay.
+        let height = if b.purpose == Purpose::Heating { 565 } else { 355 };
+        let entry = if b.purpose == Purpose::Heating { 300 } else { 200 };
+        for width in (800..=2200).step_by(100) {
+            if width as u32 > b.max_span_cm {
+                continue;
+            }
+            for depth in (800..=2000).step_by(100) {
+                let usable = ((width - 30) as u64) * ((depth - 20) as u64);
+                let capacity = (usable / b.min_unit_area_cm2).min(10000) as u32;
+                offer(
+                    Design {
+                        kind: Kind::Industrial,
+                        floors: 1,
+                        sections: 1,
+                        width_cm: width,
+                        depth_cm: depth,
+                        capacity,
+                        gross_area_cm2: width as u64 * depth as u64,
+                    },
+                    height,
+                    entry,
+                );
             }
         }
     } else {

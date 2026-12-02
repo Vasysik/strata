@@ -970,6 +970,59 @@ pub(crate) fn generate_worker(site: SiteFixture) -> Result<BuildingPlan, &'stati
     Ok(p)
 }
 
+/// Compact utility structures use direct service access and a partition
+/// separating the plant bay from the maintenance/electrical room.
+pub(crate) fn generate_utility(
+    site: SiteFixture,
+    depth: i32,
+    heating: bool,
+) -> Result<BuildingPlan, &'static str> {
+    let w = site.width;
+    if site.sections != 1 || !(800..=2200).contains(&w)
+        || !(800..=2000).contains(&depth)
+    {
+        return Err("unsupported utility dimensions");
+    }
+    let h = if heating { 540 } else { 330 };
+    let mut p = BuildingPlan {
+        site: site.clone(), rooms: vec![], openings: vec![],
+        solids: vec![], portals: vec![], nodes: BTreeMap::new(),
+    };
+    let prefix = format!("{}/section/0/floor/0", site.parcel);
+    let id = |name: &str| format!("{prefix}/{name}");
+    let out = format!("{}/outside", site.parcel);
+    let c = w / 2;
+    let split = w * 3 / 4;
+    let plant = id("left-front");
+    let service = id("right-front");
+    p.nodes.insert(out.clone(), [c, -400, 0]);
+    p.room(plant.clone(), if heating { "boiler_hall" } else { "switchgear_hall" },
+        bounds(10, 10, 0, split - 5, depth - 10, h));
+    p.room(service.clone(), if heating { "pump_service" } else { "electrical_service" },
+        bounds(split + 5, 10, 0, w - 10, depth - 10, h));
+    p.solid(id("core-slab"), "concrete", bounds(0, 0, -15, w, depth, 0));
+    p.solid(format!("{}/section/0/footing", site.parcel), "concrete",
+        bounds(0, 0, -60, w, depth, -15));
+    let entry = if heating {
+        Hole { a: c - 150, b: c + 150, low: 0, high: 360, kind: "door" }
+    } else { door(c - 100, c + 100) };
+    p.solid(format!("{}/approach-slab", site.parcel), "concrete",
+        bounds(c - 150, -400, -15, c + 150, 0, 0));
+    let ids = p.wall_height(&id("core-front"), (0, 0), 0, w, 0, &[entry], h);
+    p.doorway(out, plant.clone(), ids[0].clone());
+    let z = depth / 2;
+    let ids = p.wall_height(&id("partition"), (1, split), 5, depth - 5, 0,
+        &[door(z - 55, z + 55)], h);
+    p.doorway(plant, service, ids[0].clone());
+    for (name, x) in [("left-end", 0), ("right-end", w)] {
+        p.wall_height(&id(name), (1, x), 5, depth - 5, 0, &[], h);
+    }
+    p.wall_height(&id("core-rear"), (0, depth), 0, w, 0,
+        &[window(c - 65, c + 65)], h);
+    p.solid(id("roof-core"), "concrete", bounds(-5, -5, h, w + 5, depth + 5, h + 25));
+    Ok(p)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -347,7 +347,13 @@ impl BuildingDraft {
 }
 fn placement(l: &Lot) -> Result<([i64; 3], u8), String> {
     let hall = matches!(l.design.kind, Kind::Civic | Kind::Industrial);
-    let valid = if hall {
+    let service = matches!(l.brief.purpose, design::Purpose::Heating | design::Purpose::Substation);
+    let valid = if service {
+        l.design.kind == Kind::Industrial
+            && l.design.sections == 1
+            && (800..=2200).contains(&l.design.width_cm)
+            && (800..=2000).contains(&l.design.depth_cm)
+    } else if hall {
         l.design.sections == 1
             && (1200..=3000).contains(&l.design.width_cm)
             && (1200..=4000).contains(&l.design.depth_cm)
@@ -367,10 +373,18 @@ fn placement(l: &Lot) -> Result<([i64; 3], u8), String> {
     let z = (a.z + b.z).div_euclid(2);
     let e = l.entrance;
     let (origin, turn, side, front) = match (e.x, e.z) {
-        (u, v) if u == x && v == a.z => ([x - w / 2, l.threshold_y, v + 400], 0, b.x - a.x, b.z - a.z),
-        (u, v) if u == a.x && v == z => ([u + 400, l.threshold_y, z + w / 2], 1, b.z - a.z, b.x - a.x),
-        (u, v) if u == x && v == b.z => ([x + w / 2, l.threshold_y, v - 400], 2, b.x - a.x, b.z - a.z),
-        (u, v) if u == b.x && v == z => ([u - 400, l.threshold_y, z - w / 2], 3, b.z - a.z, b.x - a.x),
+        (u, v) if u == x && v == a.z => {
+            ([x - w / 2, l.threshold_y, v + 400], 0, b.x - a.x, b.z - a.z)
+        }
+        (u, v) if u == a.x && v == z => {
+            ([u + 400, l.threshold_y, z + w / 2], 1, b.z - a.z, b.x - a.x)
+        }
+        (u, v) if u == x && v == b.z => {
+            ([x + w / 2, l.threshold_y, v - 400], 2, b.x - a.x, b.z - a.z)
+        }
+        (u, v) if u == b.x && v == z => {
+            ([u - 400, l.threshold_y, z - w / 2], 3, b.z - a.z, b.x - a.x)
+        }
         _ => return Err("entrance is not on centered road-facing edge".into()),
     };
     if side < w + 200 || front < depth + 410 {
@@ -388,7 +402,10 @@ fn approach_steps(
     if !(0..=120).contains(&rise) {
         return Err("unsupported threshold rise".into());
     }
-    let i = p.solids.iter().position(|s| s.id == "101/approach-slab")
+    let i = p
+        .solids
+        .iter()
+        .position(|s| s.id == "101/approach-slab")
         .ok_or("missing approach slab")?;
     let slab = p.solids.remove(i);
     let count = (rise + 9) / 10 + 1;
@@ -409,7 +426,9 @@ fn approach_steps(
     Ok(steps)
 }
 fn step_height(steps: &[(i32, i32, i32)], z: i32) -> i32 {
-    steps.iter().find(|&&(a, b, _)| a <= z && z < b)
+    steps
+        .iter()
+        .find(|&&(a, b, _)| a <= z && z < b)
         .map_or(0, |&(_, _, top)| top)
 }
 fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
@@ -420,6 +439,9 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
         width: l.design.width_cm,
     };
     let mut p = match l.design.kind {
+        Kind::Industrial if matches!(l.brief.purpose, design::Purpose::Heating | design::Purpose::Substation) => {
+            panel::generate_utility(site, l.design.depth_cm, l.brief.purpose == design::Purpose::Heating)
+        }
         Kind::Civic | Kind::Industrial => {
             panel::generate_hall(site, l.design.depth_cm, l.design.kind == Kind::Industrial)
         }
@@ -581,7 +603,10 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
         waypoints.extend(e.waypoints.iter().map(|&q| vec3(local(q, turn))));
         waypoints.push(vec3(local(p.nodes[&e.to], turn)));
         if from == ZERO && kind == 1 {
-            let door_x = e.waypoints.first().ok_or("exterior door waypoint missing")?[0];
+            let door_x = e
+                .waypoints
+                .first()
+                .ok_or("exterior door waypoint missing")?[0];
             let mut path = vec![[center, -400, -rise], [door_x, -400, -rise]];
             for &(start, end, top) in &steps {
                 path.push([door_x, (start + end) / 2, top]);
@@ -598,9 +623,11 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
             // The runtime portal uses the same staircase and boundary point.
             waypoints = vec![vec3(local([center, -400, -rise], turn))];
             waypoints.push(vec3(local([door_x, -400, -rise], turn)));
-            waypoints.extend(steps.iter().map(|&(a, b, top)| {
-                vec3(local([door_x, (a + b) / 2, top], turn))
-            }));
+            waypoints.extend(
+                steps
+                    .iter()
+                    .map(|&(a, b, top)| vec3(local([door_x, (a + b) / 2, top], turn))),
+            );
             waypoints.push(vec3(local([door_x, 0, 0], turn)));
             waypoints.push(vec3(local(p.nodes[&e.to], turn)));
             waypoints.dedup();
@@ -837,7 +864,9 @@ mod tests {
         lots[0].threshold_y = 132;
         let original = lots[0].entrance;
         let b = District::new(&m, 6, lots, roads, &events)
-            .unwrap().building(&m, [1; 32]).unwrap();
+            .unwrap()
+            .building(&m, [1; 32])
+            .unwrap();
         assert_eq!(b.plan.origin.y, 132);
         assert_eq!(b.approach.last(), Some(&original));
         assert_eq!(b.entry_paths.len(), 2);
@@ -847,5 +876,4 @@ mod tests {
             assert!(path.windows(2).all(|p| p[1].y - p[0].y <= 10));
         }
     }
-
 }
