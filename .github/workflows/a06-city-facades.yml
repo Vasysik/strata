@@ -1,0 +1,55 @@
+name: A06 actual city facades visual review
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/a06-city-facades.yml'
+      - 'experiments/agent-06/integration/city_art_facades.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  facades:
+    if: github.event_name != 'pull_request' || github.head_ref == 'work/a06-material-atlas'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch exact two playable packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          mkdir -p play/original play/candidate
+          gh api repos/Vasysik/strata/actions/artifacts/15595213517/zip > "$RUNNER_TEMP/original.zip"
+          gh api repos/Vasysik/strata/actions/artifacts/15608733154/zip > "$RUNNER_TEMP/candidate.zip"
+          echo "1dbf80af7c78ecce5b7795f44b21b98dc50c9d0edf5b2efe5ff9c6f72748146a  $RUNNER_TEMP/original.zip" | sha256sum -c
+          echo "af65ebc312448a761dc4bc3229cba27c73d91686232151df68e53f5b21dad7ec  $RUNNER_TEMP/candidate.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/original.zip" -d play/original
+          unzip -q "$RUNNER_TEMP/candidate.zip" -d play/candidate
+      - run: |
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps firefox
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+      - name: Actual game input and GPU evidence, not a review viewer
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
+        run: |
+          set -o pipefail
+          xvfb-run -a -s "-screen 0 1600x1000x24" python -u experiments/agent-06/integration/city_art_facades.py play evidence 2>&1 | tee facade.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a06-actual-city-facades-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            evidence/
+            facade.log
+          if-no-files-found: warn
