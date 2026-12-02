@@ -43,7 +43,9 @@ with sync_playwright() as pw:
  assert near["batches"]==near_after["batches"] and near["sourceCatalog"]==near_after["sourceCatalog"]
  assert after["meshBytes"]<=8000000 and end["engine"]["recoveries"]=="0" and end["engine"]["droppedEvents"]=="0"
  page.screenshot(path=str(out/"crossed-chunk.png"))
- evidence=dict(scope="actual 004 A10 game with streamed visual terrain, no expansion of physics, software GPU",browser=browser.version,start=start,end=end,streamStart=first,streamEnd=last,fullStart=full,fullEnd=after,collisionStart=near,collisionEnd=near_after,errors=errors)
+ page.locator("#play").click() if snapshot()["playing"] else None
+ transaction=page.evaluate("() => STRATA_STREAM_QA.transactionProbe()")
+ evidence=dict(scope="actual 004 A10 game with streamed visual terrain, no expansion of physics, software GPU",browser=browser.version,start=start,end=end,streamStart=first,streamEnd=last,fullStart=full,fullEnd=after,collisionStart=near,collisionEnd=near_after,transaction=transaction,errors=errors)
  (out/"report.json").write_text(json.dumps(evidence,indent=2))
  assert not errors,errors
  browser.close()

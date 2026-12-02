@@ -9,7 +9,7 @@ const $=id=>fixture?document.getElementById(id):null;
 let canvas=initialCanvas, backend, wasm, verts, sky, raf, paused=false, elapsed=0, previous, chunks=[];
 let manifest=null, atlas=null, externalCamera=null, anchor=null, sceneHashes=[], stopped=false, updating=false, disposed=false;
 const landscape=options.landscape===true&&!fixture;
-let cachedDraws=null;
+let cachedDraws=null, preparing=false, staged=null, newestGeneration=-1;
 const listeners=new AbortController();
 let free=false, eye=[0,5,45], yaw=0, pitch=0, drag=null;
 const keys=new Set();
@@ -151,7 +151,12 @@ function webgl(){
   return {vao,buf,count:data.length/7};
  }
  let batch, textures=[];
- function replace(data,nextChunks,nextAtlas){
+ function bindTextures(set){for(let i=0;i<set.length;i++){gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,set[i]);}}
+ function release(stage){
+  gl.deleteBuffer(stage.batch.buf);gl.deleteVertexArray(stage.batch.vao);
+  if(!stage.reuse)stage.textures.forEach(t=>gl.deleteTexture(t));
+ }
+ function prepare(data,nextChunks,nextAtlas){
   const next=upload(data), newTextures=[];
   const reuse=textures.length===2&&nextAtlas&&atlas&&nextAtlas.row===atlas.row&&nextAtlas.albedo.every((v,i)=>v===atlas.albedo[i])&&nextAtlas.roughness.every((v,i)=>v===atlas.roughness[i]);
   try{
@@ -163,12 +168,22 @@ function webgl(){
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
     gl.uniform1i(gl.getUniformLocation(prog,name),unit);
    }
-   if(gl.getError()!==gl.NO_ERROR)throw Error("WebGL2 resource upload failed");
-  }catch(e){gl.deleteBuffer(next.buf);gl.deleteVertexArray(next.vao);newTextures.forEach(t=>gl.deleteTexture(t));textures.forEach((t,i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);});throw e;}
-  if(batch){gl.deleteBuffer(batch.buf);gl.deleteVertexArray(batch.vao);}
-  if(!reuse){textures.forEach(t=>gl.deleteTexture(t));textures=newTextures;}batch=next;
-  gl.uniform1i(gl.getUniformLocation(prog,"atlasRow"),nextAtlas?.row??0);
+   if(gl.getError()!==gl.NO_ERROR||gl.isContextLost())throw Error("WebGL2 resource upload failed");
+   return {batch:next,textures:reuse?textures:newTextures,reuse,atlas:nextAtlas,bytes:data.byteLength};
+  }catch(e){release({batch:next,textures:newTextures,reuse:false});throw e;}
+  finally{bindTextures(textures);if(batch)gl.bindVertexArray(batch.vao);}
  }
+ function commit(stage){
+  if(gl.isContextLost())throw Error("WebGL2 context lost before commit");
+  const old=batch,oldTextures=textures;
+  bindTextures(stage.textures);
+  gl.bindVertexArray(stage.batch.vao);
+  gl.uniform1i(gl.getUniformLocation(prog,"atlasRow"),stage.atlas?.row??0);
+  batch=stage.batch;textures=stage.textures;
+  if(old){gl.deleteBuffer(old.buf);gl.deleteVertexArray(old.vao);}
+  if(!stage.reuse)oldTextures.forEach(t=>gl.deleteTexture(t));
+ }
+ function replace(data,nextChunks,nextAtlas){const stage=prepare(data,nextChunks,nextAtlas);try{commit(stage);}catch(e){release(stage);throw e;}}
  replace(verts,chunks,atlas);
  function draw(m,b=null){
   gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -196,17 +211,19 @@ function webgl(){
  const lost=e=>{e.preventDefault();fail("WebGL2 context lost; recreate renderer");};
  canvas.addEventListener("webglcontextlost",lost);
  // Explicit actual WebGL2 readback, not a scene-level self-declared hash.
- function readback(){
-  if(!atlas)throw Error("GPU audit requires an external scene");
-  const data=new Uint8Array(verts.byteLength);
-  gl.bindBuffer(gl.ARRAY_BUFFER,batch.buf);
+ function readback(stage=null){
+  if(!(stage?.atlas??atlas))throw Error("GPU audit requires an external scene");
+  const data=new Uint8Array(stage?.bytes??verts.byteLength);
+  const oldBuffer=gl.getParameter(gl.ARRAY_BUFFER_BINDING);
+  gl.bindBuffer(gl.ARRAY_BUFFER,(stage?.batch??batch).buf);
   gl.getBufferSubData(gl.ARRAY_BUFFER,0,data);
+  gl.bindBuffer(gl.ARRAY_BUFFER,oldBuffer);
   const old=gl.getParameter(gl.FRAMEBUFFER_BINDING), fbo=gl.createFramebuffer();
   const raw=[];
   try{
    gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
    for(let i=0;i<2;i++){
-    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,textures[i],0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,(stage?.textures??textures)[i],0);
     if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error("Atlas readback framebuffer incomplete");
     const rgba=new Uint8Array(408*204*4);
     gl.readPixels(0,0,408,204,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
@@ -216,7 +233,7 @@ function webgl(){
   }finally{gl.bindFramebuffer(gl.FRAMEBUFFER,old);gl.deleteFramebuffer(fbo);}
   return {data,albedo:raw[0],roughness:raw[1]};
  }
- return {name:"WebGL2",draw,replace,readback,resize(){},dispose(){canvas.removeEventListener("webglcontextlost",lost);textures.forEach(t=>gl.deleteTexture(t));gl.deleteBuffer(batch.buf);gl.deleteVertexArray(batch.vao);gl.deleteProgram(prog);}};
+ return {name:"WebGL2",draw,replace,prepare,commit,abort:release,readback,resize(){},dispose(){canvas.removeEventListener("webglcontextlost",lost);textures.forEach(t=>gl.deleteTexture(t));gl.deleteBuffer(batch.buf);gl.deleteVertexArray(batch.vao);gl.deleteProgram(prog);}};
 }
 async function webgpu(){
  if(!navigator.gpu)throw Error("WebGPU API unavailable");
@@ -460,15 +477,9 @@ function setCamera(pose){
  if(cm.some((v,i)=>{const lim=i===1?manifest.h:manifest.l;return v < -lim||v>=lim;}))throw Error("Camera bounds");
  externalCamera={worldId:manifest.worldId,eyeCm:cm,yawCd:pose.yawCd,pitchCd:pose.pitchCd};
 }
-const api={
- get canvas(){return canvas;},
- getStats(){return structuredClone(state);},
- async auditGpu(){
-  if(fixture||disposed||updating||!state.ready||!backend?.readback)throw Error("Actual GPU audit unavailable on this backend");
-  const target=backend, revision=state.sceneRevision??0;
-  const snapshot=chunks.slice(), worldId=manifest.worldId;
-  const raw=target.readback();
-  const expectedAtlas=atlas, expectedVerts=verts;
+// Readback evidence is constructed from either active or prepared GPU buffers.
+async function describeGpu(raw,projection,revision,backendName){
+  const snapshot=projection.chunks,worldId=projection.manifest.worldId,expectedAtlas=projection.atlas,expectedVerts=projection.verts;
   const batches=[];
   for(const c of snapshot){
    const bytes=raw.data.subarray(c.first*28,(c.first+c.count)*28);
@@ -485,7 +496,6 @@ const api={
   const albedoSha256=await sha(raw.albedo),roughnessSha256=await sha(raw.roughness);
   if(albedoSha256!==await sha(expectedAtlas.albedo)||roughnessSha256!==await sha(expectedAtlas.roughness)||
      await sha(raw.data)!==await sha(new Uint8Array(expectedVerts.buffer)))throw Error("GPU readback differs from upload");
-  if(disposed||updating||backend!==target||(state.sceneRevision??0)!==revision)throw Error("Stale GPU audit");
   const planHashes=new Set(batches.filter(b=>b.kind===4).map(b=>b.sourceHash));
   if(!planHashes.size)throw Error("GPU audit requires BuildingPlan sources");
   const tileHashes={};
@@ -497,9 +507,67 @@ const api={
    tileHashes[key]=b.sourceHash;
   }
   if(!Object.keys(tileHashes).length)throw Error("GPU terrain missing");
-  return {worldId,backend:target.name,revision,meshBytes:raw.data.length,batches,albedoSha256,roughnessSha256,
+  return {worldId,backend:backendName,revision,meshBytes:raw.data.length,batches,albedoSha256,roughnessSha256,
           sourceCatalog:planHashes.size===1?{worldId,planHash:[...planHashes][0],tileHashes}:{worldId,planHashes:[...planHashes].sort(),tileHashes}};
 
+}
+function sameCatalog(a,b){
+ if(!a||!b||a.worldId!==b.worldId)return false;
+ const plans=c=>[...(c.planHashes??[c.planHash])].sort().join(",");
+ const tiles=c=>JSON.stringify(Object.entries(c.tileHashes??{}).sort(([a],[b])=>a.localeCompare(b)));
+ return plans(a)===plans(b)&&tiles(a)===tiles(b);
+}
+const currentProjection=()=>({manifest,verts,chunks,atlas});
+const install=next=>{
+ ({manifest,verts,chunks,atlas,sourceHashes:sceneHashes}=next);
+ cachedDraws=null;
+ state.sceneRevision=(state.sceneRevision??0)+1;
+};
+const api={
+ get canvas(){return canvas;},
+ getStats(){return structuredClone(state);},
+ async auditGpu(){
+  if(fixture||disposed||updating||!state.ready||!backend?.readback)throw Error("Actual GPU audit unavailable on this backend");
+  const target=backend, revision=state.sceneRevision??0;
+  const audit=await describeGpu(target.readback(),currentProjection(),revision,target.name);
+  if(disposed||updating||backend!==target||(state.sceneRevision??0)!==revision)throw Error("Stale GPU audit");
+  return audit;
+ },
+ // A10 transaction: stage a complete source-verified GPU working set while
+ // the old scene remains drawable. No physics mutation or implicit commit.
+ async prepareScene(spec,{generation,expectedCatalog,signal}={}){
+  if(fixture||disposed||updating||preparing||staged||!state.ready||!backend?.prepare)
+   throw Error("Transactional WebGL2 scene preparation unavailable");
+  if(!Number.isSafeInteger(generation)||generation<=newestGeneration||!expectedCatalog)
+   throw Error("Invalid or stale working-set generation");
+  newestGeneration=generation;preparing=true;
+  const target=backend,revision=(state.sceneRevision??0)+1;
+  let gpu;
+  const guard=()=>{
+   if(signal?.aborted)throw new DOMException("Stale scene","AbortError");
+   if(disposed||target!==backend||!state.ready)throw Error("Backend changed during preparation");
+  };
+  try{
+   guard();
+   const next=await projectScene(wasm,spec);
+   if(next.manifest.worldId!==manifest.worldId)throw Error("Scene world change requires new renderer");
+   guard();gpu=target.prepare(next.verts,next.chunks,next.atlas);
+   const audit=await describeGpu(target.readback(gpu),next,revision,target.name);
+   guard();
+   if(!sameCatalog(audit.sourceCatalog,expectedCatalog))throw Error("Prepared GPU source catalog mismatch");
+   staged={generation,target,gpu,next,audit};gpu=null;
+   return {generation,audit:structuredClone(audit)};
+  }finally{if(gpu)target.abort(gpu);preparing=false;}
+ },
+ commitScene(generation){
+  if(!staged||staged.generation!==generation||disposed||staged.target!==backend||!state.ready)
+   throw Error("Stale or unavailable working-set commit");
+  const s=staged;s.target.commit(s.gpu);install(s.next);staged=null;
+  return structuredClone(s.audit);
+ },
+ abortScene(generation){
+  if(!staged||staged.generation!==generation)throw Error("Stale working-set abort");
+  staged.target.abort(staged.gpu);staged=null;
  },
  setCamera,
  setQuality(width){
@@ -511,7 +579,7 @@ const api={
   if(!stopped&&!updating&&state.ready)raf=requestAnimationFrame(frame);
  },
  async replaceScene(spec,signal){
-  if(fixture||disposed||updating||!state.ready)throw Error("Scene update unavailable");
+  if(fixture||disposed||updating||preparing||staged||!state.ready)throw Error("Scene update unavailable");
   updating=true;cancelAnimationFrame(raf);
   try{
    const next=await projectScene(wasm,spec);
@@ -521,12 +589,11 @@ const api={
    const target=backend;
    await target.replace(next.verts,next.chunks,next.atlas);
    if(disposed||target!==backend)throw Error("Backend changed during scene replacement");
-   ({manifest,verts,chunks,atlas,sourceHashes:sceneHashes}=next);
-   state.sceneRevision=(state.sceneRevision??0)+1;
+   install(next);
   }finally{updating=false;previous=undefined;if(!stopped&&!disposed&&state.ready)raf=requestAnimationFrame(frame);}
  },
  dispose(){
-  if(disposed)return;disposed=true;stopped=true;state.ready=false;cancelAnimationFrame(raf);listeners.abort();backend?.dispose();backend=null;
+  if(disposed)return;disposed=true;stopped=true;state.ready=false;cancelAnimationFrame(raf);listeners.abort();if(staged){staged.target.abort(staged.gpu);staged=null;}backend?.dispose();backend=null;
  }
 };
 try{await start();if(!state.ready)throw Error(state.error??"Renderer unavailable");return api;}

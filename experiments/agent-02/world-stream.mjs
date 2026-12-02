@@ -1,4 +1,5 @@
-// A02 runtime-only working set. No history/terrain generation and no canonical edits.
+// Frozen 004 regression adapter ONLY. Production terrain admission belongs to A01/A03.
+// A02 consumes their verified working sets via renderer.prepareScene/commitScene.
 // A10 feeds the actual A07 eye; collision records stay pinned until A07/A10
 // explicitly coordinate a replacement. Visual-only surrounding tiles never
 // appear in the collision audit. A03 supplies immutable C1 records.
@@ -67,6 +68,12 @@ export async function createWorldStream({renderer,scene,index,fetchTile,radius=3
  need(Object.keys(initial.sourceCatalog.tileHashes).length===pinned.size&&[...pinned].every(([k,r])=>initial.sourceCatalog.tileHashes[k]===r.sourceHash),"initial collision GPU tile identity");
  const required=new Map(initial.batches.map(b=>[JSON.stringify([b.kind,b.sourceHash,b.origin]),b]));
  const sameBatch=(a,b)=>a.count===b.count&&a.sha256===b.sha256&&JSON.stringify(a.materials)===JSON.stringify(b.materials);
+ function collisionSubset(actual){
+  need(actual.worldId===initial.worldId&&actual.albedoSha256===initial.albedoSha256&&actual.roughnessSha256===initial.roughnessSha256,"collision atlas changed");
+  const batches=actual.batches.filter(b=>required.has(JSON.stringify([b.kind,b.sourceHash,b.origin])));
+  need(batches.length===required.size&&batches.every(b=>sameBatch(b,required.get(JSON.stringify([b.kind,b.sourceHash,b.origin])))),"collision GPU range changed");
+  return {...actual,batches,meshBytes:batches.reduce((n,b)=>n+b.count*28,0),sourceCatalog:structuredClone(initial.sourceCatalog)};
+ }
  const cache=new Map(), metrics={requested:0,fetched:0,cacheHits:0,evicted:0,committed:0,cancelled:0,failed:0,activeTiles:pinned.size,cacheBytes:0,peakCacheBytes:0,activeRecords:scene.records.length,missing:0};
  let stopped=false,generation=0,controller=null,pending=null,running=null,applied=null,current=null,currentPromise=null;
  const stats=()=>({...metrics,cacheEntries:cache.size,center:applied,desired:current,loading:!!running});
@@ -103,10 +110,14 @@ export async function createWorldStream({renderer,scene,index,fetchTile,radius=3
     if(signal.aborted||job.generation!==generation)throw new DOMException("stale","AbortError");
     const records=[...buildings,...pinned.values(),...rows];
     checkSeams(records);
-    // replaceScene already provides transactional failure/8MB and 64 batch bounds.
-    // Once upload starts it may finish before a newer desired window; never publish
-    // it as the newer generation. The next queued job then supersedes it.
-    await renderer.replaceScene({...scene,records},signal);
+    // Keep old actual GPU resources live until the replacement is verified.
+    const expectedCatalog={...initial.sourceCatalog,tileHashes:Object.fromEntries(records.filter(r=>r.kind===10).map(r=>[keyOfRecord(r.bytes),r.sourceHash]))};
+    const prepared=await renderer.prepareScene({...scene,records},{generation:job.generation,expectedCatalog,signal});
+    try{
+     if(signal.aborted||job.generation!==generation)throw new DOMException("stale","AbortError");
+     collisionSubset(prepared.audit);
+     renderer.commitScene(prepared.generation);
+    }catch(e){renderer.abortScene(prepared.generation);throw e;}
     metrics.activeTiles=pinned.size+rows.length;metrics.activeRecords=records.length;metrics.missing=missing;metrics.committed++;
     applied=job.key;
     if(job.generation===generation)job.resolve(stats());else{metrics.cancelled++;job.resolve(null);}
@@ -126,12 +137,6 @@ export async function createWorldStream({renderer,scene,index,fetchTile,radius=3
   if(!running)running=run().finally(()=>{running=null;});
   return promise;
  }
- async function auditCollision(){
-  const actual=await renderer.auditGpu();
-  need(actual.worldId===initial.worldId&&actual.albedoSha256===initial.albedoSha256&&actual.roughnessSha256===initial.roughnessSha256,"collision atlas changed");
-  const batches=actual.batches.filter(b=>required.has(JSON.stringify([b.kind,b.sourceHash,b.origin])));
-  need(batches.length===required.size&&batches.every(b=>sameBatch(b,required.get(JSON.stringify([b.kind,b.sourceHash,b.origin])))),"collision GPU range changed");
-  return {...actual,batches,meshBytes:batches.reduce((n,b)=>n+b.count*28,0),sourceCatalog:structuredClone(initial.sourceCatalog)};
- }
+ async function auditCollision(){return collisionSubset(await renderer.auditGpu());}
  return {update,auditCollision,stats,async idle(){await running;return stats();},async dispose(){stopped=true;controller?.abort();if(pending){pending.resolve(null);pending=null;}await running;cache.clear();metrics.cacheBytes=0;}};
 }
