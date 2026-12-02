@@ -103,7 +103,7 @@ jobs:
           (cd controller && git rev-parse HEAD && rustc +1.85.1 -vV) > evidence/a07-build-provenance.txt
           python3 carrier/tools/metro/export_dev_terrain_c1.py source47.zip -11 4 -8 5 > dev-terrain.json
           cat <<'HASHES' | sha256sum --check --strict
-          cd6f9a119979f75947fdc41da9b6315ad6c1a9f0333f3ffbc2719b93c826542a  a07-target/wasm32-unknown-unknown/release/strata_a07_successor_admission.wasm
+          25097bc10ce35f61a7e9f5ee6c9e39a33de58023bb09c6d0837982df9696814f  a07-target/wasm32-unknown-unknown/release/strata_a07_successor_admission.wasm
           67abcc14e7c5dd0af5410b4bb9b2c4c9be74415d70d2fa1733a00898e1721c6c  dev-terrain.json
           HASHES
       - name: Stage shared game only for local DEV pilot
@@ -116,7 +116,7 @@ jobs:
             --parcel 2fdde0a8776593968085d820b3793c52865dcb6dc427e6bb33a60322e6870acb > evidence/raw-pins.json
           python3 "$sc/stage_successor_entry.py" staged/city pilot --raw-pins evidence/raw-pins.json \
             --prism-terrain dev-terrain.json --prism-wasm a07-target/wasm32-unknown-unknown/release/strata_a07_successor_admission.wasm \
-            --prism-wasm-sha cd6f9a119979f75947fdc41da9b6315ad6c1a9f0333f3ffbc2719b93c826542a
+            --prism-wasm-sha 25097bc10ce35f61a7e9f5ee6c9e39a33de58023bb09c6d0837982df9696814f
       - name: Install real smoke browser
         env:
           BROWSER: ${{ matrix.browser }}
