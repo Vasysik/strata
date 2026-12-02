@@ -20,10 +20,6 @@ const DRY:[(i64,&str,&str);2]=[
 ];
 const CHUNK_DOMAIN:&[u8]=b"STRATA/A03/west-pond-access-dev1\0chunk\0";
 const FRAME:Frame=Frame{origin:[0;3],horizontal_limit:1_000_000_000_000,vertical_limit:10_000_000};
-const REMOVE:[&str;2]=[
-"f4c895677855817e76b22c6a409f9136de3a5a8dd6818ed8456144c9f00336c5",
-"d09148118928d5b6ca08fb30a7bff2f79f5741725fa52553fa6fc4f177ebc91a",
-];
 fn signed(v:&Value)->Result<i64>{v.as_i64().ok_or("source integer required")}
 fn pair(v:&Value)->Result<[i64;2]>{
  let a=v.as_array().filter(|p|p.len()==2).ok_or("source pair required")?;
@@ -42,7 +38,7 @@ fn carrier(manifest:&[u8],fields:[&[u8];2])->Result<Vec<TerrainTile>>{
     ||t.encode(&m).map_err(|_|"bad C1 roundtrip")?!=b||t.epoch!=6||t.layer!=0||t.material as u16!=1{
     return Err("incorrect original C1 terrain identity or role");
   }
-  ts.push(TerrainTile{chunk:[x,5],origin:[t.origin.x,t.origin.y,t.origin.z],source_hash:hash,
+  ts.push(TerrainTile{chunk:[x,4],origin:[t.origin.x,t.origin.y,t.origin.z],source_hash:hash,
     step_cm:t.step_cm,heights:t.heights.try_into().map_err(|_|"unexpected C1 lattice")?,material:1,layer:0,epoch:6});
  }
  if (0..11).any(|i|ts[0].heights[i*11+10]!=ts[1].heights[i*11]){return Err("original bearing seam mismatch");}
