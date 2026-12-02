@@ -18,10 +18,21 @@ with tempfile.TemporaryDirectory() as d:
    try:page.wait_for_function('p=>Math.hypot(STRATA_S1_QA().feet[0]-p[0],STRATA_S1_QA().feet[2]-p[2])>100',arg=before['feet'],timeout=15000)
    finally:page.keyboard.up('w')
    page.screenshot(path=str(out/'gameplay.png'));page.keyboard.press('m');page.wait_for_function("document.querySelector('#atlas-status')?.textContent.includes('63 зданий') || document.querySelector('#atlas-error')",timeout=30000);assert page.locator('#atlas-error').count()==0
-   paused=snap();assert not paused['playing'];assert page.locator('#atlas-view').bounding_box()['width']>600;page.locator('#atlas-player').click();page.locator('#atlas-zoom-in').click();page.locator('#atlas-epoch').select_option('2');assert '2 эпоха' in page.locator('#atlas-status').inner_text();page.locator('#atlas-epoch').select_option('6');page.locator('#atlas-fit').click();page.screenshot(path=str(out/'atlas.png'));after=snap();assert paused['feet']==after['feet'] and paused['tick']==after['tick']
+   paused=snap();assert not paused['playing'];assert page.locator('#atlas-view').bounding_box()['width']>600;page.locator('#atlas-player').click();page.locator('#atlas-zoom-in').click();page.locator('#atlas-epoch').select_option('2');assert '2 эпоха' in page.locator('#atlas-status').inner_text();page.locator('#atlas-epoch').select_option('6');page.locator('#atlas-fit').click();page.screenshot(path=str(out/'atlas.png'))
+   page.locator('#successor-map-open').click()
+   page.wait_for_function("document.querySelector('#successor-map-status')?.textContent.match(/загружено (\\d+)\\/\\1 /)",timeout=120000)
+   assert 'треуг. воды' in page.locator('#successor-map-status').inner_text()
+   page.screenshot(path=str(out/'successor-nature.png'))
+   page.get_by_label('Координаты нового мира в километрах').fill('123,-321')
+   page.get_by_role('button',name='Перейти на карте').click()
+   page.wait_for_function("document.querySelector('#successor-map-status')?.textContent.includes('X 123.00 км, Z -321.00 км') && document.querySelector('#successor-map-status')?.textContent.match(/загружено (\\d+)\\/\\1 /)",timeout=120000)
+   page.screenshot(path=str(out/'successor-distant-region.png'))
+   page.locator('#successor-map-open').click()
+   assert page.locator('#successor-map-panel').is_hidden()
+   after=snap();assert paused['feet']==after['feet'] and paused['tick']==after['tick']
    page.locator('[data-tab=settings]').click();page.locator('#release-music').click();assert page.locator('#release-music').get_attribute('aria-pressed')=='false';page.locator('#release-music-volume').fill('0.4');page.locator('#release-music').click();page.wait_for_function("document.querySelector('#release-music-status')?.textContent==='Саундтрек играет'",timeout=15000);page.locator('#play').click();page.wait_for_function('STRATA_S1_QA().playing');page.keyboard.down('w')
    try:page.wait_for_function('p=>Math.hypot(STRATA_S1_QA().feet[0]-p[0],STRATA_S1_QA().feet[2]-p[2])>50',arg=after['feet'],timeout=15000)
    finally:page.keyboard.up('w')
    end=snap();assert end['engine']['recoveries']==end['engine']['droppedEvents']=='0' and not errors and not external,(errors,external)
-   (out/'result.json').write_text(json.dumps({'browser':a.browser,'buildSha256':hashlib.sha256((root/'build.json').read_bytes()).hexdigest(),'nestedPath':True,'realMovement':True,'mapEpoch':True,'mapPosePreserved':True,'musicPlaybackAndControls':True,'resumed':True,'errors':errors,'external':external,'start':before['feet'],'end':end['feet']},indent=2));ctx.close();browser.close();print('PASS real movement / map / resume',a.browser)
+   (out/'result.json').write_text(json.dumps({'browser':a.browser,'buildSha256':hashlib.sha256((root/'build.json').read_bytes()).hexdigest(),'nestedPath':True,'realMovement':True,'mapEpoch':True,'mapPosePreserved':True,'successorRegionWorker':True,'musicPlaybackAndControls':True,'resumed':True,'errors':errors,'external':external,'start':before['feet'],'end':end['feet']},indent=2));ctx.close();browser.close();print('PASS real movement / map / resume',a.browser)
  finally:server.shutdown();server.server_close()
