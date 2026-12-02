@@ -33,3 +33,7 @@ node experiments/agent-07/integration/cluster-near-v2/test-cluster.mjs PATH_TO_W
 ```
 
 Generate `PARCELS-DIR/<parcel_id>.json` from each independently regenerated original block building via A00 `canonical(building)`, no newline. Test uses actual source route heading through the western/central overlap and exact WASM byte transfers; no browser conclusion.
+
+## Verified actual-source result
+
+Rust 1.85.1 native build and wasm32 build passed on code at `6436ed5973a204a155e025a4fa91ab15a60833ba`. Local WASM SHA-256 `d81ccd7c2674daa7176e4ae775a4f16f6f4e1a9f69ada999d7e8e6b461551853` (this identifies the observed build, not a path-remapped cross-machine golden). Node actual-byte test admitted 3,103 west prisms, moved from X -1012.5 m to -996.64167 m, atomically replaced with 3,020 middle prisms preserving exact player state, then continued to X -986.4477 m after 460 ticks. Six malformed/unadmitted cases and rollback were rejected/preserved as expected, zero recoveries. Independent producer replay predicts 469 effective east prisms; east physical movement was not exercised. This is native/Node actual WASM evidence, not a browser or full-route acceptance.
