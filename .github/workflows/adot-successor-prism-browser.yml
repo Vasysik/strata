@@ -77,6 +77,7 @@ jobs:
           git show "$history:crates/strata-history/src/organic.rs" > crates/strata-history/src/organic.original.rs
           python3 tools/metro/instrument_lot_assignments.py organic crates/strata-history/src/organic.original.rs > crates/strata-history/src/organic.rs
           cp tools/metro/economy.rs crates/strata-terrain/examples/hq_economy.rs
+          cp tools/metro/hq_metro.rs crates/strata-terrain/examples/hq_metro.original.rs
           python3 tools/metro/instrument_lot_assignments.py metro tools/metro/hq_metro.rs > crates/strata-terrain/examples/hq_metro.rs
           cargo +1.85.1 run --locked --release -p strata-terrain --example hq_metro -- "$GITHUB_WORKSPACE/lot-output" forward -1 0 economy
           python3 tools/metro/audit_lot_assignments.py "$GITHUB_WORKSPACE/lot-output"
