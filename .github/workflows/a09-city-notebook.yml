@@ -31,7 +31,7 @@ jobs:
       - name: Actual game compatibility and multi-region browser acceptance
         run: |
           set -euo pipefail
-          python experiments/agent-09/qa/city-notebook.py --archive "$RUNNER_TEMP/actual-game.zip" --adapter experiments/agent-09/web/world-notebook.mjs --out evidence/city 2>&1 | tee evidence/city.log
+          xvfb-run -a python experiments/agent-09/qa/city-notebook.py --archive "$RUNNER_TEMP/actual-game.zip" --adapter experiments/agent-09/web/world-notebook.mjs --out evidence/city 2>&1 | tee evidence/city.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

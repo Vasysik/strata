@@ -86,7 +86,9 @@ def run(root,adapter,out,engine):
     external=[];errors=[]
     try:
         with sync_playwright() as pw:
-            browser=getattr(pw,engine).launch()
+            browser=getattr(pw,engine).launch(**({"headless":False,"firefox_user_prefs":{"webgl.force-enabled":True}} if engine=="firefox" else {}))
+            result["browser_version"]=browser.version
+            result["browser_profile"]="headed Xvfb, webgl.force-enabled=true" if engine=="firefox" else "default headless"
             ctx=browser.new_context(viewport={"width":1280,"height":720})
             def route(r):
                 if r.request.url==base+"storage/world-notebook.mjs":
@@ -98,7 +100,12 @@ def run(root,adapter,out,engine):
             page.on("pageerror",lambda e:errors.append(str(e)))
             page.on("websocket",lambda ws:external.append(ws.url))
             page.goto(base+"?qa=1")
-            page.wait_for_function("window.STRATA_S1_QA && STRATA_S1_QA().ready",timeout=60000)
+            try:
+                page.wait_for_function("window.STRATA_S1_QA && STRATA_S1_QA().ready",timeout=60000)
+            except Exception:
+                result["boot_error"]={"status":page.locator("#status").inner_text(),"error":page.locator("#error").inner_text(),"state":page.evaluate("window.STRATA_S1_QA?.()")}
+                page.screenshot(path=str(out/"boot-failure.png"))
+                raise
             start=page.evaluate("STRATA_S1_QA()")
             assert start["world"]==WORLD and start["notes"]==0 and start["replicated"]==0
             assert page.evaluate("STRATA_S1_GPU_AUDIT()")["backend"]=="WebGL2"
