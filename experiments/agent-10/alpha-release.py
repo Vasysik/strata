@@ -10,4 +10,4 @@ for engine in ("chromium","firefox"):
     assert r["end"]["engine"]["recoveries"]==r["end"]["engine"]["droppedEvents"]=="0"
     assert (e/f"browser-{engine}/gpu-audit-start.json").read_bytes()==(e/f"browser-{engine}/gpu-audit-end.json").read_bytes()
     assert (e/f"browser-{engine}/notebook-reloaded.png").is_file()
-(e/"alpha-receipt.json").write_text(json.dumps({"proposed_version":"v0.2.0-alpha","world":build["world_id"],"same_package_browsers":["chromium","firefox"],"offline_alpha":True,"full_s1_accepted":False,"known_limitations":["frozen A04 adapter fmt FAIL","E1 disabled","version and deployment require owner approval"],"assets":build["assets"]},indent=2))
+(e/"alpha-receipt.json").write_text(json.dumps({"scope":"004-client-regression-not-city-release","world":build["world_id"],"same_package_browsers":["chromium","firefox"],"offline_004_regression":True,"full_s1_accepted":False,"known_limitations":["frozen A04 adapter fmt FAIL","E1 disabled","version and deployment require owner approval"],"assets":build["assets"]},indent=2))

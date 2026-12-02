@@ -196,7 +196,16 @@ def run(root, actions_path, out, engine):
                 final = snapshot()
                 assert final["tick"] > start["tick"] and final["notes"] == 1
                 assert final["engine"]["recoveries"]=="0" and final["engine"]["droppedEvents"]=="0"
-                assert max(s.get("observed",s)["feet"][1] for s in evidence if s["feet"]) > start["feet"][1] + 100
+                if checkpoints is not None:
+                    # Street spawn is elevated by the real terrain. Compare the
+                    # actual entry floor to the real stair landing, not street Y.
+                    entry=next(s for s in evidence if s["target"]["phase"]=="entry" and s["target"]["strict"])
+                    stair=next(s for s in evidence if s["target"]["phase"]=="stairs" and s["target"]["strict"])
+                    required=stair["target"]["feet"][1]-entry["target"]["feet"][1]
+                    assert required>100
+                    assert stair["observed"]["feet"][1]-entry["observed"]["feet"][1]>=required-16
+                else:
+                    assert max(s["feet"][1] for s in evidence if s["feet"])-min(s["feet"][1] for s in evidence if s["feet"])>100
                 page.screenshot(path=str(out / "returned.png"))
                 trace=page.evaluate("STRATA_S1_TRACE()")
                 assert not trace["overflow"] and len(trace["samples"])>1

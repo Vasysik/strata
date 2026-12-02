@@ -8,64 +8,14 @@ on:
 permissions:
   contents: read
   actions: read
+concurrency:
+  group: a10-004-development-client-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
-  browser:
-    if: github.event.pull_request.head.ref == 'work/a10-exploration' && github.event.pull_request.head.repo.full_name == github.repository
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [chromium, firefox]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: actions/download-artifact@v4
-        with:
-          name: a10-offline-alpha-e999197905f8b03193042ae8600257567bc104c4
-          run-id: 46775751596
-          github-token: ${{ github.token }}
-          path: candidate
-      - name: Verify the exact already built site
-        run: |
-          python - <<'PY'
-          import json,hashlib
-          from pathlib import Path
-          site=Path("candidate/site");b=json.loads((site/"build.json").read_text())
-          assert b["commit"]=="e999197905f8b03193042ae8600257567bc104c4"
-          assert b["world_id"]=="347321482b9cdf11462e106f343e8999c2f50c80b43db196adb5db752b96733b"
-          assert b["network"]=="offline"
-          for name,h in b["assets"].items():assert hashlib.sha256((site/name).read_bytes()).hexdigest()==h,name
-          for name,h in b["legacy"]["files"].items():assert hashlib.sha256((site/"legacy"/name).read_bytes()).hexdigest()==h,name
-          print("Same-artifact 36+8 hashes verified; no game rebuild")
-          PY
-      - run: |
-          python -m pip install playwright==1.55.0
-          python -m playwright install --with-deps ${{ matrix.browser }}
-          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
-      - name: Actual keyboard and mouse route on immutable site
-        env:
-          LIBGL_ALWAYS_SOFTWARE: "1"
-        run: |
-          set -o pipefail
-          mkdir -p evidence
-          xvfb-run -a -s "-screen 0 1600x1000x24" python experiments/agent-10/s1-smoke.py candidate/site auto evidence --browser ${{ matrix.browser }} 2>&1 | tee evidence/run.log
-        shell: bash
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: a10-alpha-${{ matrix.browser }}-${{ github.event.pull_request.head.sha }}
-          path: evidence
-          if-no-files-found: error
-  development-client:
+  development-build:
     if: github.event.pull_request.head.ref == 'work/a10-exploration' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -83,7 +33,7 @@ jobs:
           run-id: 46775751596
           github-token: ${{ github.token }}
           path: candidate
-      - name: A10 unit and actual canonical history projection
+      - name: A10 exact tests and real 004 history
         run: |
           cd experiments/agent-10
           node district-session-test.mjs
@@ -93,23 +43,60 @@ jobs:
           node s1-route-tracker-test.mjs
           node s1-gpu-audit-test.mjs
           python -m unittest -v test_s1_provenance
-      - name: Build new client over exact immutable 004 package
+      - name: Build once over immutable 004 data
         run: |
-          mkdir -p development
-          node experiments/agent-10/stage-development-client.mjs candidate/site development/site
-      - name: Development client browser prerequisites
+          node experiments/agent-10/stage-development-client.mjs candidate/site site
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a10-development-client-${{ github.event.pull_request.head.sha }}
+          path: site
+  browser:
+    needs: development-build
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: a10-development-client-${{ github.event.pull_request.head.sha }}
+          path: site
+      - name: Verify identical staged client
         run: |
+          python - <<'PY'
+          import json,hashlib,os
+          from pathlib import Path
+          site=Path("site");b=json.loads((site/"build.json").read_text())
+          assert b["world_id"]=="347321482b9cdf11462e106f343e8999c2f50c80b43db196adb5db752b96733b"
+          assert b["network"]=="offline" and b["scope"]=="development-client-on-immutable-004-not-successor-city"
+          for name,h in b["assets"].items():assert hashlib.sha256((site/name).read_bytes()).hexdigest()==h,name
+          for name,h in b["legacy"]["files"].items():assert hashlib.sha256((site/"legacy"/name).read_bytes()).hexdigest()==h,name
+          PY
+      - run: |
           python -m pip install playwright==1.55.0
-          python -m playwright install --with-deps chromium
-      - name: Actual development client browser route
+          python -m playwright install --with-deps ${{ matrix.browser }}
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+      - name: Actual keyboard and mouse route on identical candidate
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
           set -o pipefail
-          python experiments/agent-10/s1-smoke.py development/site auto development/browser-chromium --browser chromium 2>&1 | tee development/chromium.log
+          mkdir -p evidence
+          xvfb-run -a -s "-screen 0 1600x1000x24" python experiments/agent-10/s1-smoke.py site auto evidence --browser ${{ matrix.browser }} 2>&1 | tee evidence/run.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: a10-development-client-${{ github.event.pull_request.head.sha }}
-          path: development
+          name: a10-alpha-${{ matrix.browser }}-${{ github.event.pull_request.head.sha }}
+          path: evidence
           if-no-files-found: warn
   receipt:
     needs: browser
@@ -121,10 +108,8 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: a10-offline-alpha-e999197905f8b03193042ae8600257567bc104c4
-          run-id: 46775751596
-          github-token: ${{ github.token }}
-          path: candidate
+          name: a10-development-client-${{ github.event.pull_request.head.sha }}
+          path: evidence/site
       - uses: actions/download-artifact@v4
         with:
           name: a10-alpha-chromium-${{ github.event.pull_request.head.sha }}
@@ -133,10 +118,8 @@ jobs:
         with:
           name: a10-alpha-firefox-${{ github.event.pull_request.head.sha }}
           path: evidence/browser-firefox
-      - run: |
-          mv candidate/site evidence/site
-          python experiments/agent-10/alpha-release.py evidence
+      - run: python experiments/agent-10/alpha-release.py evidence
       - uses: actions/upload-artifact@v4
         with:
-          name: a10-alpha-accepted-candidate-${{ github.event.pull_request.head.sha }}
+          name: a10-004-regression-pass-${{ github.event.pull_request.head.sha }}
           path: evidence

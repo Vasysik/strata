@@ -9,8 +9,11 @@ function trackerTests(make){
  ok(t.observe(pos(50,0,50),[],3).crossings[0].direction==="in");ok(t.observe(pos(50,0,50),[e(1,q,4)],4).crossings.length===0);
  ok(t.observe(pos(50,150,50),[],5).crossings.length===0);ok(t.observe(pos(50,270,50),[],6).crossings[0].portal===q);
  ok(t.observe(pos(50,270,50),[e(2,q,7)],7).crossings.length===0);ok(t.observe(pos(50,0,50),[],8).crossings[0].direction==="out");
- ok(t.observe(pos(-100,0,50),[],9).crossings.length===0); // no recent portal evidence
+ ok(t.observe(pos(-100,0,50),[e(2,p,9)],9).crossings[0].direction==="out"); // active entry membership survived initial crossing
  const u=make(plan,route);u.observe(pos(-100,0,50),[e(1,p,1)],1);ok(u.observe(pos(50,0,50),[],700).crossings.length===0);
+ const slow=make(plan,route);slow.observe(pos(-100,0,50),[e(1,p,1)],1);slow.observe(pos(50,0,50),[],2);slow.observe(pos(50,0,50),[e(1,q,3)],3);
+ for(let tick=20;tick<=800;tick+=20)ok(slow.observe(pos(50,150,50),[],tick).crossings.length===0);
+ ok(slow.observe(pos(50,270,50),[],801).crossings[0].portal===q); // long but uninterrupted real proximity
  let bad=false;try{u.observe(pos(50,0,50),[e(4,z,701)],701)}catch{bad=true}ok(bad);
  return n;
 }
