@@ -271,7 +271,7 @@ pub struct ClusterStage {
     high:u32,
 }
 
-impl PilotStage {
+impl ClusterStage {
     pub fn prepare(&mut self, raw:&[u8])->Result<()> {
         if self.rollback.is_some() {return Err("must seal or roll back previous commit");}
         let (rev,w,n,world)=stage_bytes(raw)?;
