@@ -5,7 +5,10 @@ use std::fs;
 use std::path::Path;
 use strata_a03_c1::{basin, produce_query};
 use strata_core::{commitment, hex, Manifest};
-use strata_decay::{atlas, atmosphere, tile_origin, Atlas, Exposure, Material, GUTTER, MATERIALS, STRIDE, TILE, VISUAL_VERSION, WIDTH};
+use strata_decay::{
+    atlas, atmosphere, tile_origin, Atlas, Exposure, Material, GUTTER, MATERIALS, STRIDE, TILE,
+    VISUAL_VERSION, WIDTH,
+};
 use strata_world::records::{visual_seed, BuildingPlan, HistoryGraph, TerrainRequest};
 
 const PROFILE_VERSION: u32 = 4;
@@ -23,7 +26,11 @@ fn io_err(e: std::io::Error) -> String {
 }
 
 fn parse_id(s: &str) -> Result<[u8; 32], String> {
-    if s.len() != 64 || !s.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) {
+    if s.len() != 64
+        || !s
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+    {
         return Err("invalid C1 id".into());
     }
     let mut out = [0; 32];
@@ -35,9 +42,15 @@ fn parse_id(s: &str) -> Result<[u8; 32], String> {
 
 fn years(params: &[u8], final_epoch: u32) -> Result<BTreeMap<u32, u32>, String> {
     let mut result = BTreeMap::new();
-    for line in std::str::from_utf8(params).map_err(|e| e.to_string())?.lines() {
+    for line in std::str::from_utf8(params)
+        .map_err(|e| e.to_string())?
+        .lines()
+    {
         if let Some((key, value)) = line.split_once('=') {
-            if let Some(epoch) = key.strip_prefix("epoch.").and_then(|v| v.strip_suffix(".year")) {
+            if let Some(epoch) = key
+                .strip_prefix("epoch.")
+                .and_then(|v| v.strip_suffix(".year"))
+            {
                 let epoch: u32 = epoch.parse::<u32>().map_err(|e| e.to_string())?;
                 let year: u32 = value.parse::<u32>().map_err(|e| e.to_string())?;
                 if result.insert(epoch, year).is_some() {
@@ -49,7 +62,10 @@ fn years(params: &[u8], final_epoch: u32) -> Result<BTreeMap<u32, u32>, String> 
     if final_epoch > 4096
         || result.len() != final_epoch as usize + 1
         || (0..=final_epoch).any(|e| !result.contains_key(&e))
-        || result.values().zip(result.values().skip(1)).any(|(a, b)| a >= b)
+        || result
+            .values()
+            .zip(result.values().skip(1))
+            .any(|(a, b)| a >= b)
     {
         return Err("missing or nonmonotone committed years".into());
     }
@@ -77,7 +93,9 @@ fn style_atlas(a: &mut Atlas) {
                             for (dx, wx) in [1u32, 2, 1].into_iter().enumerate() {
                                 let u = (x + TILE + dx - 1) % TILE;
                                 let v = (y + TILE + dy - 1) % TILE;
-                                weighted += u32::from(source[((oy + v) * WIDTH + ox + u) * 4 + ch]) * wx * wy;
+                                weighted += u32::from(source[((oy + v) * WIDTH + ox + u) * 4 + ch])
+                                    * wx
+                                    * wy;
                             }
                         }
                         let low = (weighted + 8) / 16;
@@ -97,24 +115,57 @@ fn style_atlas(a: &mut Atlas) {
 }
 
 fn bind(a: &[String]) -> Result<(), String> {
-    if a.len() != 5 { return Err("usage: district-export bind MANIFEST GENERATOR PARAMS PLAN".into()); }
+    if a.len() != 5 {
+        return Err("usage: district-export bind MANIFEST GENERATOR PARAMS PLAN".into());
+    }
     let m = Manifest::decode(&read(&a[1], 160)?).map_err(|e| format!("{e:?}"))?;
-    m.verify_generator(&read(&a[2], 64 << 20)?).map_err(|e| format!("{e:?}"))?;
-    m.verify_parameters(&read(&a[3], 1 << 20)?).map_err(|e| format!("{e:?}"))?;
+    m.verify_generator(&read(&a[2], 64 << 20)?)
+        .map_err(|e| format!("{e:?}"))?;
+    m.verify_parameters(&read(&a[3], 1 << 20)?)
+        .map_err(|e| format!("{e:?}"))?;
     let p = BuildingPlan::decode(&read(&a[4], 64 << 20)?, &m).map_err(|e| format!("{e:?}"))?;
-    let rooms = p.rooms.iter().map(|r| format!(r#"{{"id":"{}","bounds_cm":[{},{},{},{},{},{}]}}"#, hex(&r.id), r.bounds.min.x, r.bounds.min.y, r.bounds.min.z, r.bounds.max.x, r.bounds.max.y, r.bounds.max.z)).collect::<Vec<_>>().join(",");
-    println!(r#"{{"world":"{}","building":"{}","parcel":"{}","history":"{}","source_hash":"{}","rooms":[{}]}}"#, hex(&m.world_id().bytes()), hex(&p.id), hex(&p.parcel), hex(&p.history), hex(&p.hash(&m).map_err(|e| format!("{e:?}"))?), rooms);
+    let rooms = p
+        .rooms
+        .iter()
+        .map(|r| {
+            format!(
+                r#"{{"id":"{}","bounds_cm":[{},{},{},{},{},{}]}}"#,
+                hex(&r.id),
+                r.bounds.min.x,
+                r.bounds.min.y,
+                r.bounds.min.z,
+                r.bounds.max.x,
+                r.bounds.max.y,
+                r.bounds.max.z
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    println!(
+        r#"{{"world":"{}","building":"{}","parcel":"{}","history":"{}","source_hash":"{}","rooms":[{}]}}"#,
+        hex(&m.world_id().bytes()),
+        hex(&p.id),
+        hex(&p.parcel),
+        hex(&p.history),
+        hex(&p.hash(&m).map_err(|e| format!("{e:?}"))?),
+        rooms
+    );
     Ok(())
 }
 
 fn main() -> Result<(), String> {
     let a: Vec<_> = std::env::args().skip(1).collect();
-    if a.first().is_some_and(|x| x == "bind") { return bind(&a); }
+    if a.first().is_some_and(|x| x == "bind") {
+        return bind(&a);
+    }
     if !(7..=6 + MAX_LOTS).contains(&a.len()) {
-        return Err("usage: district-export MANIFEST GENERATOR PARAMS GRAPH EXPOSURE OUT LOT_ID...".into());
+        return Err(
+            "usage: district-export MANIFEST GENERATOR PARAMS GRAPH EXPOSURE OUT LOT_ID...".into(),
+        );
     }
     let m = Manifest::decode(&read(&a[0], 160)?).map_err(|e| format!("{e:?}"))?;
-    m.verify_generator(&read(&a[1], 64 << 20)?).map_err(|e| format!("{e:?}"))?;
+    m.verify_generator(&read(&a[1], 64 << 20)?)
+        .map_err(|e| format!("{e:?}"))?;
     let params = read(&a[2], 1 << 20)?;
     m.verify_parameters(&params).map_err(|e| format!("{e:?}"))?;
     let final_epoch = m.genesis().final_epoch;
@@ -128,7 +179,10 @@ fn main() -> Result<(), String> {
     if exposure > 1000 {
         return Err("invalid visual exposure".into());
     }
-    let ids = a[6..].iter().map(|s| parse_id(s)).collect::<Result<BTreeSet<_>, _>>()?;
+    let ids = a[6..]
+        .iter()
+        .map(|s| parse_id(s))
+        .collect::<Result<BTreeSet<_>, _>>()?;
     if ids.len() != a.len() - 6 {
         return Err("duplicate lot".into());
     }
@@ -136,22 +190,54 @@ fn main() -> Result<(), String> {
     fs::create_dir_all(out).map_err(io_err)?;
     let terrain = basin(&m).map_err(|e| format!("{e:?}"))?;
     for id in ids {
-        let events: Vec<_> = graph.events.iter().filter(|e| e.parcel == Some(id)).collect();
-        let latest = events.iter().max_by_key(|e| (e.epoch, e.stage, e.id)).ok_or("missing parcel events")?;
-        let build = events.iter().filter(|e| e.kind == 6).max_by_key(|e| (e.epoch, e.stage, e.id)).ok_or("missing build event")?;
+        let events: Vec<_> = graph
+            .events
+            .iter()
+            .filter(|e| e.parcel == Some(id))
+            .collect();
+        let latest = events
+            .iter()
+            .max_by_key(|e| (e.epoch, e.stage, e.id))
+            .ok_or("missing parcel events")?;
+        let build = events
+            .iter()
+            .filter(|e| e.kind == 6)
+            .max_by_key(|e| (e.epoch, e.stage, e.id))
+            .ok_or("missing build event")?;
         if build.epoch > final_epoch || latest.epoch < build.epoch || latest.subject != id {
             return Err("unsupported lot lineage".into());
         }
-        let request = TerrainRequest { x: build.anchor.x, z: build.anchor.z, epoch: final_epoch, layer: 0 };
+        let request = TerrainRequest {
+            x: build.anchor.x,
+            z: build.anchor.z,
+            epoch: final_epoch,
+            layer: 0,
+        };
         let query = produce_query(&m, &terrain, request, None).map_err(|e| format!("{e:?}"))?;
         let age = |epoch: u32| -> Result<u32, String> {
-            calendar.get(&epoch).and_then(|year| year.checked_sub(calendar[&build.epoch])).ok_or("invalid age".into())
+            calendar
+                .get(&epoch)
+                .and_then(|year| year.checked_sub(calendar[&build.epoch]))
+                .ok_or("invalid age".into())
         };
-        let epochs = [build.epoch, final_epoch.saturating_sub(1).max(build.epoch), final_epoch];
-        let mut rows = [Exposure { age_years: 0, moisture: query.sample.moisture, exposure, maintenance: 0, abandoned: false }; 3];
+        let epochs = [
+            build.epoch,
+            final_epoch.saturating_sub(1).max(build.epoch),
+            final_epoch,
+        ];
+        let mut rows = [Exposure {
+            age_years: 0,
+            moisture: query.sample.moisture,
+            exposure,
+            maintenance: 0,
+            abandoned: false,
+        }; 3];
         for (i, epoch) in epochs.into_iter().enumerate() {
-            let state = events.iter().filter(|e| e.epoch <= epoch && (e.epoch, e.stage) >= (build.epoch, build.stage))
-                .max_by_key(|e| (e.epoch, e.stage, e.id)).ok_or("missing lot state")?;
+            let state = events
+                .iter()
+                .filter(|e| e.epoch <= epoch && (e.epoch, e.stage) >= (build.epoch, build.stage))
+                .max_by_key(|e| (e.epoch, e.stage, e.id))
+                .ok_or("missing lot state")?;
             rows[i].age_years = age(epoch)?.min(300) as u16;
             rows[i].maintenance = state.maintenance;
             rows[i].abandoned = state.abandoned;
@@ -168,16 +254,55 @@ fn main() -> Result<(), String> {
         let q = query.encode(&m).map_err(|e| format!("{e:?}"))?;
         fs::write(dir.join("terrain-query.c1"), q).map_err(io_err)?;
         let qhash = hex(&query.hash(&m).map_err(|e| format!("{e:?}"))?);
-        let history_rows = rows.iter().map(|r| format!("[{},{},{},{},{}]",r.age_years,r.moisture,r.exposure,r.maintenance,u8::from(r.abandoned))).collect::<Vec<_>>().join(",");
-        let material_ids = MATERIALS.iter().map(|m| m.id().to_string()).collect::<Vec<_>>().join(",");
+        let history_rows = rows
+            .iter()
+            .map(|r| {
+                format!(
+                    "[{},{},{},{},{}]",
+                    r.age_years,
+                    r.moisture,
+                    r.exposure,
+                    r.maintenance,
+                    u8::from(r.abandoned)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let material_ids = MATERIALS
+            .iter()
+            .map(|m| m.id().to_string())
+            .collect::<Vec<_>>()
+            .join(",");
         let data = format!(
             r#"{{"world":"{}","parcel":"{}","history":"{}","build_event":"{}","history_source":"{}","terrain_source":"{}","center_cm":[{},{}],"birth_epoch":{},"final_epoch":{},"age_years":{},"maintenance":{},"abandoned":{},"moisture":{},"soil":{},"biome":{},"terrain_quality":{},"profile_version":{},"atlas_version":{},"seed":"{}","history_rows":[{}],"material_ids":[{}],"environment":{{"vegetation":{},"cloud":{},"fog":{},"rain":{}}},"albedo_sha256":"{}","roughness_sha256":"{}"}}"#,
-            hex(&m.world_id().bytes()), lot, hex(&latest.id), hex(&build.id), graph_hash, qhash,
-            request.x, request.z, build.epoch, final_epoch, age(final_epoch)?, latest.maintenance, latest.abandoned,
-            query.sample.moisture, query.sample.soil, query.sample.biome, query.sample.quality,
-            PROFILE_VERSION, VISUAL_VERSION, seed, history_rows, material_ids,
-            environment.vegetation, environment.cloud, environment.fog, environment.rain,
-            hex(&commitment(&a.rgba)), hex(&commitment(&a.roughness))
+            hex(&m.world_id().bytes()),
+            lot,
+            hex(&latest.id),
+            hex(&build.id),
+            graph_hash,
+            qhash,
+            query.request.x,
+            query.request.z,
+            build.epoch,
+            final_epoch,
+            age(final_epoch)?,
+            latest.maintenance,
+            latest.abandoned,
+            query.sample.moisture,
+            query.sample.soil,
+            query.sample.biome,
+            query.sample.quality,
+            PROFILE_VERSION,
+            VISUAL_VERSION,
+            seed,
+            history_rows,
+            material_ids,
+            environment.vegetation,
+            environment.cloud,
+            environment.fog,
+            environment.rain,
+            hex(&commitment(&a.rgba)),
+            hex(&commitment(&a.roughness))
         );
         fs::write(dir.join("profile.json"), data + "\n").map_err(io_err)?;
     }
@@ -187,14 +312,21 @@ fn main() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use strata_decay::{SCENARIOS, HEIGHT};
+    use strata_decay::{HEIGHT, SCENARIOS};
     #[test]
     fn bounded_calendar_and_ids() {
         assert!(parse_id(&"a".repeat(64)).is_ok());
         assert!(parse_id(&"A".repeat(64)).is_err());
         assert!(parse_id("dead").is_err());
-        assert_eq!(years(b"epoch.0.year=0\nepoch.1.year=20\n", 1).unwrap()[&1], 20);
-        for bad in [b"epoch.0.year=0\n".as_slice(), b"epoch.0.year=20\nepoch.1.year=20\n", b"epoch.0.year=0\nepoch.0.year=1\nepoch.1.year=20\n"] {
+        assert_eq!(
+            years(b"epoch.0.year=0\nepoch.1.year=20\n", 1).unwrap()[&1],
+            20
+        );
+        for bad in [
+            b"epoch.0.year=0\n".as_slice(),
+            b"epoch.0.year=20\nepoch.1.year=20\n",
+            b"epoch.0.year=0\nepoch.0.year=1\nepoch.1.year=20\n",
+        ] {
             assert!(years(bad, 1).is_err());
         }
     }
@@ -212,27 +344,33 @@ mod tests {
                 let (ox, oy) = tile_origin(m, row).unwrap();
                 for py in 0..STRIDE {
                     for px in 0..STRIDE {
-                        let i = ((oy-GUTTER+py)*WIDTH+ox-GUTTER+px)*4;
-                        let j = ((oy+(py+TILE-GUTTER)%TILE)*WIDTH+ox+(px+TILE-GUTTER)%TILE)*4;
-                        assert_eq!(&a.rgba[i..i+4],&a.rgba[j..j+4]);
-                        assert_eq!(a.rgba[i+3],255);
-                        if matches!(m,Material::PanelJoint|Material::Glass) {
-                            assert_eq!(&a.rgba[i..i+4],&baseline.rgba[i..i+4]);
+                        let i = ((oy - GUTTER + py) * WIDTH + ox - GUTTER + px) * 4;
+                        let j = ((oy + (py + TILE - GUTTER) % TILE) * WIDTH
+                            + ox
+                            + (px + TILE - GUTTER) % TILE)
+                            * 4;
+                        assert_eq!(&a.rgba[i..i + 4], &a.rgba[j..j + 4]);
+                        assert_eq!(a.rgba[i + 3], 255);
+                        if matches!(m, Material::PanelJoint | Material::Glass) {
+                            assert_eq!(&a.rgba[i..i + 4], &baseline.rgba[i..i + 4]);
                         }
                     }
                 }
-                if m==Material::Concrete {
+                if m == Material::Concrete {
                     for y in 0..TILE {
                         for x in 0..TILE {
-                            let i=((oy+y)*WIDTH+ox+x)*4;
-                            let j=((oy+y)*WIDTH+ox+(x+1)%TILE)*4;
-                            before+=u64::from(baseline.rgba[i].abs_diff(baseline.rgba[j]));
-                            after+=u64::from(a.rgba[i].abs_diff(a.rgba[j]));
+                            let i = ((oy + y) * WIDTH + ox + x) * 4;
+                            let j = ((oy + y) * WIDTH + ox + (x + 1) % TILE) * 4;
+                            before += u64::from(baseline.rgba[i].abs_diff(baseline.rgba[j]));
+                            after += u64::from(a.rgba[i].abs_diff(a.rgba[j]));
                         }
                     }
                 }
             }
         }
-        assert!(after*100 < before*85, "concrete fine variation not sufficiently reduced");
+        assert!(
+            after * 100 < before * 85,
+            "concrete fine variation not sufficiently reduced"
+        );
     }
 }
