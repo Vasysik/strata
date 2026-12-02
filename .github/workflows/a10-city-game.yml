@@ -15,7 +15,7 @@ jobs:
   city-intake:
     if: github.event.pull_request.head.ref == 'work/a10-exploration' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,4 +51,121 @@ jobs:
         with:
           name: a10-actual-city-intake-${{ github.event.pull_request.head.sha }}
           path: intake
+          if-no-files-found: warn
+      - uses: actions/checkout@v4
+        with:
+          ref: f32ba3a80a9c3495f234a351107ec29dccdf904f
+          path: renderer-src
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 9309ae6484638be3c68966c82b4cccc15cef6b8f
+          path: material-src
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f6e3785e0c19d67ff539d3f21e2144ff99407418
+          path: root
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: dfecc6c43ab816c336d2f0ae506b355b4b5ae56d
+          path: terrain-src
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b2a66d3d9bbfaa5b2dcc5c905de1a586220f5130
+          path: frozen-a06
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: db89edc4b37afbb7017e75fd8f53aa3c432f63f3
+          path: notebook-src
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: a10-offline-alpha-e999197905f8b03193042ae8600257567bc104c4
+          run-id: 46775751596
+          github-token: ${{ github.token }}
+          path: candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: a01-stream-runtime-ubuntu-24.04
+          run-id: 46785209041
+          github-token: ${{ github.token }}
+          path: a01
+      - uses: actions/download-artifact@v4
+        with:
+          name: a03-city-terrain-runtime
+          run-id: 46781327489
+          github-token: ${{ github.token }}
+          path: a03
+      - uses: actions/download-artifact@v4
+        with:
+          name: a07-dev-admission-46bfc515b9fb4865bec7bc23ff7a7b0bc332d009
+          run-id: 46861855016
+          github-token: ${{ github.token }}
+          path: a07
+      - name: Build pinned A02 renderer and actual A06 revised-city pages
+        run: |
+          set -euxo pipefail
+          cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown --manifest-path renderer-src/experiments/agent-02/Cargo.toml
+          rm -rf root/experiments/agent-03
+          cp -a terrain-src/experiments/agent-03 root/experiments/agent-03
+          T="$RUNNER_TEMP/a06"
+          CARGO_PROFILE_RELEASE_LTO=false bash frozen-a06/experiments/agent-06/integration/build-query.sh root "$T"
+          CARGO_PROFILE_RELEASE_LTO=false cargo +1.85.1 build --locked --release --manifest-path root/Cargo.toml --target-dir "$T/target" -p strata-decay
+          args=(--edition=2021 -D warnings -L "dependency=$T/target/release/deps" -L "dependency=$T" --extern "strata_core=$T/target/release/libstrata_core.rlib" --extern "strata_world=$T/target/release/libstrata_world.rlib" --extern "strata_decay=$T/target/release/libstrata_decay.rlib" --extern "strata_a03_c1=$T/libstrata_a03_c1.rlib")
+          I=material-src/experiments/agent-06/integration
+          rustc +1.85.1 "${args[@]}" -C opt-level=3 "$I/district_export.rs" -o "$T/district-export"
+          rustc +1.85.1 "${args[@]}" -C opt-level=3 experiments/agent-10/terrain-art.rs -o "$T/terrain-art"
+          python "$I/city_pack.py" candidate/site geometry/city.json "$T/district-export" materials --exposure 850
+          python "$I/city_pack.py" candidate/site geometry/city.json "$T/district-export" "$T/reverse" --exposure 850 --reverse
+          diff -qr materials "$T/reverse"
+          cp "$I/district-materials.mjs" materials/
+          read -r X Z < <(python -c 'import json;x,y,z=json.load(open("intake/city-catalog.json"))["spawn"];print(x,z)')
+          "$T/terrain-art" candidate/site/manifest.bin candidate/site/generator.txt candidate/site/params.txt geometry/context/context.bin geometry/city.json "$X" "$Z" materials/terrain 850
+          "$T/terrain-art" candidate/site/manifest.bin candidate/site/generator.txt candidate/site/params.txt geometry/context/context.bin geometry/city.json "$X" "$Z" "$T/repeat-terrain" 850
+          diff -qr materials/terrain "$T/repeat-terrain"
+      - name: Single actual city game package
+        run: |
+          python experiments/agent-10/stage-city.py geometry intake candidate/site a01 a03 renderer-src/experiments/agent-02 a07 notebook-src/experiments/agent-09/web/world-notebook.mjs materials city-site
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a10-actual-city-playable-${{ github.event.pull_request.head.sha }}
+          path: city-site
+  browser:
+    needs: city-intake
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: a10-actual-city-playable-${{ github.event.pull_request.head.sha }}
+          path: city-site
+      - run: |
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps ${{ matrix.browser }}
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+      - name: Real keyboard route across two buildings and signed notebook
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
+        run: |
+          set -o pipefail
+          mkdir -p evidence
+          xvfb-run -a -s "-screen 0 1600x1000x24" python experiments/agent-10/city-smoke.py city-site evidence --browser ${{ matrix.browser }} 2>&1 | tee evidence/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a10-city-${{ matrix.browser }}-${{ github.event.pull_request.head.sha }}
+          path: evidence
           if-no-files-found: warn

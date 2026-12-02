@@ -21,6 +21,7 @@ def drive_route(page, checkpoints, snapshot, capture, evidence, out, on_checkpoi
         deadline=time.monotonic()+45
         best=float("inf")
         improved=time.monotonic()
+        pulse_index=0
         tolerance=6 if strict else 12
         vertical=8 if strict else 34
         while time.monotonic()<deadline:
@@ -59,7 +60,8 @@ def drive_route(page, checkpoints, snapshot, capture, evidence, out, on_checkpoi
             right=dx*math.cos(yaw)+dz*math.sin(yaw)
             minor,major=min(abs(forward),abs(right)),max(abs(forward),abs(right))
             pulse=dist
-            if minor>15 and (major>1.5*minor or time.monotonic()-improved>2):
+            pulse_index+=1
+            if minor>15 and major>1.5*minor and pulse_index%3==1:
                 # Correct cross-track error along the real smaller local axis
                 # before pressing into the obstacle on the dominant axis.
                 keys=[("w" if forward>0 else "s") if abs(forward)<abs(right) else ("d" if right>0 else "a")]

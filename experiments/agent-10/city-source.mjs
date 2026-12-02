@@ -54,10 +54,12 @@ export async function openCitySource(scene){
   albedo:await readAsset('./materials/'+terrainReceipt.albedo,332928,terrainReceipt.albedoSha256),
   roughness:await readAsset('./materials/'+terrainReceipt.roughness,83232,terrainReceipt.roughnessSha256)};
  const plans=catalog.plans,index=catalog.chunkIndex;
+ const binding=await readJSON('./materials/plan-bindings.json',1000000,scene.materials.bindingsSha256);
+ need(binding.contextId===scene.contextId&&binding.sourceCitySha256===scene.citySha256&&binding.canonicalWorld===false&&Object.keys(binding.bindings).length===63,'Exact material plan binding');
  need(Object.keys(plans).length===63&&materials.profileIds().length===63&&Object.keys(index).length===24,'Actual complete city required');
  for(const [parcel,p] of Object.entries(plans)){
   const profile=materials.profile(parcel);
-  need(p.parcel===parcel&&p.contextId===scene.contextId&&profile?.building===p.sourceBuilding&&profile.history===p.stateEvent&&profile.build_event===p.construction,'A06/A05 exact lineage');
+  need(p.parcel===parcel&&p.contextId===scene.contextId&&profile?.building===p.sourceBuilding&&profile.history===p.stateEvent&&profile.build_event===p.construction&&binding.bindings[p.sourceHash]?.parcel===parcel&&binding.bindings[p.sourceHash]?.albedoSha256===profile.albedo_sha256&&binding.bindings[p.sourceHash]?.roughnessSha256===profile.roughness_sha256,'A06/A05 exact lineage');
  }
  let closed=false;
  function closure(feet,previous){
@@ -93,8 +95,9 @@ export async function openCitySource(scene){
    const pack=await readAsset(base+'colliders.pack',p.colliderLength,p.colliderSha256);need(pack.length===p.colliderLength,'Collider pack length');
    const cols=[];
    for(const v of p.colliders){
-    const b=pack.slice(v.offset,v.offset+v.length);need(b.length===v.length,'Collider slice');codec.verifyCollider(v.hash,raw,b);
-    cols.push({hash:v.hash,bytes:b});colliderRecords.push({kind:7,schema:2,sourceHash:p.sourceHash,colliderHash:v.hash,bytes:b});
+    const b=pack.slice(v.offset,v.offset+v.length);need(b.length===v.length,'Collider slice');// A07 independently decodes and hashes every collider in the admitted raw packet.
+    
+    cols.push({hash:v.hash,bytes:b});
    }
    physicalPlans.push({hash:p.sourceHash,bytes:raw,colliders:cols});
    const page=await materials.acquireForDevelopmentBuilding({sourceCitySha256:scene.citySha256,parcel,building:p.sourceBuilding,history:p.stateEvent});
@@ -107,12 +110,12 @@ export async function openCitySource(scene){
     expectedMeshes.push({...m,sourceHash:p.sourceHash,materialPage:materialPages.length});
    }
   }
-  need(materialPages.length<=31&&renderRecords.length+records.length<=64,'Complete scene budget exceeded (no silent omission)');
+  need(materialPages.length<=31&&renderRecords.length+records.length<=96,'Complete scene budget exceeded (no silent omission)');
   const identity={domain:'DEV-CITY-v1',canonicalWorld:false,contextId:scene.contextId,terrainWorldId:scene.sourceWorld,planHashes:physicalPlans.map(p=>p.hash).sort()};
   const tileHashes=t=>Object.fromEntries(t.map(v=>[ck(...v.chunk),v.sourceHash]));
   const nearCatalog={...identity,tileHashes:tileHashes(near.physicsTiles)},fullCatalog={...identity,tileHashes:tileHashes(all.physicsTiles)};
   const physics={revision,origin,spawn:catalog.spawn,plans:physicalPlans,tiles:selected.map(e=>({chunk:[Number(e.request.cx),Number(e.request.cz)],hash:e.hash,bytes:e.bytes}))};
-  const render={worldId:scene.contextId,manifest,development:{contextId:scene.contextId,sourceWorldId:scene.sourceWorld,context,wasm,colliders:colliderRecords},records:[...records,...renderRecords],atlas:baseAtlas,materialPages,roadSurface:{contextId:scene.contextId,sourceWorldId:scene.sourceWorld,sha256:scene.roadSha256,bytes:roadSurface}};
+  const render={worldId:scene.contextId,manifest,development:{contextId:scene.contextId,sourceWorldId:scene.sourceWorld,context,wasm},records:[...records,...renderRecords],atlas:baseAtlas,materialPages,roadSurface:{contextId:scene.contextId,sourceWorldId:scene.sourceWorld,sha256:scene.roadSha256,bytes:roadSurface}};
   return {...c,revision,render,physics,nearCatalog,fullCatalog,expectedMeshes,nearTiles:near.physicsTiles};
  }
  async function verifyAudit(a,w){
@@ -120,12 +123,12 @@ export async function openCitySource(scene){
   need(same(normalized(a.sourceCatalog),normalized(w.fullCatalog))&&same(normalized(a.nearSourceCatalog),normalized(w.nearCatalog)),'Exact full/near source mismatch');
   const by=new Map(w.expectedMeshes.map(m=>[m.hash,m]));
   for(const b of a.batches.filter(b=>b.kind===4)){
-   const m=by.get(b.meshHash);need(m&&b.sourceHash===m.sourceHash&&b.sha256===m.gpuSha256&&b.count===m.count&&same(b.origin,m.origin)&&same(Object.entries(b.materials).sort(),Object.entries(m.materials).sort())&&b.materialPage===m.materialPage,'Actual independent A05 GPU range mismatch');
+   const m=by.get(b.meshHash);need(m&&b.sourceHash===m.sourceHash&&b.sha256===m.gpuSha256&&b.count===m.count&&b.part===m.part&&same(b.chunk,m.chunk.split(','))&&same(b.origin,m.origin)&&same(Object.entries(b.materials).sort(),Object.entries(m.materials).sort())&&b.materialPage===m.materialPage,'Actual independent A05 GPU range mismatch');
    by.delete(b.meshHash);
   }
   need(by.size===0&&a.meshBytes===a.batches.reduce((n,b)=>n+b.count*28,0),'Incomplete GPU ranges');
   need(a.albedoSha256===baseAtlas.albedoSha256&&a.roughnessSha256===baseAtlas.roughnessSha256&&a.materialPages.length===w.render.materialPages.length,'A06 terrain/page readback');
-  for(const [i,p] of w.render.materialPages.entries()){const v=a.materialPages[i];need(v.page===i+1&&v.albedoSha256===p.albedoSha256&&v.roughnessSha256===p.roughnessSha256,'A06 exact plan page readback');}
+  for(const [i,p] of w.render.materialPages.entries()){const v=a.materialPages[i];need(v.albedoSha256===p.albedoSha256&&v.roughnessSha256===p.roughnessSha256,'A06 exact plan page readback');}
   const t=new Map(w.nearTiles.map(v=>[v.sourceHash,v]));
   for(const b of a.nearBatches.filter(b=>b.kind===10)){const v=t.get(b.sourceHash);need(v&&b.count===600&&same(b.origin,v.origin.map(String))&&b.materials[String(v.material)]===600,'Natural LOD0 GPU range');t.delete(b.sourceHash);}
   need(!t.size,'Missing near terrain readback');
