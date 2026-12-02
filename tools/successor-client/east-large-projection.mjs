@@ -39,7 +39,7 @@ export async function projectEast(w,{input,generation},project){
  const meta={interiorRevision:generation,stageId:WIDE,sourceOverlaySha256:WIDE,materialPage:1};
  const add=(solid,kind,sourceHash,doorId=null,doorState=null)=>{
   const {verts,...g}=projectPrisms(solid);
-  chunks.push({kind,sourceHash,doorId,doorState,...meta,...g,near:true,first:n/7,count:verts.length/7,slot:chunks.length});
+  chunks.push({kind,sourceHash,doorId,doorState,...meta,...(kind==='successor-exterior'?{domain,parcel:input.p.original_parcel_id}:{}),...g,near:true,first:n/7,count:verts.length/7,slot:chunks.length});
   n+=verts.length;parts.push(verts);
  };
  for(const [i,s] of input.p.sections.entries()){
@@ -50,7 +50,8 @@ export async function projectEast(w,{input,generation},project){
    add(p,'successor-interior-leaf',await hashState(p),d.door_id,state);
   }
  }
- add(input.p.joint_geometry,'successor-interior-static',WIDE);
+ // Exact A05 weather-closing joint is exterior geometry from this same two-section packet.
+ add(input.p.joint_geometry,'successor-exterior',WIDE);
  const verts=new Float32Array(n);let j=0;for(const a of parts){verts.set(a,j);j+=a.length;}
  return {verts,chunks,atlas:{...ground.atlas,pages:[await authoredInteriorPage(WIDE)]},manifest:{...ground.manifest,worldId:CTX,contextId:CTX,terrainWorldId:WORLD,domain,canonicalWorld:false,weatherArt:true},sourceHashes:chunks.map(c=>c.sourceHash)};
 }
@@ -59,6 +60,7 @@ export function verify(a,e,c,input){
  verifyEnsembleGpuAudit(a,e,c);
  const leaves=a.batches.filter(x=>x.kind==='successor-interior-leaf');
  const statics=a.batches.filter(x=>x.kind==='successor-interior-static');
- need(leaves.length===142&&statics.length===3&&(leaves.concat(statics).reduce((n,x)=>n+x.count,0)===1307*36),'ELV2 1307 source-paired real displayed prisms');
+ const exterior=a.batches.filter(x=>x.kind==='successor-exterior');
+ need(leaves.length===142&&statics.length===2&&exterior.length===1&&exterior[0].parcel===input.p.original_parcel_id&&(leaves.concat(statics,exterior).reduce((n,x)=>n+x.count,0)===1307*36),'ELV2 1307 source-paired real displayed prisms');
  for(const [i,s] of input.p.sections.entries())need(leaves.find(l=>l.doorId===s.doors[0].door_id)?.doorState===(input.variant===i+1?'closed':'open'),'ELV2 shown outside leaf must match physical selection');
 }
