@@ -17,7 +17,7 @@ export async function makeEastEntry({pageURL=location.href,fetchAsset=fetch}={})
  let opened=false;
  return {scene,showMap:()=>false,async openPrism({canvas}){
   need(!opened,'East fixed source already bound');opened=true;
-  const profile={stage,prefix:'a07_east_live_',startWest:5,spawnCm:e===0?[57325,75056,32905]:[59075,75068,32905],initialYaw:0,
+  const profile={stage,prefix:'a07_east_live_',startWest:5,spawnCm:e===0?[57325,75056,32905]:[59075,75068,32905],initialYaw:Math.PI,
    candidate:()=>null,packet:(_,rev)=>packet(input,rev),
    assertActive(read){for(const [k,x] of [[8,1],[9,5],[10,1307],[11,3],[12,v],[13,e],[15,v===1?0:1],[16,v===2?0:1]])need(read(k)===x,'ELV2 matched actual native/GPU architecture');},
    frameEvidence:read=>({eastPrisms:read(10),entry:read(13),variant:read(12),supportMaterial:read(14),westOpen:read(15),eastOpen:read(16)}),
