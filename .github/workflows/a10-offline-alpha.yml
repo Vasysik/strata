@@ -1,6 +1,5 @@
 name: A10 S1 offline alpha
 on:
-  workflow_dispatch:
   push:
     branches: [work/a10-exploration]
 permissions:
@@ -46,6 +45,18 @@ jobs:
           run-id: 46737609755
           github-token: ${{ github.token }}
           path: legacy
+      - uses: actions/download-artifact@v4
+        with:
+          name: a02-actual-004-45a7962043ac1827cc15e4f9eac270be58b88dcc
+          run-id: 46774348923
+          github-token: ${{ github.token }}
+          path: producer-a02
+      - uses: actions/download-artifact@v4
+        with:
+          name: a06-004-materials-65f9f15bba04cae3a697f5068673a4b9fd25d91b
+          run-id: 46774683340
+          github-token: ${{ github.token }}
+          path: producer-a06
       - name: Materialize exact reviewed workspace and producer tool sources
         run: |
           set -euxo pipefail
@@ -67,7 +78,7 @@ jobs:
       - name: A10 build actual atlas, renderer and canonical projection
         run: |
           set -euxo pipefail
-          bash experiments/agent-10/build-alpha.sh "$PWD/assembled" "$PWD/actual" "$PWD/physics" "$PWD/storage/site" "$PWD/legacy/legacy-site" "$PWD/evidence"
+          bash experiments/agent-10/build-alpha.sh "$PWD/assembled" "$PWD/actual" "$PWD/physics" "$PWD/storage/site" "$PWD/legacy/legacy-site" "$PWD/evidence" "$PWD/producer-a02/renderer" "$PWD/producer-a06/materials"
       - name: Browser prerequisites
         run: |
           python -m pip install playwright==1.55.0
