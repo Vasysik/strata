@@ -15,7 +15,7 @@ jobs:
   development-build:
     if: github.event.pull_request.head.ref == 'work/a10-exploration' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,6 +33,40 @@ jobs:
           run-id: 46775751596
           github-token: ${{ github.token }}
           path: candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: a02-stream-004-b58167a08ff4342cfdbbc410cd73e09756027ac6
+          run-id: 46781706475
+          github-token: ${{ github.token }}
+          path: a02
+      - uses: actions/download-artifact@v4
+        with:
+          name: a03-city-terrain-runtime
+          run-id: 46781327489
+          github-token: ${{ github.token }}
+          path: a03
+      - uses: actions/download-artifact@v4
+        with:
+          name: a07-district-bde3edff4603b2811162d73a6c5457e349dfe683
+          run-id: 46781497850
+          github-token: ${{ github.token }}
+          path: a07
+      - uses: actions/download-artifact@v4
+        with:
+          name: strata-urban-development-cb8bde8fd83374b3b122d8a8261af069f8cf7ca8
+          run-id: 46780678530
+          github-token: ${{ github.token }}
+          path: a04
+      - uses: actions/download-artifact@v4
+        with:
+          name: a06-city-materials-9309ae6484638be3c68966c82b4cccc15cef6b8f
+          run-id: 46783002176
+          github-token: ${{ github.token }}
+          path: a06
+      - name: Exact A09 facade
+        run: |
+          git fetch origin db89edc4b37afbb7017e75fd8f53aa3c432f63f3
+          git show db89edc4b37afbb7017e75fd8f53aa3c432f63f3:experiments/agent-09/web/world-notebook.mjs > world-notebook.mjs
       - name: A10 exact tests and real 004 history
         run: |
           cd experiments/agent-10
@@ -46,10 +80,17 @@ jobs:
       - name: Build once over immutable 004 data
         run: |
           node experiments/agent-10/stage-development-client.mjs candidate/site site
+          python experiments/agent-10/stage-streamed-client.py site a02 a03 a07 a04 a06 world-notebook.mjs intake
       - uses: actions/upload-artifact@v4
         with:
           name: a10-development-client-${{ github.event.pull_request.head.sha }}
           path: site
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a10-city-intake-${{ github.event.pull_request.head.sha }}
+          path: intake
+          if-no-files-found: warn
   browser:
     needs: development-build
     strategy:
