@@ -1,0 +1,255 @@
+name: STRATA exact live-door offline package
+on:
+  push:
+    branches:
+      - work/adot-a10-agd5-portable
+    paths:
+      - .github/workflows/adot-agd5-portable.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pilot:
+    if: github.repository == 'Vasysik/strata' && github.ref == 'refs/heads/work/adot-a10-agd5-portable'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: client
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 7536a821bf7e4f6ea630fe3071079353d9d9f578
+          path: geometry
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 99419c3a017dae243df506389ba55152fd51e305
+          path: carrier
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 4a19b2cb8b27755450f08aafed6d6e2bdc4a023b
+          path: native-lots
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: fdcf2ba88b188d889942452cdcfa5e5aef3d0d74
+          path: controller
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 76394658396ec3325e43446f6f990aaee11c44f3
+          path: street-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 4e85ea5f21375c8551b5aa20dddc3f0f2eca1fd9
+          path: history
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ea45c8a6092ad72ea70c27d3193263c9b782cfb2
+          path: apartments
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: dc4c30cc62cc81f16d6702fdc0ad0ac8ede294cb
+          path: controller4
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 297bda0c0cfc8346cb024aaa08a17ceb5cb80c49
+          path: controller5
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Fetch and verify exact original artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p staged evidence
+          download() {
+            local id="$1" out="$2"
+            for attempt in 1 2 3 4; do
+              if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$out.part"; then
+                mv "$out.part" "$out"
+                return 0
+              fi
+              sleep "$((2*attempt))"
+            done
+            return 1
+          }
+          download 15643351911 legacy.zip
+          download 15641783493 source47.zip
+          cat <<'HASHES' | sha256sum --check --strict
+          5e3816b12c2d8563587fbe6b7ce82672801df3e1a51531235c0ce2b9a39505a8  legacy.zip
+          1b3d72ae124ba2fb871f1c0491a7fa7917b1568ffc4ce4440e3db254124b4c17  source47.zip
+          HASHES
+          unzip -q legacy.zip 'city/*' -d staged
+      - name: Install pinned Rust and calculate authentic lot assignments
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          cd native-lots
+          terrain=abb22b4b014b0c7b4fa5cf1818a21738b3a61c8d
+          history=1ff6e77ad485a3d9fae6f1e2a154e15536ecf074
+          git fetch origin --depth 1 "$terrain" "$history"
+          mkdir -p crates/strata-terrain/src/successor crates/strata-terrain/examples
+          for p in lib.rs successor.rs successor/water.rs; do
+            git show "$terrain:crates/strata-terrain/src/$p" > "crates/strata-terrain/src/$p"
+          done
+          git show "$history:crates/strata-history/src/organic.rs" > crates/strata-history/src/organic.original.rs
+          python3 tools/metro/instrument_lot_assignments.py organic crates/strata-history/src/organic.original.rs > crates/strata-history/src/organic.rs
+          cp tools/metro/economy.rs crates/strata-terrain/examples/hq_economy.rs
+          cp tools/metro/hq_metro.rs crates/strata-terrain/examples/hq_metro.original.rs
+          python3 tools/metro/instrument_lot_assignments.py metro tools/metro/hq_metro.rs > crates/strata-terrain/examples/hq_metro.rs
+          cargo +1.85.1 run --locked --release -p strata-terrain --example hq_metro -- "$GITHUB_WORKSPACE/lot-output" forward -1 0 economy
+          python3 tools/metro/audit_lot_assignments.py "$GITHUB_WORKSPACE/lot-output"
+          cd "$GITHUB_WORKSPACE"
+          printf '%s  %s\n' 941f6c874369ad999f7a02a90fef3839bad7102dd9eabb970fd5a07a1d3b6e63 lot-output/lot-assignments.tsv | sha256sum --check --strict
+      - name: Compile exact A07 and generate source-bound C1 carrier
+        run: |
+          set -euo pipefail
+          common=/tmp/strata-agc3-repro-v1
+          test ! -e "$common"
+          mkdir "$common"
+          cp -a controller "$common/source"
+          export CARGO_HOME="$common/cargo" CARGO_TARGET_DIR="$common/target" CARGO_INCREMENTAL=0
+          (
+            cd "$common/source"
+            export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=/canonical/cargo --remap-path-prefix=$(pwd)=/canonical/strata"
+            cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown --manifest-path experiments/agent-07/integration/ensemble-near-v1/Cargo.toml
+          )
+          mkdir -p a07-target/wasm32-unknown-unknown/release
+          cp "$common/target/wasm32-unknown-unknown/release/strata_a07_ensemble_near_v1.wasm" a07-target/wasm32-unknown-unknown/release/
+          cp a07-target/wasm32-unknown-unknown/release/strata_a07_ensemble_near_v1.wasm evidence/a07-runner-build.wasm
+          sha256sum a07-target/wasm32-unknown-unknown/release/strata_a07_ensemble_near_v1.wasm | tee evidence/a07-built-sha256.txt
+          (cd controller && git rev-parse HEAD && rustc +1.85.1 -vV) > evidence/a07-build-provenance.txt
+          python3 carrier/tools/metro/export_dev_terrain_c1.py source47.zip -11 4 -8 5 > dev-terrain.json
+          cat <<'HASHES' | sha256sum --check --strict
+          cea3e50132b34d8527b22ad3e45a7901b6c130a3030670c2f116e9b303553c81  a07-target/wasm32-unknown-unknown/release/strata_a07_ensemble_near_v1.wasm
+          67abcc14e7c5dd0af5410b4bb9b2c4c9be74415d70d2fa1733a00898e1721c6c  dev-terrain.json
+          HASHES
+      - name: Generate and verify exact City index and visual receipt, then stage shared player
+        run: |
+          set -euo pipefail
+          sc=client/tools/successor-client
+          gen=geometry/tools/metro/export_agc2_ensemble_index.py
+          python3 -B "$gen" source47.zip lot-output/lot-assignments.tsv > agc3-index.json
+          python3 -B "$gen" source47.zip lot-output/lot-assignments.tsv --receipt > agc3-receipt.json
+          cat <<'HASHES' | sha256sum --check --strict
+          188ddfbb409b7077a98c1cf4c0951481198a209712626268ac850395a80565d3  agc3-index.json
+          78720d73571b06d2bb21b2455150daae8f7bc8f2be14efd246cba3248e35763d  agc3-receipt.json
+          HASHES
+          python3 -B geometry/tools/metro/export_dev_heavy_ensemble.py source47.zip lot-output/lot-assignments.tsv --parcel 6fed7568d29540731f18abeae745874b7033cbc63dde179d406d9d17f5b4b65f > tower-line.json
+          python3 -c 'from pathlib import Path; Path("tower.json").write_bytes(Path("tower-line.json").read_bytes().removesuffix(bytes([10])))'
+          python3 -B history/tools/metro/bind_dev_landing_trace.py source47.zip lot-output/lot-assignments.tsv agc3-index.json tower.json > trace-line.json
+          python3 -c 'from pathlib import Path; Path("trace.json").write_bytes(Path("trace-line.json").read_bytes().removesuffix(bytes([10])))'
+          common=/tmp/strata-agc4-repro-v1
+          mkdir "$common"
+          cp -a controller4 "$common/source"
+          (
+            cd "$common/source"
+            export CARGO_HOME="$common/cargo" CARGO_TARGET_DIR="$common/target" CARGO_INCREMENTAL=0
+            export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=/canonical/cargo --remap-path-prefix=$(pwd)=/canonical/strata"
+            cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown --manifest-path experiments/agent-07/integration/fixed-runtime-v1/Cargo.toml
+          )
+          cp "$common/target/wasm32-unknown-unknown/release/strata_a07_fixed_runtime_v1.wasm" evidence/agc4.wasm
+          echo "e9436a06faaf336a905e6e62a2e5b5e4d6012ac7cba3f00e4c4d3a9020dc6eb4  evidence/agc4.wasm" | sha256sum --check
+          python3 -B apartments/tools/metro/export_dev_heavy_apartments.py source47.zip lot-output/lot-assignments.tsv apartments/tools/metro/agc2-cluster-index.json > fixture-line.json
+          python3 -c 'from pathlib import Path; Path("fixture.json").write_bytes(Path("fixture-line.json").read_bytes().removesuffix(bytes([10])))'
+          python3 -B history/tools/metro/bind_dev_landing_trace.py source47.zip lot-output/lot-assignments.tsv agc3-index.json tower.json --apartment-overlay fixture.json > landing-line.json
+          python3 -B history/tools/metro/bind_dev_kitchen_trace.py source47.zip lot-output/lot-assignments.tsv agc3-index.json tower.json fixture.json > kitchen-line.json
+          python3 -c 'from pathlib import Path; [Path(k+".json").write_bytes(Path(k+"-line.json").read_bytes().removesuffix(bytes([10]))) for k in ("landing","kitchen")]'
+          python3 "$sc/stage_agc4_player.py" staged/city agc3-player dev-terrain.json agc3-index.json agc3-receipt.json a07-target/wasm32-unknown-unknown/release/strata_a07_ensemble_near_v1.wasm trace.json fixture.json evidence/agc4.wasm landing.json kitchen.json
+      - name: Verify and stage exact live room-door physics
+        run: |
+          set -euo pipefail
+          common=/tmp/strata-agd5-repro-v1
+          mkdir "$common"
+          cp -a controller5 "$common/source"
+          (
+            cd "$common/source"
+            export CARGO_HOME="$common/cargo" CARGO_TARGET_DIR="$common/target" CARGO_INCREMENTAL=0
+            export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=/canonical/cargo --remap-path-prefix=$(pwd)=/canonical/strata"
+            cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown --manifest-path experiments/agent-07/integration/dynamic-runtime-v1/Cargo.toml
+          )
+          cp "$common/target/wasm32-unknown-unknown/release/strata_a07_dynamic_runtime_v1.wasm" evidence/agd5.wasm
+          echo "be54b149349f9326846041032d60e7ff585f8d0a8b5a39f62b34b0c408de3f09  evidence/agd5.wasm" | sha256sum --check
+          node client/tools/successor-client/test-agd5-paired-door.mjs
+          python3 client/tools/successor-client/stage_agd5_player.py agc3-player evidence/agd5.wasm
+      - name: Install real smoke browser
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps "$BROWSER"
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+      - name: Actual shared game closes, collides, reopens and walks to kitchen
+        env:
+          BROWSER: ${{ matrix.browser }}
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
+        run: |
+          set -euo pipefail
+          sc=client/tools/successor-client
+          python3 "$sc/serve_ensemble.py" agc3-player geometry source47.zip lot-output/lot-assignments.tsv agc3-index.json --street-producer street-source --port 0 > evidence/server.url 2> evidence/server.log &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..150}; do test ! -s evidence/server.url || break; kill -0 "$pid"; sleep .1; done
+          test -s evidence/server.url
+          
+          xvfb-run -a -s '-screen 0 1600x1000x24' python3 "$sc/successor-agd5-browser-smoke.py" "$(head -1 evidence/server.url)" "evidence/browser" --browser "$BROWSER"
+      - name: Package exact three entry points and exercise extracted dynamic path
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BROWSER: ${{ matrix.browser }}
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
+        run: |
+          set -euo pipefail
+          sc=client/tools/successor-client
+          for attempt in 1 2 3 4; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15659970435/zip" > last-outer.zip.part; then
+              mv last-outer.zip.part last-outer.zip;break
+            fi
+            sleep "$((2*attempt))"
+          done
+          echo "4cf600ecb2771ab3f5b3518e60103d2c23c83421d9991abb5611b558426699df  last-outer.zip" | sha256sum --check
+          unzip -q last-outer.zip 'STRATA-AGC4-plus-hillside.zip' -d prior
+          python3 "$sc/pack_agd5_offline.py" agc3-player prior/STRATA-AGC4-plus-hillside.zip scratch evidence
+          sha256sum evidence/STRATA-AGD5-local-dev.zip | tee evidence/portable-sha256.txt
+          unzip -q evidence/STRATA-AGD5-local-dev.zip -d extracted
+          python3 -u extracted/STRATA-AGD5-local-dev/START.py --qa > evidence/portable.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..220}; do grep -q '^HILLSIDE_BASE=' evidence/portable.log && break; kill -0 "$pid"; sleep .1; done
+          for n in DYNAMIC APARTMENT HILLSIDE; do
+            u="$(sed -n "s/^${n}_BASE=//p" evidence/portable.log)"
+            test -n "$u"
+            curl -fsSL --max-time 8 "$u" >/dev/null
+          done
+          u="$(sed -n 's/^DYNAMIC_BASE=//p' evidence/portable.log)"
+          test "$(curl -s -o /dev/null -w '%{http_code}' "${u}source/source47.zip")" = 404
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: not-loopback.invalid' "$u")" = 403
+          xvfb-run -a -s '-screen 0 1600x1000x24' python3 "$sc/successor-agd5-browser-smoke.py" "$u" evidence/extracted-browser --browser "$BROWSER"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-agd5-portable-${{ matrix.browser }}
+          path: evidence
+          if-no-files-found: warn
+          retention-days: 7
+
