@@ -433,7 +433,11 @@ pub extern "C" fn city_camera_ptr(yaw: f32, pitch: f32, aspect: f32) -> *const f
         return free_camera_ptr(0., 0., 0., 0., 0., 16. / 9.);
     }
     let pitch = pitch.clamp(-1.5, 1.5);
-    let target = [yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos()];
+    let target = [
+        yaw.sin() * pitch.cos(),
+        pitch.sin(),
+        -yaw.cos() * pitch.cos(),
+    ];
     MATRIX.with(|m| {
         *m.borrow_mut() = matrix_far([0.; 3], target, aspect, 750.);
         m.borrow().as_ptr()
