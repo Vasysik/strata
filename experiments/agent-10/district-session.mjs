@@ -24,8 +24,8 @@ function checkedWindow(w,world){
 }
 function poseKey(s){
  const p=s.pose;need(p&&Array.isArray(p.feet)&&p.feet.length===3,'Missing A07 physical pose');
- need(Array.isArray(s.feet)&&Array.isArray(s.eye)&&Array.isArray(s.velocity),'Missing A07 continuity fields');
- return JSON.stringify({tick:String(s.tick),feet:s.feet,eye:s.eye,velocity:s.velocity,global:p.feet.map(String),yaw:p.yaw,pitch:p.pitch,grounded:s.grounded,recoveries:String(s.recoveries),droppedEvents:String(s.droppedEvents)});
+ need(Array.isArray(s.feet)&&Array.isArray(s.eye)&&Array.isArray(p.velocity),'Missing A07 continuity fields');
+ return JSON.stringify({tick:String(s.tick),feet:s.feet,eye:s.eye,velocity:p.velocity,stance:p.stance,flags:p.flags,global:p.feet.map(String),yaw:p.yaw,pitch:p.pitch,grounded:s.grounded,recoveries:String(s.recoveries),droppedEvents:String(s.droppedEvents)});
 }
 export function createDistrictSession({world,renderer,physics,fetchWindow,verifyGpu,pauseInput,onStatus=()=>{}}){
  need(id(world)&&typeof fetchWindow==='function'&&typeof verifyGpu==='function'&&typeof pauseInput==='function','District dependencies missing');
@@ -93,7 +93,7 @@ export function createDistrictSession({world,renderer,physics,fetchWindow,verify
   const result=physics.advance(sample.ns,sample.input);
   const state=physics.streamStatus();
   if(state.blocked){stop();}
-  need(state.revision===active.physics.revision,'Physics window changed outside A10');
+  if(state.revision!==active.physics.revision){fatal=true;stop();throw Error('Physics window changed outside A10');}
   return result;
  }
  function resume(){

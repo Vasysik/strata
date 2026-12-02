@@ -8,7 +8,7 @@ const mk=(revision,keys,plans=[id(2)])=>{
  return {expected,render:{expected,revision},physics:{worldId:world,revision,plans:plans.map(sourceHash=>({plan:{worldId:world,sourceHash},colliders:[{sourceHash}]})),tiles:Object.entries(tileHashes).map(([k,sourceHash])=>({worldId:world,sourceHash,chunk:k.split(',').map(Number)}))}};
 };
 let first=mk(0,['0,0','1,0']),next=mk(1,['0,0','1,0','2,0'],[id(2),id(3)]);
-let gpu=first.render,revision=-1,failAudit=false,rejectReplace=false,mutate=false,blocked=false,steps=0,paused=true,stops=0,pose={pose:{feet:[1n,0n,1n],yaw:0,pitch:0},feet:[.01,0,.01],eye:[.01,1.63,.01],velocity:[0,0,0],tick:5n,recoveries:0n,droppedEvents:0n,grounded:true};
+let gpu=first.render,revision=-1,failAudit=false,rejectReplace=false,mutate=false,blocked=false,steps=0,paused=true,stops=0,pose={pose:{feet:[1n,0n,1n],yaw:0,pitch:0,velocity:[0,0,0],stance:0,flags:0},feet:[.01,0,.01],eye:[.01,1.63,.01],velocity:[0,0,0],tick:5n,recoveries:0n,droppedEvents:0n,grounded:true};
 const renderer={pause:v=>paused=v,async replaceScene(s){gpu=s;},async auditGpu(){return {backend:'WebGL2',sourceCatalog:gpu.expected};}};
 const physics={snapshot:()=>pose,streamStatus:()=>({revision,blocked}),loadDistrict(w){revision=w.revision;return pose;},replaceDistrict(w){if(rejectReplace)throw Error('physics admission rejected');revision=w.revision;if(mutate)pose={...pose,tick:pose.tick+1n};},advance(){steps++;return pose;}};
 let verifyCount=0,fetch=async()=>next;

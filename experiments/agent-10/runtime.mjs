@@ -78,7 +78,8 @@ export async function openS1({canvas,scene}){
     return {stage:'s1-offline',world:physics.worldId,manifestVerified:true,planHash:physics.plan.sourceHash,
      building:physics.building,parcel:physics.parcel,history:physics.history,render:side,physics:{...side},
      materials:{world:acoustic.world,planHash:acoustic.source_hash,atlasHash:gpu.albedoSha256},route:scene.route};},
-   openNotebook(){return openNotebook(manifest,physics.worldId,physics,scene.route.room);},
+   explorationPlans(){return [structuredClone(physics)];},
+   openNotebook(){return openNotebook(manifest,physics.worldId,physics,physics.plan.rooms.map(r=>r.id));},
    async auditGpu(){gpu=await audit();return structuredClone(gpu);},
    initialView(){return {yaw:camera.yawCd*Math.PI/18000,pitch:camera.pitchCd*Math.PI/18000};},
    advance(sample){

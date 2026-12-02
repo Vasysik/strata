@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {readFileSync as read} from 'node:fs';
+import {join} from 'node:path';
+import {createExploration} from './district-exploration.mjs';
+const root=process.argv[2];if(!root)throw Error('Usage: node district-exploration-test.mjs VERIFIED_004_SITE');
+const j=p=>JSON.parse(read(join(root,p),'utf8'));
+const physics=j('physics.json'),graph=j('history.json'),scene=j('scene.json');
+const game=createExploration(physics.worldId,graph,[physics]);
+const target=scene.route.checkpoints.find(c=>c.phase==='apartment'&&c.strict).feet;
+const room=physics.plan.rooms.find(r=>r.id===scene.route.room);assert.ok(room);
+const base={world:physics.worldId,planHash:physics.plan.sourceHash,room:room.id,feet:target,tick:1,grounded:true};
+assert.equal(game.canDiscover(),false);assert.throws(()=>game.discover());
+game.observe({...base,feet:physics.spawn,tick:1});assert.equal(game.canDiscover(),false);
+game.observe({...base,grounded:false,tick:2});assert.equal(game.canDiscover(),false);
+game.observe({...base,planHash:'f'.repeat(64),tick:3});assert.equal(game.canDiscover(),false);
+game.observe({...base,tick:4});assert.equal(game.canDiscover(),true);
+const discovered=game.discover();assert.equal(discovered.parcel,physics.parcel);assert.ok(discovered.history.some(e=>e.id===physics.history));
+assert.equal(game.canNote(),true);assert.equal(game.canDiscover(),false);
+game.observe({...base,room:null,tick:5});assert.equal(game.canNote(),false);assert.equal(game.history().parcel,physics.parcel);
+assert.throws(()=>game.observe({...base,tick:2}));
+assert.throws(()=>createExploration(physics.worldId,graph,[{...physics,history:'f'.repeat(64)}]));
+assert.throws(()=>createExploration(physics.worldId,graph,[physics,physics]));
+const reloaded=createExploration(physics.worldId,graph,[physics]);
+assert.throws(()=>reloaded.restore([{status:'unsigned-local-draft',replicated:0,id:'1'.repeat(64),feet:target}]));
+// Signed-note projection input here is a unit boundary test; A09 real WASM
+// signing/reload is independently required by the browser gate.
+reloaded.restore([{status:'signed-local-pending',replicated:0,id:'1'.repeat(64),feet:target}]);
+assert.equal(reloaded.history().parcel,physics.parcel);
+assert.equal(reloaded.canNote(),false);
+console.log('PASS actual 004 plan/history discovery projection; no fabricated geometry; synthetic pose boundary tests only');
