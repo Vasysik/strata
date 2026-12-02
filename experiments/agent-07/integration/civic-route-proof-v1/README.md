@@ -17,3 +17,9 @@ node experiments/agent-07/integration/civic-route-proof-v1/test-civic.mjs WASM d
 The packet is ASCII ACP1 followed by three little-endian u32 length-prefixed original byte records: manifest, terrain tile, civic JSON. Native/WASM independently validate the same pinned bytes and exact oriented geometry.
 
 The controller spawns only once on real source ground 65 cm before the frontage edge, checks material 1 and bounded spawn, then receives horizontal movement only with no jump, crouch, teleport or recovery. It visits all 19 source waypoints in order, including lower and upper hall with tight height checks, records actual motion envelopes and fails closed at the first blocker. Reports provide reason, exact player pose, target, tick, contact material and local prism roles/bounds rather than modifying physics. Render and full browser acceptance remain separate.
+
+## Verified result
+
+Locked Rust 1.85.1 native and wasm32 builds ran on exact source `230b869b7480bd4c2cf0a8c5e1175f7cde87f47e`. Exact native and Node WASM agree on all 19 physical waypoint observations (role, tick, material and coordinates within 1e-8 m). The controller covered 29.164333 m in 862 fixed ticks, from natural feet altitude 764.2097 m to 765.9001 m at the upper hall, with maximum per-tick horizontal travel 0.0338333 m, maximum vertical change 0.15 m, and zero recoveries. Modified original civic and terrain bytes were both rejected. Verified local WASM SHA-256 `aee69211fb5f7837e2809fafe4c02e5814a0655712851168bdfae5c26add2f5c`; this is the measured local binary, not a path-remapped cross-machine golden.
+
+The proof covers this single civic site, not a public release, full 37-site physics/renderer pairing or lifted interiors generally. AGC2 and 004 are unchanged.
