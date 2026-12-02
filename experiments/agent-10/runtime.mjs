@@ -8,7 +8,7 @@ import {createScenePhysics} from './physics/scene.mjs';
 import {createRouteTracker} from './s1-route-tracker.mjs';
 import {checkGpuAudit} from './s1-gpu-audit.mjs';
 import {openNotebook} from './s1-notebook.mjs';
-import {openDistrictStream} from './district-stream.mjs';
+import {openDistrictStream} from './regression-stream.mjs';
 import {openWorldNotes} from './world-notes.mjs';
 
 const need=(ok,message)=>{if(!ok)throw Error(message);};
@@ -26,6 +26,8 @@ const cd=a=>{need(Number.isFinite(a),'Invalid angle');const v=a*18000/Math.PI,f=
 const yawCd=a=>(cd(a)+18000+36000)%36000-18000;
 const pitchCd=a=>Math.max(-9000,Math.min(9000,cd(a)));
 export async function openS1({canvas,scene}){
+ if(scene.stage==='dev-city-offline'){const {openCity}=await import('./city-runtime.mjs');return openCity({canvas,scene});}
+ need(scene.stage==='s1-offline','Unknown explicit game package');
  const [{scene:renderScene,camera},physics,acoustic,expectedBatches,genesis]=await Promise.all([
   loadScene(new URL('./render/scene.json',import.meta.url)),
   json('./physics.json',32*1024*1024),json('./acoustics.json',2*1024*1024),json('./gpu-expected.json',1000000),json('./genesis.json',100000)
@@ -97,8 +99,8 @@ export async function openS1({canvas,scene}){
    },
    draw(){const s=renderer.getStats();need(s.ready,'A02 renderer unavailable');setEye(pose);},
    evidence(){const s=renderer.getStats();return {backend:s.backend,frames:s.frames,triangles:s.triangles,gpuMeshBytes:s.gpuMeshBytes,gpuAtlasBytes:s.gpuAtlasBytes,sourceHashes:[gpu.sourceCatalog.planHash,...Object.values(gpu.sourceCatalog.tileHashes)],gpuAuditRevision:sim.streamStatus().revision,yawCd:pose.pose?.yaw??0,eyeCm:cameraFromA07(physics.worldId,physics.origin,pose,lastInput.yaw,lastInput.pitch).eyeCm.map(String),grounded:pose.grounded,recoveries:String(pose.recoveries),droppedEvents:String(pose.droppedEvents)};},
-   pause(){paused=true;sim.advance(0,{focused:false,yaw:lastInput.yaw,pitch:lastInput.pitch});renderer.pause(true);},
-   resume(){paused=false;renderer.pause(false);},
+   pause(){paused=true;sim.advance(0,{focused:false,yaw:lastInput.yaw,pitch:lastInput.pitch});streamed.setPlaying(false);},
+   resume(){paused=false;streamed.setPlaying(true);},
    setQuality(width){renderer.setQuality(width);},
    dispose(){streamed.close();renderer.dispose();}
   };

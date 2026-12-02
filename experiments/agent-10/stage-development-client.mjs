@@ -22,7 +22,7 @@ need(all.length===46&&all.every(f=>f in assets||['build.json','bundle.json'].inc
 for(const [p,h] of Object.entries(assets))need(digest(await readFile(join(source,p)))===h,'Regression asset mismatch '+p);
 const bundle=JSON.parse(await readFile(join(source,'bundle.json')));
 for(const [p,h] of Object.entries(bundle.files))need(assets[p]===h,'Regression bundle mismatch');
-const changed={'s1.html':'index.html','s1-app.mjs':'s1-app.mjs','runtime.mjs':'runtime.mjs','s1-notebook.mjs':'s1-notebook.mjs','district-exploration.mjs':'district-exploration.mjs','s1-route-tracker.mjs':'s1-route-tracker.mjs','district-stream.mjs':'district-stream.mjs','world-notes.mjs':'world-notes.mjs'};
+const changed={'s1.html':'index.html','s1-app.mjs':'s1-app.mjs','runtime.mjs':'runtime.mjs','s1-notebook.mjs':'s1-notebook.mjs','district-exploration.mjs':'district-exploration.mjs','s1-route-tracker.mjs':'s1-route-tracker.mjs','regression-stream.mjs':'regression-stream.mjs','world-notes.mjs':'world-notes.mjs'};
 const sha=execFileSync('git',['rev-parse','HEAD'],{cwd:here,encoding:'utf8'}).trim();
 await mkdir(out);
 for(const p of all){if(['build.json','bundle.json'].includes(p)||Object.values(changed).includes(p))continue;await mkdir(dirname(join(out,p)),{recursive:true});await copyFile(join(source,p),join(out,p));}

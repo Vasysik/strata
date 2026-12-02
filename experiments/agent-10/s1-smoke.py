@@ -11,7 +11,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
 
-def drive_route(page, checkpoints, snapshot, capture, evidence, out):
+def drive_route(page, checkpoints, snapshot, capture, evidence, out, on_checkpoint=None):
     """Feedback only from read-only observations, motion only through real keyboard events."""
     directions=[("w",0),("w+d",math.pi/4),("d",math.pi/2),("s+d",3*math.pi/4),
                 ("s",math.pi),("s+a",-3*math.pi/4),("a",-math.pi/2),("w+a",-math.pi/4)]
@@ -55,8 +55,17 @@ def drive_route(page, checkpoints, snapshot, capture, evidence, out):
             # Real user crouch key for close precision; no physics setting or
             # threshold change. Observe fixed tick progress instead of holding
             # a key for a wall-clock pulse on a slow software GPU.
-            if dist<=35: keys=["c",*keys]
-            until=s["tick"]+max(1,min(12,int(dist/6)))
+            forward=dx*math.sin(yaw)-dz*math.cos(yaw)
+            right=dx*math.cos(yaw)+dz*math.sin(yaw)
+            minor,major=min(abs(forward),abs(right)),max(abs(forward),abs(right))
+            pulse=dist
+            if minor>15 and (major>1.5*minor or time.monotonic()-improved>2):
+                # Correct cross-track error along the real smaller local axis
+                # before pressing into the obstacle on the dominant axis.
+                keys=[("w" if forward>0 else "s") if abs(forward)<abs(right) else ("d" if right>0 else "a")]
+                pulse=minor
+            if pulse<=35: keys=["c",*keys]
+            until=s["tick"]+max(1,min(8 if pulse!=dist else 12,int(pulse/6)))
             heartbeat=page.evaluate('STRATA_S1_HEARTBEAT()')
             for key in keys:page.keyboard.down(key)
             try:
@@ -87,6 +96,9 @@ def drive_route(page, checkpoints, snapshot, capture, evidence, out):
         evidence.append({"waypoint":i,"target":cp,"observed":hit,**s})
         if cp["strict"]:
             capture(cp["phase"])
+        if on_checkpoint is not None:
+            on_checkpoint(cp,s,hit)
+            continue
         if cp["phase"]=="apartment" and cp["strict"]:
             assert not discovered and s["phase"]==4 and hit["phase"]==4,("room discovery gate",s,hit)
             page.keyboard.press("f")
@@ -104,7 +116,7 @@ def drive_route(page, checkpoints, snapshot, capture, evidence, out):
             capture("notebook")
             page.locator("#play").click()
             discovered=True
-    assert discovered
+    if on_checkpoint is None:assert discovered
 
 def run(root, actions_path, out, engine):
     build = json.loads((root / "build.json").read_text())
