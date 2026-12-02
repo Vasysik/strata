@@ -152,8 +152,16 @@ pub fn choose(site: Aabb, entrance: Vec3, b: &Brief) -> Result<Design, String> {
     } else if matches!(b.purpose, Purpose::Heating | Purpose::Substation) {
         // Compact plant/substation: directly accessible plant and service
         // rooms, no unnecessary public lobby or factory loading bay.
-        let height = if b.purpose == Purpose::Heating { 565 } else { 355 };
-        let entry = if b.purpose == Purpose::Heating { 300 } else { 200 };
+        let height = if b.purpose == Purpose::Heating {
+            565
+        } else {
+            355
+        };
+        let entry = if b.purpose == Purpose::Heating {
+            300
+        } else {
+            200
+        };
         for width in (800..=2200).step_by(100) {
             if width as u32 > b.max_span_cm {
                 continue;

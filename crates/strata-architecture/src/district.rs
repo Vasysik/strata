@@ -43,6 +43,8 @@ pub struct Lot {
     pub entrance: Vec3,
     /// Building finished floor; distinct from the immutable parcel boundary.
     pub threshold_y: i64,
+    /// A03 exact maximum natural elevation in each approach step rectangle, 1/1000 cm.
+    pub approach_max_y1000_cm: Vec<i64>,
     pub natural_anchor: Vec3,
     /// Extrema of engineered terrain under the building footprint, from A03.
     pub grade_min_cm: i64,
@@ -347,7 +349,10 @@ impl BuildingDraft {
 }
 fn placement(l: &Lot) -> Result<([i64; 3], u8), String> {
     let hall = matches!(l.design.kind, Kind::Civic | Kind::Industrial);
-    let service = matches!(l.brief.purpose, design::Purpose::Heating | design::Purpose::Substation);
+    let service = matches!(
+        l.brief.purpose,
+        design::Purpose::Heating | design::Purpose::Substation
+    );
     let valid = if service {
         l.design.kind == Kind::Industrial
             && l.design.sections == 1
@@ -398,6 +403,8 @@ fn approach_steps(
     p: &mut panel::BuildingPlan,
     rise: i32,
     bottom: i32,
+    threshold: i64,
+    natural: &[i64],
 ) -> Result<Vec<(i32, i32, i32)>, String> {
     if !(0..=120).contains(&rise) {
         return Err("unsupported threshold rise".into());
@@ -409,11 +416,21 @@ fn approach_steps(
         .ok_or("missing approach slab")?;
     let slab = p.solids.remove(i);
     let count = (rise + 9) / 10 + 1;
+    if natural.len() != count as usize {
+        return Err("missing exact approach profile".into());
+    }
     let mut steps = Vec::new();
+    let mut previous = -rise;
     for n in 0..count {
         let start = -400 + 400 * n / count;
         let end = -400 + 400 * (n + 1) / count;
-        let top = (n * 10 - rise).min(0);
+        let support = natural[n as usize].div_euclid(1000)
+            + i64::from(natural[n as usize].rem_euclid(1000) != 0);
+        let top = (n * 10 - rise).min(0).max(i32::try_from(support - threshold).map_err(err)?).max(previous);
+        if top > 0 || top - previous > 10 {
+            return Err("natural profile exceeds approach clearance/riser limit".into());
+        }
+        previous = top;
         let mut s = slab.clone();
         s.id = format!("101/approach-slab/panel/{}/0", start + 400);
         s.bounds.min[1] = start;
@@ -439,8 +456,17 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
         width: l.design.width_cm,
     };
     let mut p = match l.design.kind {
-        Kind::Industrial if matches!(l.brief.purpose, design::Purpose::Heating | design::Purpose::Substation) => {
-            panel::generate_utility(site, l.design.depth_cm, l.brief.purpose == design::Purpose::Heating)
+        Kind::Industrial
+            if matches!(
+                l.brief.purpose,
+                design::Purpose::Heating | design::Purpose::Substation
+            ) =>
+        {
+            panel::generate_utility(
+                site,
+                l.design.depth_cm,
+                l.brief.purpose == design::Purpose::Heating,
+            )
         }
         Kind::Civic | Kind::Industrial => {
             panel::generate_hall(site, l.design.depth_cm, l.design.kind == Kind::Industrial)
@@ -456,7 +482,7 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
         }
     }
     let rise = i32::try_from(l.threshold_y - l.entrance.y).map_err(err)?;
-    let steps = approach_steps(&mut p, rise, bottom)?;
+    let steps = approach_steps(&mut p, rise, bottom, l.threshold_y, &l.approach_max_y1000_cm)?;
     let center = l.design.width_cm * i32::from(l.design.sections) / 2;
     p.nodes.insert("101/outside".into(), [center, -400, -rise]);
     for (name, point) in &mut p.nodes {
@@ -607,7 +633,7 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
                 .waypoints
                 .first()
                 .ok_or("exterior door waypoint missing")?[0];
-            let mut path = vec![[center, -400, -rise], [door_x, -400, -rise]];
+            let mut path = vec![[center, -400, -rise], [center, -400, steps[0].2], [door_x, -400, steps[0].2]];
             for &(start, end, top) in &steps {
                 path.push([door_x, (start + end) / 2, top]);
             }
@@ -622,7 +648,8 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
             entry_paths.insert(pid, global);
             // The runtime portal uses the same staircase and boundary point.
             waypoints = vec![vec3(local([center, -400, -rise], turn))];
-            waypoints.push(vec3(local([door_x, -400, -rise], turn)));
+            waypoints.push(vec3(local([center, -400, steps[0].2], turn)));
+            waypoints.push(vec3(local([door_x, -400, steps[0].2], turn)));
             waypoints.extend(
                 steps
                     .iter()
@@ -737,6 +764,7 @@ mod tests {
                 footprint,
                 entrance,
                 threshold_y: 100,
+                approach_max_y1000_cm: vec![100_000],
                 natural_anchor: vec3([x, 50, 1800]),
                 grade_min_cm: 40,
                 grade_max_cm: 100,
@@ -862,6 +890,7 @@ mod tests {
         let (m, mut lots, roads, events) = data();
         lots[0].grade_max_cm = 132;
         lots[0].threshold_y = 132;
+        lots[0].approach_max_y1000_cm = vec![104_001, 110_000, 120_000, 130_000, 132_000];
         let original = lots[0].entrance;
         let b = District::new(&m, 6, lots, roads, &events)
             .unwrap()
