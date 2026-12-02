@@ -159,7 +159,7 @@ jobs:
           python3 -m pip install playwright==1.55.0
           python -m playwright install --with-deps "$BROWSER"
           sudo apt-get install -y xvfb xauth libgl1-mesa-dri
-          python3 -u client/tools/successor-client/serve_ensemble.py agw1-player geometry source47.zip lot-output/lot-assignments.tsv agc3-index.json --port 0 > evidence/server.url 2> evidence/server.log &
+          python3 -u client/tools/successor-client/serve_ensemble.py agw1-player geometry source47.zip lot-output/lot-assignments.tsv agc3-index.json --interior-producer apartments --port 0 > evidence/server.url 2> evidence/server.log &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           for i in {1..160}; do test ! -s evidence/server.url || break; kill -0 "$pid"; sleep .15; done
