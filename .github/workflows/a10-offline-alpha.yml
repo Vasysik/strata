@@ -62,6 +62,55 @@ jobs:
           name: a10-alpha-${{ matrix.browser }}-${{ github.event.pull_request.head.sha }}
           path: evidence
           if-no-files-found: error
+  development-client:
+    if: github.event.pull_request.head.ref == 'work/a10-exploration' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: a10-offline-alpha-e999197905f8b03193042ae8600257567bc104c4
+          run-id: 46775751596
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: A10 unit and actual canonical history projection
+        run: |
+          cd experiments/agent-10
+          node district-session-test.mjs
+          node district-exploration-test.mjs ../../candidate/site
+          node s1-test.mjs
+          node s1-input-test.mjs
+          node s1-route-tracker-test.mjs
+          node s1-gpu-audit-test.mjs
+          python -m unittest -v test_s1_provenance
+      - name: Build new client over exact immutable 004 package
+        run: |
+          mkdir -p development
+          node experiments/agent-10/stage-development-client.mjs candidate/site development/site
+      - name: Development client browser prerequisites
+        run: |
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps chromium
+      - name: Actual development client browser route
+        run: |
+          set -o pipefail
+          python experiments/agent-10/s1-smoke.py development/site auto development/browser-chromium --browser chromium 2>&1 | tee development/chromium.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a10-development-client-${{ github.event.pull_request.head.sha }}
+          path: development
+          if-no-files-found: warn
   receipt:
     needs: browser
     runs-on: ubuntu-24.04

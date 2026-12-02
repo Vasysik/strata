@@ -230,3 +230,21 @@ use the existing three-argument stage-s1.mjs and s1-smoke.py SITE auto OUT
 --browser chromium/firefox; retain full input/pose evidence and notebook on success,
 partial trace on failure. Keep public root untouched; only owner-approved accepted
 same-artifact package may be deployed. No new UI, generation, physics or networking.
+
+## Full-game direction (HQ comment 7330482043)
+Immutable regression 004: actual site artifact 15554383794 / e9991979, all 44 payload hashes;
+do not replace or call this a city. New development client is the same gameplay shell with
+free location-based exploration: real verified plans and their final parcel lineage,
+grounded visits, signed A09 notes in unambiguous canonical rooms, 10m visited atlas.
+The curated route remains an acceptance check, not a player obligation.
+`node district-exploration-test.mjs VERIFIED_004_SITE` uses real A04/A05 records;
+synthetic observations only test validation boundaries. `node district-session-test.mjs`
+tests A10 orchestration with protocol doubles, NOT real GPU/physics streaming.
+`node stage-development-client.mjs VERIFIED_004_SITE NEW_OUTPUT` stages a development
+client without modifying any canonical record, original artifact or WorldId. No new city
+geometry yet. The runtime district session consumes A01 verified windows, A02 actual GPU
+audit and A07 proposed loadDistrict/replaceDistrict; no activation until reviewed API and
+real city outputs. A09 still exact accepted WASM, replicated=0. E1 disabled.
+Known 004 failures: strict frozen A04 fmt, A06 neutral color threshold, complete route
+acceptance pending. Firefox software WebGL2 requires headed Xvfb/Mesa; mouse drag is
+separately exercised, no fake relative mouse events. 30-minute P8-12 not complete.

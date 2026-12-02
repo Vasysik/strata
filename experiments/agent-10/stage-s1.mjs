@@ -25,7 +25,7 @@ for(const agent of ['A01','A02','A03','A04','A05','A06','A07'])if(!/^[a-f0-9]{40
 for(const p of ['scene.json','history.json','manifest.bin','generator.txt','params.txt','runtime.mjs','genesis.json','gpu-expected.json','s1-gpu-audit.mjs'])if(!Object.hasOwn(receipt.files,p))throw Error('Missing S1 producer output '+p);
 const files=Object.entries(receipt.files);
 if(files.length>256||!['render/strata_a02.wasm','physics/strata_a07_controller.wasm','render/camera.mjs','physics.json','acoustics.json','s1-route-tracker.mjs'].every(p=>Object.hasOwn(receipt.files,p)))throw Error('Missing actual WASM payload or excess assets');
-const reserved=new Set(['index.html','build.json','bundle.json','s1-app.mjs','s1-state.mjs','s1-input.mjs','audio.mjs','legacy','storage','s1-notebook.mjs']);
+const reserved=new Set(['index.html','build.json','bundle.json','s1-app.mjs','s1-state.mjs','s1-input.mjs','audio.mjs','legacy','storage','s1-notebook.mjs','district-exploration.mjs']);
 let total=0;const loaded=new Map();
 for(const [p,hash] of files){
  if(!isHash(hash)||!allowed(p)||reserved.has(p.split('/')[0]))throw Error('Invalid/reserved producer asset '+p);
