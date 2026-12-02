@@ -41,7 +41,10 @@ fn run() -> Result<(), String> {
             }
             println!("{}", hex(&p.hash(&m).map_err(|e| format!("{e:?}"))?));
         }
-        _ => return Err("usage: dev_city vectors | context SOURCE CITY GRAMMAR OUT | verify-c1 MANIFEST PLAN".into()),
+        _ => return Err(
+            "usage: dev_city vectors | context SOURCE CITY GRAMMAR OUT | verify-c1 MANIFEST PLAN"
+                .into(),
+        ),
     }
     Ok(())
 }

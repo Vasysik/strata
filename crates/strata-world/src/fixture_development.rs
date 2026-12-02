@@ -110,6 +110,11 @@ pub fn vector_text() -> String {
     writeln!(&mut out, "manifest={}", hex(&context.manifest().encode())).unwrap();
     writeln!(&mut out, "context_id={}", hex(&context.context_id())).unwrap();
     writeln!(&mut out, "plan={}", hex(&plan.encode(&context).unwrap())).unwrap();
-    writeln!(&mut out, "source_hash={}", hex(&plan.hash(&context).unwrap())).unwrap();
+    writeln!(
+        &mut out,
+        "source_hash={}",
+        hex(&plan.hash(&context).unwrap())
+    )
+    .unwrap();
     out
 }

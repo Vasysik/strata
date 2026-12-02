@@ -21,7 +21,10 @@ impl DevelopmentContext {
     /// Source must be independently verified by the caller. City and grammar
     /// commitments are raw SHA-256 of exact reviewed development input bytes.
     pub fn new(source: &Manifest, city: Hash, grammar: Hash) -> Result<Self> {
-        require(source.genesis().namespace != NAMESPACE, RecordError::WorldMismatch)?;
+        require(
+            source.genesis().namespace != NAMESPACE,
+            RecordError::WorldMismatch,
+        )?;
         id(&city)?;
         id(&grammar)?;
         let mut descriptor = Vec::with_capacity(CONTEXT_LEN);
@@ -53,8 +56,8 @@ impl DevelopmentContext {
         require(bytes.len() == CONTEXT_LEN, RecordError::BadLength)?;
         let mut r = Reader { rest: bytes };
         require(&r.take::<8>()? == MAGIC, RecordError::UnsupportedVersion)?;
-        let source = Manifest::decode(&r.take::<MANIFEST_LEN>()?)
-            .map_err(|_| RecordError::NonCanonical)?;
+        let source =
+            Manifest::decode(&r.take::<MANIFEST_LEN>()?).map_err(|_| RecordError::NonCanonical)?;
         Self::new(&source, r.take()?, r.take()?)
     }
 
@@ -107,6 +110,8 @@ pub enum Purpose {
     Retail = 5,
     Workshop = 6,
     Warehouse = 7,
+    Heating = 8,
+    Substation = 9,
 }
 
 impl TryFrom<u16> for Purpose {
@@ -120,6 +125,8 @@ impl TryFrom<u16> for Purpose {
             5 => Ok(Self::Retail),
             6 => Ok(Self::Workshop),
             7 => Ok(Self::Warehouse),
+            8 => Ok(Self::Heating),
+            9 => Ok(Self::Substation),
             _ => Err(RecordError::UnknownKind),
         }
     }
@@ -223,6 +230,7 @@ impl DevelopmentPlan {
         // 0 = unclassified parametric, 1..6 = optional initial classifications.
         // Floors, dimensions and programs are independent of these labels.
         self.plan.check_geometry(m, self.plan.typology <= 6)?;
+        require(!self.plan.components.is_empty(), RecordError::MissingDependency)?;
         for hash in [
             &self.source_building,
             &self.state_event,
@@ -270,7 +278,7 @@ impl DevelopmentPlan {
                 && self.basements <= 256
                 && self.gross_area_cm2 > 0
                 && !self.programs.is_empty()
-                && self.programs.len() <= 7,
+                && self.programs.len() <= 9,
             RecordError::OutOfBounds,
         )?;
         sorted(self.programs.iter().map(|p| p.purpose))?;
@@ -281,7 +289,10 @@ impl DevelopmentPlan {
     }
 
     pub fn verify_brief(&self, bytes: &[u8]) -> Result<()> {
-        require(commitment(bytes) == self.brief_hash, RecordError::MissingDependency)
+        require(
+            commitment(bytes) == self.brief_hash,
+            RecordError::MissingDependency,
+        )
     }
 
     pub fn encode(&self, context: &DevelopmentContext) -> Result<Vec<u8>> {
@@ -303,7 +314,7 @@ impl DevelopmentPlan {
         self.sections.put(&mut out)?;
         self.basements.put(&mut out)?;
         self.gross_area_cm2.put(&mut out)?;
-        put_vec(&self.programs, 7, &mut out)?;
+        put_vec(&self.programs, 9, &mut out)?;
         require(out.len() <= MAX_RECORD_BYTES, RecordError::ResourceLimit)?;
         Ok(out)
     }
@@ -312,7 +323,10 @@ impl DevelopmentPlan {
         require(bytes.len() <= MAX_RECORD_BYTES, RecordError::ResourceLimit)?;
         let mut r = Reader { rest: bytes };
         require(u16::get(&mut r)? == SCHEMA, RecordError::UnsupportedVersion)?;
-        require(Hash::get(&mut r)? == context.context_id(), RecordError::WorldMismatch)?;
+        require(
+            Hash::get(&mut r)? == context.context_id(),
+            RecordError::WorldMismatch,
+        )?;
         let value = Self {
             plan: BuildingPlan::get(&mut r)?,
             source_building: Hash::get(&mut r)?,
@@ -328,7 +342,7 @@ impl DevelopmentPlan {
             sections: u16::get(&mut r)?,
             basements: u16::get(&mut r)?,
             gross_area_cm2: u64::get(&mut r)?,
-            programs: get_vec(&mut r, 7)?,
+            programs: get_vec(&mut r, 9)?,
         };
         require(r.rest.is_empty(), RecordError::BadLength)?;
         value.check(context)?;

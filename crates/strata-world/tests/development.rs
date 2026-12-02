@@ -6,23 +6,40 @@ use strata_world::records::{BuildingPlan, RecordError};
 #[test]
 fn development_roundtrip_and_isolation() {
     let (context, plan) = sample();
-    assert_eq!(DevelopmentContext::decode(&context.encode()).unwrap(), context);
+    assert_eq!(
+        DevelopmentContext::decode(&context.encode()).unwrap(),
+        context
+    );
     assert_ne!(context.context_id(), context.source_world());
     assert_eq!(context.manifest().genesis().namespace, NAMESPACE);
     assert!(DevelopmentContext::new(context.manifest(), [1; 32], [2; 32]).is_err());
     assert!(DevelopmentContext::decode(&context.encode()[..231]).is_err());
-    assert!(context.verify_inputs(b"fixture-city-v1", b"fixture-grammar-v1").is_ok());
-    assert!(context.verify_inputs(b"wrong-city", b"fixture-grammar-v1").is_err());
+    assert!(context
+        .verify_inputs(b"fixture-city-v1", b"fixture-grammar-v1")
+        .is_ok());
+    assert!(context
+        .verify_inputs(b"wrong-city", b"fixture-grammar-v1")
+        .is_err());
     let bytes = plan.encode(&context).unwrap();
     assert_eq!(DevelopmentPlan::decode(&bytes, &context).unwrap(), plan);
-    assert_eq!(BuildingPlan::decode(&bytes, context.manifest()), Err(RecordError::UnsupportedVersion));
-    assert_eq!(plan.plan.encode(context.manifest()), Err(RecordError::UnknownKind));
+    assert_eq!(
+        BuildingPlan::decode(&bytes, context.manifest()),
+        Err(RecordError::UnsupportedVersion)
+    );
+    assert_eq!(
+        plan.plan.encode(context.manifest()),
+        Err(RecordError::UnknownKind)
+    );
     let other = DevelopmentContext::new(
         &strata_world::fixture::dev_manifest([0; 32]),
         commitment(b"another-city"),
         context.grammar_digest(),
-    ).unwrap();
-    assert_eq!(DevelopmentPlan::decode(&bytes, &other), Err(RecordError::WorldMismatch));
+    )
+    .unwrap();
+    assert_eq!(
+        DevelopmentPlan::decode(&bytes, &other),
+        Err(RecordError::WorldMismatch)
+    );
     assert!(plan.verify_brief(b"fixture-brief-v1").is_ok());
     assert!(plan.verify_brief(b"tampered").is_err());
     for end in [0, 1, 33, bytes.len() - 1] {
@@ -30,10 +47,16 @@ fn development_roundtrip_and_isolation() {
     }
     let mut trailing = bytes.clone();
     trailing.push(0);
-    assert_eq!(DevelopmentPlan::decode(&trailing, &context), Err(RecordError::BadLength));
+    assert_eq!(
+        DevelopmentPlan::decode(&trailing, &context),
+        Err(RecordError::BadLength)
+    );
     let mut wrong_schema = bytes;
     wrong_schema[0] = 1;
-    assert_eq!(DevelopmentPlan::decode(&wrong_schema, &context), Err(RecordError::UnsupportedVersion));
+    assert_eq!(
+        DevelopmentPlan::decode(&wrong_schema, &context),
+        Err(RecordError::UnsupportedVersion)
+    );
 }
 
 #[test]
@@ -89,12 +112,21 @@ fn unknown_codes_and_oversized_vectors() {
     // Two program rows at end (u16 purpose,u32 capacity), preceded by count.
     let end = bytes.len();
     bytes[end - 12..end - 10].copy_from_slice(&99u16.to_le_bytes());
-    assert_eq!(DevelopmentPlan::decode(&bytes, &context), Err(RecordError::UnknownKind));
+    assert_eq!(
+        DevelopmentPlan::decode(&bytes, &context),
+        Err(RecordError::UnknownKind)
+    );
     let mut bytes = plan.encode(&context).unwrap();
     bytes[end - 16..end - 12].copy_from_slice(&u32::MAX.to_le_bytes());
-    assert_eq!(DevelopmentPlan::decode(&bytes, &context), Err(RecordError::ResourceLimit));
+    assert_eq!(
+        DevelopmentPlan::decode(&bytes, &context),
+        Err(RecordError::ResourceLimit)
+    );
     // Technology precedes section/basement/gross-area/count/program rows.
     let mut bytes = plan.encode(&context).unwrap();
     bytes[end - 30..end - 28].copy_from_slice(&99u16.to_le_bytes());
-    assert_eq!(DevelopmentPlan::decode(&bytes, &context), Err(RecordError::UnknownKind));
+    assert_eq!(
+        DevelopmentPlan::decode(&bytes, &context),
+        Err(RecordError::UnknownKind)
+    );
 }
