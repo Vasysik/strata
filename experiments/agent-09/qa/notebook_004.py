@@ -202,7 +202,7 @@ def run_browser(root, args, engine, out, build):
             browser = getattr(pw, engine).launch()
             result["browser_version"] = browser.version
             ctx = browser.new_context(viewport={"width":1280,"height":720},accept_downloads=True)
-            ctx.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base)
+            ctx.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base) or route.request.url.startswith("blob:")
                       else (external.append(route.request.url), route.abort()))
             ctx.on("request", lambda r: external.append(r.url) if not r.url.startswith(base)
                    and not r.url.startswith("blob:") else None)
@@ -219,6 +219,7 @@ def run_browser(root, args, engine, out, build):
                 page.evaluate("notes=>document.querySelector('#result').textContent=JSON.stringify(notes,null,2)",notes)
             else:
                 result["package_commit"] = build["commit"]
+                result["route_driver"] = "A10 d71479e read-only QA driver; immutable game e9991979"
                 page.wait_for_function("window.STRATA_S1_QA && STRATA_S1_QA().ready",timeout=60000)
                 s = page.evaluate("STRATA_S1_QA()")
                 need(s["world"] == WORLD and s["planHash"] == PLAN and s["notes"] == 0, "game identity")

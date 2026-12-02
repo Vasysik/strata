@@ -1,4 +1,4 @@
-name: A09 official 004 notebook diagnostic
+name: A09 actual 004 notebook gameplay
 on:
   push:
     branches: [work/a09-004-notebook-qa]
@@ -6,44 +6,55 @@ permissions:
   contents: read
   actions: read
 jobs:
-  notebook:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 2a5a1665ed4840c81acd219f70d8a5aa70bbb4e9
+          ref: d71479eac0e53c0f0d732625374e0fdc8aa5313f
           path: a10
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Pinned real browsers and independent verifier
-        run: |
+      - run: |
           python -m pip install playwright==1.55.0 cryptography==45.0.7
-          python -m playwright install --with-deps chromium firefox
-      - name: Immutable producer ZIPs
+          python -m playwright install --with-deps ${{ matrix.browser }}
+      - name: Fetch and verify immutable actual site
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p "$RUNNER_TEMP/inputs" "$GITHUB_WORKSPACE/evidence"
-          for id in 15547355137 15550447795 15542580370; do
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/inputs/$id.zip"
-          done
-          sha256sum "$RUNNER_TEMP/inputs/"*.zip | tee evidence/input-sha256.txt
+          mkdir -p evidence
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15554383794/zip" > "$RUNNER_TEMP/game.zip"
+          echo "cc0f7f91b69677a2ecb9300a12b17f18916b4333ce550b4793c49c282dc97dd7  $RUNNER_TEMP/game.zip" | sha256sum -c
+          python - "$RUNNER_TEMP/game.zip" "$RUNNER_TEMP/site" <<'PY'
+          import zipfile,pathlib,sys
+          root=pathlib.Path(sys.argv[2]).resolve()
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              for n in z.namelist():
+                  if not n.startswith('site/') or n.endswith('/'):continue
+                  p=(root/n[5:]).resolve()
+                  assert p.is_relative_to(root)
+                  p.parent.mkdir(parents=True,exist_ok=True)
+                  p.write_bytes(z.read(n))
+          PY
           git rev-parse HEAD > evidence/qa-source.txt
-          git -C a10 rev-parse HEAD > evidence/a10-source.txt
-      - name: Official WorldId browser diagnostic, not composed game
-        shell: bash
+          git -C a10 rev-parse HEAD > evidence/driver-source.txt
+      - name: Actual keyboard route and three UI saves
         run: |
           set -euo pipefail
-          python experiments/agent-09/qa/notebook_004.py --mode diagnostic --a10-dir a10/experiments/agent-10 --genesis-zip "$RUNNER_TEMP/inputs/15547355137.zip" --building-zip "$RUNNER_TEMP/inputs/15550447795.zip" --storage-zip "$RUNNER_TEMP/inputs/15542580370.zip" --out evidence/notebook 2>&1 | tee evidence/notebook.log
+          python experiments/agent-09/qa/notebook_004.py --mode package --package "$RUNNER_TEMP/site" --a10-dir a10/experiments/agent-10 --browser ${{ matrix.browser }} --out evidence/notebook 2>&1 | tee evidence/notebook.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: a09-004-notebook-diagnostic
+          name: a09-004-game-notebook-${{ matrix.browser }}
           path: evidence/
           if-no-files-found: error
