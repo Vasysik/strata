@@ -162,3 +162,6 @@ pub mod fixture;
 
 /// Shared canonical S1 record types and codecs.
 pub mod records;
+
+/// Non-authoritative chunk streaming and canonical record admission.
+pub mod runtime;
