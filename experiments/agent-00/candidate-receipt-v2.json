@@ -85,6 +85,39 @@
       "context_matches": true,
       "actualPhysicalRouteAccepted": false,
       "route_points": 377
+    },
+    {
+      "role": "A07 actual DEV accepted physics",
+      "artifact": 15593603485,
+      "sha256": "2cb23cc60c4e37990917dbdf5d1151258459c4bf9e561ba16485c817369a4352",
+      "commit": "46bfc515b9fb4865bec7bc23ff7a7b0bc332d009",
+      "run": 46861855016,
+      "reached": 203,
+      "total": 203,
+      "ticks": 14361,
+      "window_commits": 9,
+      "max_plans": 44,
+      "negative_probes": 14,
+      "aborted": true,
+      "natural_window": {
+        "plans": 0,
+        "tiles": 25,
+        "ticks": 120,
+        "grounded": true
+      },
+      "native_wasm_max_feet_delta_m": 5.115955884009009e-13,
+      "categorical_equality": true,
+      "scope": "physical producer route, not integrated browser game"
+    },
+    {
+      "role": "A10 current intake",
+      "artifact": 15592769278,
+      "sha256": "bb4f82c80077918ce37854904b951d396e4abf7e96caa59c34869a709aa83d33",
+      "commit": "1c89cf08fa25c362b6f208db32d6adffb01337fb",
+      "run": 46861955813,
+      "actualPhysicalRouteAccepted": false,
+      "context_matches": true,
+      "route_points": 377
     }
   ],
   "density": {
@@ -94,9 +127,9 @@
   },
   "blockers": [
     "A06 revised city material plan/terrain atlas binding absent at audited pin",
-    "A07 actual DEV admission and swept-body route not green at audited pin",
     "A02 actual final-context native mesh/range tests and dense window budget",
     "A10 real integrated browser transaction/route",
-    "A11 independent acceptance; no official identity or merge"
+    "A11 independent acceptance; no official identity or merge",
+    "A07 actual producer route GREEN; A10 joint browser route/streaming with A02 and A06 still unaccepted"
   ]
 }
