@@ -5,3 +5,5 @@ mod nature;
 pub mod shared;
 pub use nature::*;
 pub use shared::*;
+
+pub mod successor;

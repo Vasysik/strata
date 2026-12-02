@@ -9,3 +9,7 @@ publish.workspace = true
 strata-core.workspace = true
 strata-math.workspace = true
 strata-world.workspace = true
+
+[[example]]
+name = "nature_wasm"
+crate-type = ["cdylib"]
