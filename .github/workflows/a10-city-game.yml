@@ -157,3 +157,45 @@ jobs:
           name: a10-city-rc-soak-${{ matrix.browser }}-${{ github.event.pull_request.head.sha }}
           path: evidence
           if-no-files-found: warn
+  closed-presence:
+    needs: compose
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 1814d355598d458ae67105aa8ad0a9e65fb524cd
+          path: a08-src
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: a10-city-rc-${{ github.event.pull_request.head.sha }}
+          path: city-site
+      - run: |
+          rustup toolchain install 1.85.1 --profile minimal
+          cargo +1.85.1 build --locked --manifest-path a08-src/experiments/agent-08/Cargo.toml
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps ${{ matrix.browser }}
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+      - name: Real closed DEV peer parity, selected RTC and offline continuation
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
+        run: |
+          set -o pipefail
+          mkdir -p evidence
+          python experiments/agent-10/closed-dev-test.py city-site evidence a08-src/experiments/agent-08 --browser ${{ matrix.browser }} 2>&1 | tee evidence/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a10-city-rc-presence-${{ matrix.browser }}-${{ github.event.pull_request.head.sha }}
+          path: evidence
+          if-no-files-found: warn
