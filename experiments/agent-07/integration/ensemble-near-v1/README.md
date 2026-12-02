@@ -32,3 +32,7 @@ Generate each `PARCELS-DIR/<id>.json` using City `export_dev_heavy_ensemble.py` 
 ## Verified actual WASM result
 
 Pinned Rust 1.85.1 production code `fdcf2ba88b188d889942452cdcfa5e5aef3d0d74`; local measured WASM SHA-256 `0e749d7c5aaa20ffb877ae54d2694f8c713695331cd4d045c0ef76537cc4b5c1` (not a cross-machine common-path digest). Data regenerated independently, complete 37-site source. Core walked and atomically swapped from 3,084 to 3,124 active prisms across 460 ticks, exact pose and rollback, six rejected invalid inputs. Within full neighbouring geometry, the heavy route still walked 90.3198 m / 2,671 ticks / 158 checkpoints, and the civic route 29.1643 m / 862 ticks / 19 points, zero recoveries. These are Node/WASM physics receipts, not an accepted browser/GPU package or public ensemble.
+
+## Independent native and remapped-WASM results
+
+The separate native verifier (`c60e5156c5ed0b1a9d7a64decd62a916abe4c107`) passed the same four source packets. Core matched WASM end positions and effective counts across 460 ticks (native revision 2 instead of 3 because its test skips the extra rollback cycle). Heavy 90.3198451 m / 2,671 ticks / 158 waypoints and civic 29.1643333 m / 862 ticks / 19 waypoints matched exactly. An independently path-remapped WASM build (SHA-256 `cea3e50132b34d8527b22ad3e45a7901b6c130a3030670c2f116e9b303553c81`) also passed full original-byte tests. Packaging and browser/renderer verification remain separate.
