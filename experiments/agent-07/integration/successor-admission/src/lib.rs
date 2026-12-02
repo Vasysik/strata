@@ -1,5 +1,9 @@
 //! Read-only raw development projection. Nothing here opens a public world,
 //! decodes an A05 BuildingPlan, or updates a prepared renderer/physics scene.
+pub mod pilot_stage;
+#[cfg(target_arch = "wasm32")]
+mod wasm_stage;
+
 use serde_json::Value;
 use std::collections::BTreeSet;
 use strata_a07_controller::{
