@@ -1,0 +1,92 @@
+name: A02 actual A10 city horizon
+on:
+  push:
+    branches: [work/a02-world-streaming]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
+      - name: Strict renderer
+        working-directory: experiments/agent-02
+        run: |
+          set -euxo pipefail
+          cargo +1.85.1 fmt --all -- --check
+          cargo +1.85.1 test --locked --workspace
+          cargo +1.85.1 clippy --locked --workspace --all-targets -- -D warnings
+          cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown
+          node compat_test.mjs
+          node horizon-test.mjs
+          for f in *.mjs renderer.js; do node --check "$f"; done
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 46864464176
+          name: a10-actual-city-playable-092cc7ec852f0d2ed19b0b22f22dd51ddc409e7d
+          github-token: ${{ github.token }}
+          path: base
+      - name: Verify and integrate copy of actual game
+        run: |
+          set -euxo pipefail
+          a=experiments/agent-02
+          cp -a base city
+          python "$a/integrate-horizon.py" "$a" city "$a/target/wasm32-unknown-unknown/release/strata_a02.wasm"
+          node --check city/city-source.mjs
+          node --check city/city-runtime.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a02-horizon-game-${{ github.sha }}
+          path: city
+  browser:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 092cc7ec852f0d2ed19b0b22f22dd51ddc409e7d
+          path: a10
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: a02-horizon-game-${{ github.sha }}
+          path: city
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 46864464176
+          name: a10-actual-city-playable-092cc7ec852f0d2ed19b0b22f22dd51ddc409e7d
+          github-token: ${{ github.token }}
+          path: base
+      - name: Real game visual and full A10 route regression
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
+        run: |
+          set -euxo pipefail
+          a=experiments/agent-02
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps chromium firefox
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          xvfb-run -a -s "-screen 0 1600x1000x24" python "$a/horizon-smoke.py" base evidence/baseline --browser ${{ matrix.browser }} --baseline
+          xvfb-run -a -s "-screen 0 1600x1000x24" python "$a/horizon-smoke.py" city evidence/horizon --browser ${{ matrix.browser }}
+          xvfb-run -a -s "-screen 0 1600x1000x24" python a10/experiments/agent-10/city-smoke.py city evidence/route --browser ${{ matrix.browser }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a02-horizon-${{ matrix.browser }}-${{ github.sha }}
+          path: evidence
+          if-no-files-found: warn
