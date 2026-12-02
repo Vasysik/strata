@@ -23,6 +23,16 @@ def stage(a):
  ('render/records.mjs','const {projectWestUnified}=await import("../west-unified-projection.mjs");\n        return projectWestUnified(w,spec.westUnified,projectScene);','const {projectWestUnified}=await import("../west-projection-v2.mjs");\n        return projectWestUnified(w,spec.westUnified,projectScene);'),
  *[(n,'dev-city-successor-agw1','dev-city-successor-agw2') for n in ['s1-app.mjs','city-runtime.mjs','runtime.mjs']]]:
   p=a.out/name;p.write_text(replace(p.read_text(encoding='utf-8'),marker,val),encoding='utf-8')
+ # Suppress the exact released indoor-neighbor churn without weakening any GPU digest check.
+ p=a.out/'successor-agc2-runtime.mjs';s=p.read_text(encoding='utf-8')
+ for before,after in [
+  ('profile.candidate(active.west,x,moveX)','profile.candidate(active.west,x,moveX,fn.read(2),fn.read(23),fn.read(3))'),
+  ('profile.inTransferRange(from,to,x)','profile.inTransferRange(from,to,x,fn.read(2),fn.read(23),fn.read(3))'),
+  ('  if(latest&&latest.west!==wanted){renderer.abortScene(latest.revision);latest=null;}',
+   "  if(wanted===null)return; // one prepared neighbor remains reusable across neutral/indoor frames\n  if(latest&&latest.west!==wanted){renderer.abortScene(latest.revision);latest=null;}")]:
+  s=replace(s,before,after)
+ p.write_text(s,encoding='utf-8')
+
 if __name__=='__main__':
  p=argparse.ArgumentParser(description=__doc__)
  for n in ['archive','out']:p.add_argument(n,type=Path)
