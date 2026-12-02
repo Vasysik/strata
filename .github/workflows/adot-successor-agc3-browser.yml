@@ -158,3 +158,5 @@ jobs:
           path: evidence
           if-no-files-found: warn
           retention-days: 7
+
+# Preserve target while steering; do not prime a reverse window immediately after movement seal.
