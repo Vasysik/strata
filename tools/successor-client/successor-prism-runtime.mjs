@@ -138,7 +138,7 @@ async function openPrismCity({canvas,input,decoded,physicsWasm,fetchAsset}){
    setQuality(width){renderer.setQuality(width);},
    performance(){return renderer.getStats();},
    evidence(){const r=renderer.getStats();return {backend:r.backend,frames:r.frames,triangles:r.triangles,
-    gpuMeshBytes:r.gpuMeshBytes,gpuAtlasBytes:r.gpuAtlasBytes,sourceHashes:r.sourceHashes,
+    gpuMeshBytes:r.gpuMeshBytes,gpuAtlasBytes:r.gpuAtlasBytes,sourceHashes:r.sourceHashes,visibleRawParcels:r.visibleRawParcels??[],
     recoveries:String(fn.read(6)),droppedEvents:'0',blocked:fn.read(7)===1,gpuAuditRevision:fn.read(4),
     grounded:fn.read(3)===1,yawCd:lastYaw,eyeCm:camera().eyeCm.map(String)};},
    auditGpu:async()=>{const a=await renderer.auditGpu();verifyPilotGpuAudit(a,expected,catalog);return a;},
