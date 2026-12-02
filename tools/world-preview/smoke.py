@@ -18,7 +18,14 @@ try:
    kwargs={"args":["--no-sandbox","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]} if name=="chromium" else {"headless":False,"firefox_user_prefs":{"webgl.force-enabled":True}}
    browser=getattr(pw,name).launch(**kwargs);p=browser.new_page(viewport={"width":1440,"height":920},device_scale_factor=1)
    errors=[];p.on("pageerror",lambda e:errors.append(str(e)))
-   p.goto(url);p.wait_for_function("window.PREVIEW?.ready === true",timeout=60000)
+   p.goto(url)
+   try:
+    p.wait_for_function("window.PREVIEW !== undefined",timeout=60000)
+    assert p.evaluate("window.PREVIEW.ready === true"),p.evaluate("window.PREVIEW.error")
+   except Exception:
+    print(name,"startup error",errors,p.locator("#error").inner_text())
+    p.screenshot(path=str(out/(name+"-startup-failure.png")))
+    raise
    p.wait_for_function("PREVIEW.stats().frames>3")
    before=p.evaluate("PREVIEW.stats()");assert before["triangles"]==16120 and before["totalChunks"]==6,before
    p.screenshot(path=str(out/(name+"-exterior.png")))

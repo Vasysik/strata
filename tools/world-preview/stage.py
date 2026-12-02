@@ -64,7 +64,14 @@ def main():
         assert hp.read("source/"+n)==w.read("history/"+n),n
     for z,folder in [(tp,"terrain"),(hp,"history")]:
         for n in z.namelist():take(z,n,folder+"/"+n)
-        if name.startswith("building/") and not name.endswith("/"):take(w,name,name)
+    for n in w.namelist():
+        if n.startswith("building/") and not n.endswith("/"):
+            take(w,n,n)
+    # Fail before browser startup if any immutable building file is omitted.
+    building_names={n for n in w.namelist() if n.startswith("building/") and not n.endswith("/")}
+    assert len(building_names)>40
+    assert {p.relative_to(out).as_posix() for p in (out/"building").rglob("*") if p.is_file()}==building_names
+    for n in building_names:assert sha((out/n).read_bytes())==hashes[n],n
     for name in ["native/a07-trace.csv","native/contact-events.csv","native/route-status.txt","native/renderer-sources-native.json","parity-cpu-diagnostic.json"]:
         take(route,name,"route/"+name)
     assert w.read("building/renderer-sources-native.json")==route.read("native/renderer-sources-native.json")
