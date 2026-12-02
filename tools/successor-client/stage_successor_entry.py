@@ -6,7 +6,7 @@ from pathlib import Path
 import shutil
 from stage_successor_renderer import patch_a02
 
-PRISM_A07_SHA = "cd6f9a119979f75947fdc41da9b6315ad6c1a9f0333f3ffbc2719b93c826542a"
+PRISM_A07_SHA = "25097bc10ce35f61a7e9f5ee6c9e39a33de58023bb09c6d0837982df9696814f"
 PRISM_TERRAIN_SHA = "67abcc14e7c5dd0af5410b4bb9b2c4c9be74415d70d2fa1733a00898e1721c6c"
 LEGACY_BUILD_SHA = "4c302e402912a3c95961c58a38ffd9c741049be7e17699200b4bd93cdbd4e6fb"
 PIN_FIELDS = ("sceneSha256", "architectureSha256", "terrainSha256", "materialsSha256", "sourceModuleSha256")
