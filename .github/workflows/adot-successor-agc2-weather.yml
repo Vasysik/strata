@@ -55,8 +55,19 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p staged evidence
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15643351911/zip" > legacy.zip
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15641783493/zip" > source47.zip
+          download() {
+            local id="$1" out="$2"
+            for attempt in 1 2 3 4; do
+              if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$out.part"; then
+                mv "$out.part" "$out"
+                return 0
+              fi
+              sleep "$((2*attempt))"
+            done
+            return 1
+          }
+          download 15643351911 legacy.zip
+          download 15641783493 source47.zip
           cat <<'HASHES' | sha256sum --check --strict
           5e3816b12c2d8563587fbe6b7ce82672801df3e1a51531235c0ce2b9a39505a8  legacy.zip
           1b3d72ae124ba2fb871f1c0491a7fa7917b1568ffc4ce4440e3db254124b4c17  source47.zip
