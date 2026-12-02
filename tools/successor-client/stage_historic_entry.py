@@ -41,6 +41,7 @@ def build(a):
         p=out/n
         s=one(p.read_text(),"scene.stage==='dev-city-successor-prism'","(scene.stage==='dev-city-successor-prism'||scene.stage==='dev-city-successor-hen2')")
         if n=='s1-app.mjs':
+            s=one(s,'actual.rawBuildingCount!==2','actual.rawBuildingCount!==(scene.firstWindowParcels??2)')
             s=one(s,'Локальный DEV-пилот · 8 участков рельефа · 2 поворотных здания · без интерьеров, сети и игрового атласа',
                 'Локальный DEV · жилой дом, подъезд и квартира наверху · наружная дверь в фиксированном открытом положении')
         p.write_text(s)

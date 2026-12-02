@@ -137,4 +137,4 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-# Ship the exact shared audit helper's ES module dependency alongside the source stage.
+# The runtime verifies the authored one-shell roster rather than inheriting stale pilot cardinality.
