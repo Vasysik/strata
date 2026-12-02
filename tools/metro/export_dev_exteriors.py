@@ -14,6 +14,7 @@ from pathlib import Path
 
 from audit_lot_assignments import verify
 from export_natural_support import emit, support
+from export_neighborhood_intake import intake
 from verify_seam_approaches import require
 from verify_seam_profile import Tile
 
@@ -89,6 +90,7 @@ def generate(site, receipt, tile):
         height = levels*280
         grammar = "concrete-panel-walkup"
     else:
+        require(use == "workshop", "no authored public-service grammar in this narrow model")
         levels, height, grammar = 1, 520, "concrete-workshop-raised-monitor"
     model = {
         "assignment_id": event, "parcel_id": parcel, "street_id": street,
@@ -157,17 +159,26 @@ def generate(site, receipt, tile):
             "triangles_with_material": faces, "draw_double_sided": True, "colliders": None}
 
 
-def build(raw, assignment_bytes, region, district, radius):
+def build(raw, assignment_bytes, region, district, radius, parcels=()):
     site_receipt = emit(raw,region,district,radius)
     selected = site_receipt["selected_for_actual_producer"]
     require(set(selected)=={"housing","service_or_workshop"}, "no real mixed dry subset")
+    sites = [selected[k] for k in sorted(selected)]
+    if parcels:
+        actual = intake(raw,region,district,radius)
+        indexed = {s["parcel_id"]:s for s in actual["sites"]}
+        require(len(set(parcels)) == len(parcels) and all(p in indexed for p in parcels),
+                "requested parcel is not admitted organic intake")
+        sites = [indexed[p] for p in sorted(parcels)]
+    require(sorted(s["organic_purpose"] for s in sites)==["housing","workshop"],
+            "preview requires one housing and one actual workshop")
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         prefix=f"{region[0]}_{region[1]}/"
         original=archive.read(prefix+"metro.tsv")
         tile=Tile(archive.read(prefix+"nature.bin"),original.decode().splitlines()[0].split("\t"))
     require(verify(BytesTable(original),BytesTable(assignment_bytes)) > 0,"missing observed assignments")
     assignments={r[2]:r for line in assignment_bytes.decode().splitlines()[1:] if (r:=line.split("\t"))}
-    buildings=[generate(selected[k],assignments[selected[k]["parcel_id"]],tile) for k in sorted(selected)]
+    buildings=[generate(s,assignments[s["parcel_id"]],tile) for s in sites]
     out={"status":"computed_dev_exteriors_only","a05_admitted":False,"physics_accepted":False,
          "historical_state_simulated":False,"coordinate_order":"x,z,y; signed centimeters",
          "archive_sha256":site_receipt["archive_sha256"],"planning_context":site_receipt["planning_context"],
@@ -185,6 +196,7 @@ if __name__=="__main__":
     p.add_argument("rz",type=int)
     p.add_argument("district",type=int)
     p.add_argument("--radius-cm",type=int,default=18000)
+    p.add_argument("--parcel",action="append",default=[])
     args=p.parse_args()
     print(canonical(build(args.archive.read_bytes(),args.assignments.read_bytes(),
-                          (args.rx,args.rz),args.district,args.radius_cm)).decode())
+                          (args.rx,args.rz),args.district,args.radius_cm,args.parcel)).decode())
