@@ -98,8 +98,10 @@ function go(x,z,tol=.064,stream=false){
   if(stream==='return'&&p[9]===-10&&p[0]<=-990) switching(-11,10,false);
   p=read();
   const dx=x-p[0],dz=z-p[2],d=Math.hypot(dx,dz);
-  if(d<=tol){assert.equal(p[3],1);return p;}
-  assert.equal(step(.58*dx/d,.58*dz/d),0);
+  if(d<=tol&&p[3]===1)return p;
+  // A real descending body can be airborne at its horizontal target.
+  // Continue actual gravity ticks without movement until it lands.
+  assert.equal(d<=tol?step():step(.58*dx/d,.58*dz/d),0);
   const q=read(),hd=Math.hypot(q[0]-p[0],q[2]-p[2]),dy=Math.abs(q[1]-p[1]);
   assert(q[5]===p[5]+1&&q[6]===0&&q[7]===0&&hd<=.065&&dy<=.321,
     'same-controller route lost fixed movement '+JSON.stringify({p,q,x,z,section}));
