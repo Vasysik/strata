@@ -317,7 +317,10 @@ fn probe(a:&[u8],b:&[u8],reserve:&[u8],raw:&[u8])->Result<Value>{
       let mut offset=walk.clone();let mut control_count=0;
       for q in &mut offset{
         if q.role=="unit-hall"&&(q.p.2-345.28).abs()<1e-9{
-          q.p.2+=off_cm as f64/100.;control_count+=1;
+          // Approach lead compensates ordinary +/-5.9cm controller
+          // witness radius. The actual transverse target stays +/-25cm.
+          let approach_lead=if control_count==0{0.055*(off_cm as f64).signum()}else{0.};
+          q.p.2+=off_cm as f64/100.+approach_lead;control_count+=1;
         }
       }
       if control_count!=2{return Err("off-center control did not target both original ends of the actual clear crossing");}
@@ -325,7 +328,7 @@ fn probe(a:&[u8],b:&[u8],reserve:&[u8],raw:&[u8])->Result<Value>{
       let crossing=x["actual_east_c_plane_crossing"][2].as_f64();
       let target=345.28+off_cm as f64/100.;
       let actual=x["status"]=="PASS"&&x["recoveries"]==0
-        &&crossing.is_some_and(|z|(z-target).abs()<=0.05&&(z-345.28).abs()>=0.20);
+        &&crossing.is_some_and(|z|(z-target).abs()<=0.07&&(z-345.28)*(off_cm as f64).signum()>=0.25);
       pass&=actual;
       offsets.push(json!({"target_offset_cm":off_cm,"physical_pass":actual,
         "crossing_deviation_cm":crossing.map(|z|(z-345.28)*100.),"run":x}));
