@@ -31,8 +31,11 @@ pub enum Kind {
 pub struct Lot {
     pub id: Hash,
     pub construction: Hash,
+    pub source_building: Hash,
+    pub state_event: Hash,
     pub road: Hash,
     pub birth_epoch: u32,
+    pub construction_epoch: u32,
     pub retirement_epoch: Option<u32>,
     pub brief: design::Brief,
     pub design: design::Design,
@@ -47,6 +50,15 @@ pub struct Lot {
     /// Exact upstream street point to entrance, inclusive.
     pub approach: Vec<Vec3>,
 }
+/// Historical event receipt supplied by A04. State changes do not create a
+/// new building identity; replacement must carry a new construction epoch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EventRef {
+    pub subject: Hash,
+    pub epoch: u32,
+    pub construction: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct Street {
     pub id: Hash,
@@ -70,7 +82,7 @@ pub struct District {
     world: Hash,
 }
 fn active(l: &Lot, epoch: u32) -> bool {
-    l.birth_epoch <= epoch && l.retirement_epoch.is_none_or(|end| epoch < end)
+    l.construction_epoch <= epoch && l.retirement_epoch.is_none_or(|end| epoch < end)
 }
 fn overlap(a: Aabb, b: Aabb) -> bool {
     a.min.x < b.max.x && b.min.x < a.max.x && a.min.z < b.max.z && b.min.z < a.max.z
@@ -106,7 +118,7 @@ impl District {
         epoch: u32,
         lots: Vec<Lot>,
         streets: Vec<Street>,
-        history_events: &BTreeSet<Hash>,
+        history_events: &BTreeMap<Hash, EventRef>,
     ) -> Result<Self, String> {
         if strata_core::hex(&m.world_id().bytes()) == FROZEN_004 {
             return Err("004 is frozen; successor projection forbidden".into());
@@ -152,11 +164,24 @@ impl District {
         for lot in lots {
             nonzero(lot.id)?;
             nonzero(lot.construction)?;
-            if !history_events.contains(&lot.construction)
-                || lot.birth_epoch > m.genesis().final_epoch
-                || lot
-                    .retirement_epoch
-                    .is_some_and(|e| e <= lot.birth_epoch || e > m.genesis().final_epoch)
+            nonzero(lot.source_building)?;
+            let built = history_events
+                .get(&lot.construction)
+                .ok_or("missing construction event")?;
+            let state = history_events
+                .get(&lot.state_event)
+                .ok_or("missing state event")?;
+            if !built.construction
+                || built.subject != lot.source_building
+                || built.epoch != lot.construction_epoch
+                || state.subject != lot.source_building
+                || state.epoch < built.epoch
+                || (active(&lot, epoch) && state.epoch > epoch)
+                || lot.birth_epoch > lot.construction_epoch
+                || lot.construction_epoch > m.genesis().final_epoch
+                || lot.retirement_epoch.is_some_and(|e| {
+                    e <= lot.construction_epoch || e > m.genesis().final_epoch
+                })
                 || lot.maintenance > 1000
             {
                 return Err("missing or inconsistent construction lineage".into());
@@ -286,6 +311,9 @@ impl District {
 /// for unsupported typologies. A01 approval/codec is needed before export.
 pub struct BuildingDraft {
     pub plan: rec::BuildingPlan,
+    pub source_building: Hash,
+    pub state_event: Hash,
+    pub exterior_components: BTreeSet<Hash>,
     pub room_kinds: BTreeMap<Hash, &'static str>,
     pub road: Hash,
     pub approach: Vec<Vec3>,
@@ -293,6 +321,20 @@ pub struct BuildingDraft {
     pub abandoned: bool,
 }
 impl BuildingDraft {
+    /// Shared source coverage, including approaches and overhangs.
+    /// No duplicate building owner for a plan crossing chunk boundaries.
+    pub fn chunk_coverage(&self) -> Result<Vec<strata_world::ChunkKey>, String> {
+        let a = add(cm(self.plan.origin), cm(self.plan.bounds.min))?;
+        let b = add(cm(self.plan.origin), cm(self.plan.bounds.max))?;
+        let mut chunks = Vec::new();
+        for cx in a[0].div_euclid(10_000)..=(b[0] - 1).div_euclid(10_000) {
+            for cz in a[2].div_euclid(10_000)..=(b[2] - 1).div_euclid(10_000) {
+                chunks.push(strata_world::ChunkKey { cx, cz });
+            }
+        }
+        Ok(chunks)
+    }
+
     /// Collision geometry comes from the same component bounds as rendering.
     pub fn collision_bounds(&self) -> impl Iterator<Item = (Hash, Aabb)> + '_ {
         self.plan.components.iter().map(|c| (c.id, c.bounds))
@@ -367,7 +409,7 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
             stage,
             parent,
             anchor: l.natural_anchor,
-            birth_epoch: l.birth_epoch,
+            birth_epoch: l.construction_epoch,
             slot,
         }
         .id(m)
@@ -380,6 +422,7 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
     };
     let id = key(Stage::Building, l.id, 0)?;
     let mut components = Vec::new();
+    let mut exterior_components = BTreeSet::new();
     let mut rooms = Vec::new();
     let mut room_ids = BTreeMap::new();
     let mut room_kinds = BTreeMap::new();
@@ -401,6 +444,12 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
             id,
             super::slots::candidate_slot(Stage::Component, &s.id)?,
         )?;
+        if ["-facade", "-end", "core-front", "core-rear", "roof-", "parapet-",
+            "balcony-", "footing", "approach-slab"]
+            .iter().any(|name| s.id.contains(name))
+        {
+            exterior_components.insert(cid);
+        }
         let role = if s.id.contains("roof-") {
             4
         } else {
@@ -497,6 +546,9 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
             rooms,
             portals,
         },
+        source_building: l.source_building,
+        state_event: l.state_event,
+        exterior_components,
         room_kinds,
         road: l.road,
         approach: l.approach.clone(),
@@ -510,7 +562,7 @@ mod tests {
     use super::*;
     use strata_world::fixture::dev_manifest;
 
-    fn data() -> (Manifest, Vec<Lot>, Vec<Street>, BTreeSet<Hash>) {
+    fn data() -> (Manifest, Vec<Lot>, Vec<Street>, BTreeMap<Hash, EventRef>) {
         let m = dev_manifest([42; 32]);
         let briefs = [
             (design::Purpose::Housing, design::Technology::LowRise, 2),
@@ -526,12 +578,20 @@ mod tests {
         ];
         let mut lots = Vec::new();
         let mut points = Vec::new();
-        let mut events = BTreeSet::new();
+        let mut events = BTreeMap::new();
         for (i, (purpose, technology, capacity)) in briefs.into_iter().enumerate() {
             let x = (i as i64 - 3) * 3600;
             let id = [(i + 1) as u8; 32];
             let event = [(i + 21) as u8; 32];
-            events.insert(event);
+            let source_building = [(i + 41) as u8; 32];
+            events.insert(
+                event,
+                EventRef {
+                    subject: source_building,
+                    epoch: (i + 1) as u32,
+                    construction: true,
+                },
+            );
             let road = vec3([x, 100, -500]);
             points.push(road);
             let footprint = aabb([x - 1700, 0, 0], [x + 1700, 1000, 3600]);
@@ -553,8 +613,11 @@ mod tests {
             lots.push(Lot {
                 id,
                 construction: event,
+                source_building,
+                state_event: event,
                 road: [80; 32],
                 birth_epoch: (i + 1) as u32,
+                construction_epoch: (i + 1) as u32,
                 retirement_epoch: None,
                 brief,
                 design,
@@ -595,6 +658,8 @@ mod tests {
             assert!(all.insert(b.plan.id));
             assert_eq!(b.plan.history, [(i + 20); 32]);
             assert_eq!(b.collision_bounds().count(), b.plan.components.len());
+            assert!(!b.chunk_coverage().unwrap().is_empty());
+            assert!(!b.exterior_components.is_empty());
             assert!(b.plan.rooms.len() >= 3 && !b.plan.portals.is_empty());
             for c in &b.plan.components {
                 assert!(all.insert(c.id));
@@ -611,7 +676,7 @@ mod tests {
         bad[1].natural_anchor = bad[0].natural_anchor;
         bad[1].approach = bad[0].approach.clone();
         assert!(District::new(&m, 6, bad, roads.clone(), &events).is_err());
-        assert!(District::new(&m, 6, lots.clone(), roads.clone(), &BTreeSet::new()).is_err());
+        assert!(District::new(&m, 6, lots.clone(), roads.clone(), &BTreeMap::new()).is_err());
         let mut broken = roads.clone();
         broken.push(Street {
             id: [81; 32],
@@ -635,4 +700,48 @@ mod tests {
             b.building(&m, [4; 32]).unwrap().plan
         );
     }
+    #[test]
+    fn replacement_and_decay_have_correct_identity() {
+        let (m, mut lots, roads, mut events) = data();
+        let base = District::new(&m, 6, lots.clone(), roads.clone(), &events)
+            .unwrap()
+            .building(&m, [1; 32])
+            .unwrap();
+        events.insert(
+            [90; 32],
+            EventRef {
+                subject: lots[0].source_building,
+                epoch: 6,
+                construction: false,
+            },
+        );
+        lots[0].state_event = [90; 32];
+        lots[0].maintenance = 100;
+        let decayed = District::new(&m, 6, lots.clone(), roads.clone(), &events)
+            .unwrap()
+            .building(&m, [1; 32])
+            .unwrap();
+        assert_eq!(base.plan, decayed.plan);
+        assert_ne!(base.state_event, decayed.state_event);
+        lots[0].construction_epoch = 5;
+        lots[0].construction = [91; 32];
+        lots[0].state_event = [91; 32];
+        lots[0].source_building = [92; 32];
+        events.insert(
+            [91; 32],
+            EventRef {
+                subject: [92; 32],
+                epoch: 5,
+                construction: true,
+            },
+        );
+        let replacement = District::new(&m, 6, lots, roads, &events)
+            .unwrap()
+            .building(&m, [1; 32])
+            .unwrap();
+        assert_eq!(base.plan.parcel, replacement.plan.parcel);
+        assert_ne!(base.plan.id, replacement.plan.id);
+        assert_ne!(base.plan.history, replacement.plan.history);
+    }
+
 }
