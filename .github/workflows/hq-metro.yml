@@ -40,6 +40,7 @@ jobs:
           cp producer-a03/crates/strata-terrain/src/successor/water.rs crates/strata-terrain/src/successor/water.rs
           cp producer-a04/crates/strata-history/src/organic.rs crates/strata-history/src/organic.rs
           cp tools/metro/hq_metro.rs crates/strata-terrain/examples/hq_metro.rs
+          cp tools/metro/economy.rs crates/strata-terrain/examples/hq_economy.rs
           sha256sum crates/strata-terrain/src/successor.rs crates/strata-terrain/src/successor/water.rs crates/strata-history/src/organic.rs crates/strata-terrain/examples/hq_metro.rs
       - run: rustup toolchain install 1.85.1 --profile minimal
       - name: Compile and run existing planner tests with shared terrain
@@ -47,11 +48,16 @@ jobs:
       - name: Execute actual four-district demand scenario and reversed order
         run: |
           set -euxo pipefail
-          cargo +1.85.1 run --locked --release -p strata-terrain --example hq_metro -- export forward
-          cargo +1.85.1 run --locked --release -p strata-terrain --example hq_metro -- reverse-export reverse
-          diff -r export reverse-export
-          python3 tools/metro/audit.py export
-          (cd export && sha256sum metro.tsv nature.bin water.json metrics.json > SHA256SUMS)
+          for coord in '0 0' '1 0' '-1 0' '15 -1'; do
+            read -r rx rz <<< "$coord"
+            dir="export/${rx}_${rz}"
+            cargo +1.85.1 run --locked --release -p strata-terrain --example hq_metro -- "$dir" forward "$rx" "$rz" economy
+            cargo +1.85.1 run --locked --release -p strata-terrain --example hq_metro -- "reverse-$rx-$rz" reverse "$rx" "$rz" economy
+            diff -r "$dir" "reverse-$rx-$rz"
+            python3 tools/metro/audit.py "$dir"
+            (cd "$dir" && sha256sum metro.tsv nature.bin water.json metrics.json > SHA256SUMS)
+          done
+          python3 tools/metro/verify_regions.py export
       - uses: actions/upload-artifact@v4
         if: always()
         with:
