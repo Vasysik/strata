@@ -5,7 +5,7 @@ mod organic;
 #[path = "hq_economy.rs"]
 mod economy;
 use organic::{Ground, Mode, Planner, Point, Town, Window};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap,BTreeSet};
 use std::fmt::Write as _;
 use std::{env, fs, path::Path};
 use strata_core::{commitment, hex};
@@ -126,7 +126,19 @@ fn main()->Result<(),String>{
     bytes.extend_from_slice(include_bytes!("../src/successor/water.rs"));
     let ctx=commitment(&bytes);
     let peak_demand:u32=anchors.iter().map(|a|a.4[5]).sum();
-    let mut planner=Planner::new(|p|ground(&tile,p));
+    // Bounded halo: a query at an east/south boundary belongs to its
+    // half-open neighbor. No independent height or hydrology approximation.
+    let mut halo=BTreeMap::new();
+    let mut planner=Planner::new(|p:Point|{
+        let key=(i32::try_from(p.0.div_euclid(REGION)).map_err(|_|"rx")?,
+                 i32::try_from(p.1.div_euclid(REGION)).map_err(|_|"rz")?);
+        if key==(rx,rz){return ground(&tile,p)}
+        if key.0.abs_diff(rx)>1||key.1.abs_diff(rz)>1{return Err("outside bounded planning halo".into())}
+        if let std::collections::btree_map::Entry::Vacant(e)=halo.entry(key){
+            e.insert(nature.map(key.0,key.1,0).map_err(|e|format!("{e:?}"))?);
+        }
+        ground(&halo[&key],p)
+    });
     let mut districts=Vec::new();
     let mut indices:Vec<_>=(0..anchors.len()).collect();if reverse{indices.reverse();}
     for i in indices{
@@ -189,6 +201,22 @@ fn main()->Result<(),String>{
                 }
             }
         }else{writeln!(tsv,"X\t{a}\t{b}\tNO_DRY_GRADE_FEASIBLE_ROUTE").unwrap();}
+    }
+    // Shared gate is a proposal, not a road until both neighboring
+    // regions have an admitted corridor. No synthetic traffic is credited.
+    let boundary_window=Window{min:origin,max:(origin.0+REGION,origin.1+REGION),step:10_000};
+    for side in 0..4 {
+        let Some(gate)=economy::edge_gate(&tile,side)else{continue};
+        let mut candidates=districts.iter().collect::<Vec<_>>();
+        candidates.sort_by_key(|d|(distance(d.town.anchor,gate),d.town.id));
+        let mut connected=false;
+        for d in candidates {
+            if let Some(route)=planner.route(boundary_window,d.town.anchor,gate,Mode::Road,&BTreeSet::new())?{
+                writeln!(tsv,"P\t{side}\t{}\t{}\t{}\t{}",d.town.id,route.length_cm,route.max_grade_permille,points(&route.points)).unwrap();
+                connected=true;break;
+            }
+        }
+        if !connected{writeln!(tsv,"Q\t{side}\tUNCONNECTED_GATE").unwrap();}
     }
     let water=nature.water_geometry(&tile).map_err(|e|format!("{e:?}"))?;
     writeln!(tsv,"M\t{}\t{lots}\t{streets}\t{housed}\t{diagonal}\t{road_count}\t{curve_count}\t{rail_count}\t{}\t{}",districts.len(),water.triangles.len(),water.channels.len()).unwrap();
