@@ -32,7 +32,7 @@ pub struct Window {
 impl Window {
     fn validate(self) -> Result<(), String> {
         if self.step < 1000 || self.step > 25_000
-            || [self.min.0,self.min.1,self.max.0,self.max.1].iter().any(|v| v.abs()>LIMIT)
+            || [self.min.0,self.min.1,self.max.0,self.max.1].iter().any(|v| v.unsigned_abs()>LIMIT as u64)
             || self.min.0>=self.max.0 || self.min.1>=self.max.1
             || [self.min.0,self.min.1,self.max.0,self.max.1].iter().any(|v|v.rem_euclid(self.step)!=0)
             || (1+(self.max.0-self.min.0)/self.step)*(1+(self.max.1-self.min.1)/self.step)>MAX_NODES as i64 {
