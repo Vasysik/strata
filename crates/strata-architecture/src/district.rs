@@ -76,13 +76,19 @@ fn overlap(a: Aabb, b: Aabb) -> bool {
     a.min.x < b.max.x && b.min.x < a.max.x && a.min.z < b.max.z && b.min.z < a.max.z
 }
 fn nonzero(id: Hash) -> Result<(), String> {
-    if id == ZERO { Err("zero upstream ID".into()) } else { Ok(()) }
+    if id == ZERO {
+        Err("zero upstream ID".into())
+    } else {
+        Ok(())
+    }
 }
 fn check_path(m: &Manifest, points: &[Vec3]) -> Result<(), String> {
     if !(2..=MAX_POINTS).contains(&points.len()) {
         return Err("invalid upstream path size".into());
     }
-    for p in points { p.validate(m).map_err(err)?; }
+    for p in points {
+        p.validate(m).map_err(err)?;
+    }
     for p in points.windows(2) {
         let dx = p[1].x - p[0].x;
         let dz = p[1].z - p[0].z;
@@ -105,8 +111,10 @@ impl District {
         if strata_core::hex(&m.world_id().bytes()) == FROZEN_004 {
             return Err("004 is frozen; successor projection forbidden".into());
         }
-        if epoch > m.genesis().final_epoch || lots.len() > MAX_LOTS
-            || streets.len() > MAX_ROADS || streets.is_empty()
+        if epoch > m.genesis().final_epoch
+            || lots.len() > MAX_LOTS
+            || streets.len() > MAX_ROADS
+            || streets.is_empty()
         {
             return Err("district resource/epoch limit".into());
         }
@@ -125,7 +133,9 @@ impl District {
         let mut visited = BTreeSet::new();
         let mut pending = vec![*road_map.keys().next().unwrap()];
         while let Some(id) = pending.pop() {
-            if !visited.insert(id) { continue; }
+            if !visited.insert(id) {
+                continue;
+            }
             let road = &road_map[&id];
             for p in [road.points[0], *road.points.last().unwrap()] {
                 // Remove each junction after first traversal, bounded work.
@@ -144,43 +154,58 @@ impl District {
             nonzero(lot.construction)?;
             if !history_events.contains(&lot.construction)
                 || lot.birth_epoch > m.genesis().final_epoch
-                || lot.retirement_epoch.is_some_and(|e| e <= lot.birth_epoch || e > m.genesis().final_epoch)
+                || lot
+                    .retirement_epoch
+                    .is_some_and(|e| e <= lot.birth_epoch || e > m.genesis().final_epoch)
                 || lot.maintenance > 1000
             {
                 return Err("missing or inconsistent construction lineage".into());
             }
             lot.footprint.validate().map_err(err)?;
-            for p in [lot.footprint.min, lot.footprint.max, lot.entrance, lot.natural_anchor] {
+            for p in [
+                lot.footprint.min,
+                lot.footprint.max,
+                lot.entrance,
+                lot.natural_anchor,
+            ] {
                 p.validate(m).map_err(err)?;
             }
             let lo = lot.footprint.min;
             let hi = lot.footprint.max;
-            if hi.x - lo.x > 20_000 || hi.z - lo.z > 20_000
+            if hi.x - lo.x > 20_000
+                || hi.z - lo.z > 20_000
                 || lot.natural_anchor.x != (lo.x + hi.x).div_euclid(2)
                 || lot.natural_anchor.z != (lo.z + hi.z).div_euclid(2)
                 || lot.grade_min_cm < -m.genesis().v
                 || lot.grade_min_cm > lot.grade_max_cm
                 || lot.grade_max_cm > lot.entrance.y
                 || lot.entrance.y - lot.grade_min_cm > 120
-                || lot.entrance.y < lo.y || lot.entrance.y >= hi.y
+                || lot.entrance.y < lo.y
+                || lot.entrance.y >= hi.y
             {
                 return Err("invalid lot, natural anchor or engineering grade".into());
             }
             check_path(m, &lot.approach)?;
             let road = road_map.get(&lot.road).ok_or("unknown road access")?;
-            if !road.points.contains(&lot.approach[0]) || lot.approach.last() != Some(&lot.entrance) {
+            if !road.points.contains(&lot.approach[0]) || lot.approach.last() != Some(&lot.entrance)
+            {
                 return Err("approach not connected to road and entrance".into());
             }
             if design::choose(lot.footprint, lot.entrance, &lot.brief)? != lot.design {
                 return Err("design does not match causal brief".into());
             }
             placement(&lot)?;
-            if map.contains_key(&lot.id) { return Err("duplicate lot".into()); }
+            if map.contains_key(&lot.id) {
+                return Err("duplicate lot".into());
+            }
             if active(&lot, epoch) {
                 for x in lo.x.div_euclid(10_000)..=(hi.x - 1).div_euclid(10_000) {
                     for z in lo.z.div_euclid(10_000)..=(hi.z - 1).div_euclid(10_000) {
-                        let group = bins.entry((x,z)).or_default();
-                        if group.iter().any(|id| overlap(map[id].footprint, lot.footprint)) {
+                        let group = bins.entry((x, z)).or_default();
+                        if group
+                            .iter()
+                            .any(|id| overlap(map[id].footprint, lot.footprint))
+                        {
                             return Err("active historical parcels overlap".into());
                         }
                         group.push(lot.id);
@@ -189,18 +214,31 @@ impl District {
             }
             map.insert(lot.id, lot);
         }
-        Ok(Self { lots: map, streets: road_map, epoch, world: m.world_id().bytes() })
+        Ok(Self {
+            lots: map,
+            streets: road_map,
+            epoch,
+            world: m.world_id().bytes(),
+        })
     }
 
     pub fn metrics(&self) -> Metrics {
-        let mut m = Metrics { lots: 0, by_kind: [0; 6], parcel_area_cm2: 0,
-            footprint_area_cm2: 0, storeys: 0, abandoned: 0 };
+        let mut m = Metrics {
+            lots: 0,
+            by_kind: [0; 6],
+            parcel_area_cm2: 0,
+            footprint_area_cm2: 0,
+            storeys: 0,
+            abandoned: 0,
+        };
         for l in self.lots.values().filter(|l| active(l, self.epoch)) {
             m.lots += 1;
             m.by_kind[l.design.kind as usize - 1] += 1;
             m.parcel_area_cm2 += (l.footprint.max.x - l.footprint.min.x) as u128
                 * (l.footprint.max.z - l.footprint.min.z) as u128;
-            m.footprint_area_cm2 += l.design.width_cm as u128 * u128::from(l.design.sections) * l.design.depth_cm as u128;
+            m.footprint_area_cm2 += l.design.width_cm as u128
+                * u128::from(l.design.sections)
+                * l.design.depth_cm as u128;
             m.storeys += u64::from(l.design.floors);
             m.abandoned += usize::from(l.abandoned);
         }
@@ -209,24 +247,37 @@ impl District {
     /// Deterministic near-set selection; does not allocate any room/solid.
     /// Caller must stream beyond this budget, never silently truncate a scene.
     pub fn near(&self, x: i64, z: i64, radius_cm: u32) -> Result<Vec<Hash>, String> {
-        if radius_cm > 100_000 { return Err("active radius limit".into()); }
+        if radius_cm > 100_000 {
+            return Err("active radius limit".into());
+        }
         let r = u64::from(radius_cm);
         let mut out = Vec::new();
         for l in self.lots.values().filter(|l| active(l, self.epoch)) {
-            let dx = x.abs_diff(x.clamp(l.footprint.min.x,l.footprint.max.x));
-            let dz = z.abs_diff(z.clamp(l.footprint.min.z,l.footprint.max.z));
-            if dx <= r && dz <= r
-                && u128::from(dx).pow(2)+u128::from(dz).pow(2) <= u128::from(r).pow(2)
-            { out.push(l.id); }
+            let dx = x.abs_diff(x.clamp(l.footprint.min.x, l.footprint.max.x));
+            let dz = z.abs_diff(z.clamp(l.footprint.min.z, l.footprint.max.z));
+            if dx <= r
+                && dz <= r
+                && u128::from(dx).pow(2) + u128::from(dz).pow(2) <= u128::from(r).pow(2)
+            {
+                out.push(l.id);
+            }
         }
-        if out.len() > MAX_ACTIVE { return Err("near set exceeds streaming budget".into()); }
+        if out.len() > MAX_ACTIVE {
+            return Err("near set exceeds streaming budget".into());
+        }
         Ok(out)
     }
-    pub fn lot(&self, id: Hash) -> Option<&Lot> { self.lots.get(&id).filter(|l| active(l,self.epoch)) }
-    pub fn streets(&self) -> impl Iterator<Item=&Street> { self.streets.values() }
+    pub fn lot(&self, id: Hash) -> Option<&Lot> {
+        self.lots.get(&id).filter(|l| active(l, self.epoch))
+    }
+    pub fn streets(&self) -> impl Iterator<Item = &Street> {
+        self.streets.values()
+    }
     /// Only requested lots get full interiors. Eviction is caller-owned.
     pub fn building(&self, m: &Manifest, id: Hash) -> Result<BuildingDraft, String> {
-        if m.world_id().bytes() != self.world { return Err("world mismatch".into()); }
+        if m.world_id().bytes() != self.world {
+            return Err("world mismatch".into());
+        }
         project(m, self.lot(id).ok_or("inactive or missing lot")?)
     }
 }
@@ -243,115 +294,214 @@ pub struct BuildingDraft {
 }
 impl BuildingDraft {
     /// Collision geometry comes from the same component bounds as rendering.
-    pub fn collision_bounds(&self) -> impl Iterator<Item=(Hash,Aabb)> + '_ {
-        self.plan.components.iter().map(|c| (c.id,c.bounds))
+    pub fn collision_bounds(&self) -> impl Iterator<Item = (Hash, Aabb)> + '_ {
+        self.plan.components.iter().map(|c| (c.id, c.bounds))
     }
 }
-fn placement(l: &Lot) -> Result<([i64;3],u8),String> {
-    let hall = matches!(l.design.kind,Kind::Civic|Kind::Industrial);
+fn placement(l: &Lot) -> Result<([i64; 3], u8), String> {
+    let hall = matches!(l.design.kind, Kind::Civic | Kind::Industrial);
     let valid = if hall {
-        l.design.sections == 1 && (1200..=3000).contains(&l.design.width_cm) && (1200..=4000).contains(&l.design.depth_cm)
+        l.design.sections == 1
+            && (1200..=3000).contains(&l.design.width_cm)
+            && (1200..=4000).contains(&l.design.depth_cm)
     } else {
-        (1..=4).contains(&l.design.sections) && (1200..=1800).contains(&l.design.width_cm)
-            && l.design.width_cm % 100 == 0 && l.design.depth_cm == panel::DEPTH
+        (1..=4).contains(&l.design.sections)
+            && (1200..=1800).contains(&l.design.width_cm)
+            && l.design.width_cm % 100 == 0
+            && l.design.depth_cm == panel::DEPTH
     };
-    if !valid { return Err("invalid historical dimensions".into()); }
-    let w = i64::from(l.design.width_cm)*i64::from(l.design.sections);
+    if !valid {
+        return Err("invalid historical dimensions".into());
+    }
+    let w = i64::from(l.design.width_cm) * i64::from(l.design.sections);
     let depth = i64::from(l.design.depth_cm);
-    let (a,b) = (l.footprint.min,l.footprint.max);
-    let x = (a.x+b.x).div_euclid(2);
-    let z = (a.z+b.z).div_euclid(2);
+    let (a, b) = (l.footprint.min, l.footprint.max);
+    let x = (a.x + b.x).div_euclid(2);
+    let z = (a.z + b.z).div_euclid(2);
     let e = l.entrance;
-    let (origin,turn,side,front) = match (e.x,e.z) {
-        (u,v) if u==x && v==a.z => ([x-w/2,e.y,v+400],0,b.x-a.x,b.z-a.z),
-        (u,v) if u==a.x && v==z => ([u+400,e.y,z+w/2],1,b.z-a.z,b.x-a.x),
-        (u,v) if u==x && v==b.z => ([x+w/2,e.y,v-400],2,b.x-a.x,b.z-a.z),
-        (u,v) if u==b.x && v==z => ([u-400,e.y,z-w/2],3,b.z-a.z,b.x-a.x),
-        _=>return Err("entrance is not on centered road-facing edge".into()),
+    let (origin, turn, side, front) = match (e.x, e.z) {
+        (u, v) if u == x && v == a.z => ([x - w / 2, e.y, v + 400], 0, b.x - a.x, b.z - a.z),
+        (u, v) if u == a.x && v == z => ([u + 400, e.y, z + w / 2], 1, b.z - a.z, b.x - a.x),
+        (u, v) if u == x && v == b.z => ([x + w / 2, e.y, v - 400], 2, b.x - a.x, b.z - a.z),
+        (u, v) if u == b.x && v == z => ([u - 400, e.y, z - w / 2], 3, b.z - a.z, b.x - a.x),
+        _ => return Err("entrance is not on centered road-facing edge".into()),
     };
-    if side < w+200 || front < depth+410 { return Err("historical lot too small".into()); }
-    Ok((origin,turn))
+    if side < w + 200 || front < depth + 410 {
+        return Err("historical lot too small".into());
+    }
+    Ok((origin, turn))
 }
-fn project(m: &Manifest,l: &Lot)->Result<BuildingDraft,String>{
-    let (origin,turn)=placement(l)?;
-    let site=panel::SiteFixture{parcel:101,sections:l.design.sections,width:l.design.width_cm};
-    let mut p=match l.design.kind {
-        Kind::Civic|Kind::Industrial=>panel::generate_hall(site,l.design.depth_cm,l.design.kind==Kind::Industrial),
-        Kind::Worker=>panel::generate_worker(site),
-        _=>panel::generate_levels(site,i32::from(l.design.floors),false),
+fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
+    let (origin, turn) = placement(l)?;
+    let site = panel::SiteFixture {
+        parcel: 101,
+        sections: l.design.sections,
+        width: l.design.width_cm,
+    };
+    let mut p = match l.design.kind {
+        Kind::Civic | Kind::Industrial => {
+            panel::generate_hall(site, l.design.depth_cm, l.design.kind == Kind::Industrial)
+        }
+        Kind::Worker => panel::generate_worker(site),
+        _ => panel::generate_levels(site, i32::from(l.design.floors), false),
     }?;
     // Foundation only under building footprint, no flat parcel or excavation.
-    let bottom=i32::try_from((l.grade_min_cm-l.entrance.y).min(-60)).map_err(err)?;
+    let bottom = i32::try_from((l.grade_min_cm - l.entrance.y).min(-60)).map_err(err)?;
     for s in &mut p.solids {
-        if s.id.ends_with("/footing") { s.bounds.min[2]=bottom; }
+        if s.id.ends_with("/footing") {
+            s.bounds.min[2] = bottom;
+        }
     }
-    p.nodes.insert("101/outside".into(),[l.design.width_cm*i32::from(l.design.sections)/2,-400,0]);
+    p.nodes.insert(
+        "101/outside".into(),
+        [
+            l.design.width_cm * i32::from(l.design.sections) / 2,
+            -400,
+            0,
+        ],
+    );
     panel::validate(&p)?;
-    let mut seen=BTreeSet::new();
-    let mut key=|stage,parent,slot|->Result<Hash,String>{
-        let id=ObjectKey{stage,parent,anchor:l.natural_anchor,birth_epoch:l.birth_epoch,slot}
-            .id(m).map_err(err)?.bytes();
-        if id==ZERO||!seen.insert(id){return Err("duplicate semantic slot".into());}
+    let mut seen = BTreeSet::new();
+    let mut key = |stage, parent, slot| -> Result<Hash, String> {
+        let id = ObjectKey {
+            stage,
+            parent,
+            anchor: l.natural_anchor,
+            birth_epoch: l.birth_epoch,
+            slot,
+        }
+        .id(m)
+        .map_err(err)?
+        .bytes();
+        if id == ZERO || !seen.insert(id) {
+            return Err("duplicate semantic slot".into());
+        }
         Ok(id)
     };
-    let id=key(Stage::Building,l.id,0)?;
-    let mut components=Vec::new();
-    let mut rooms=Vec::new();
-    let mut room_ids=BTreeMap::new();
-    let mut room_kinds=BTreeMap::new();
-    let mut lo=[i64::MAX;3];
-    let mut hi=[i64::MIN;3];
+    let id = key(Stage::Building, l.id, 0)?;
+    let mut components = Vec::new();
+    let mut rooms = Vec::new();
+    let mut room_ids = BTreeMap::new();
+    let mut room_kinds = BTreeMap::new();
+    let mut lo = [i64::MAX; 3];
+    let mut hi = [i64::MIN; 3];
     for s in &p.solids {
-        let bounds=box_c1(s.bounds,turn);
-        let a=add(origin,cm(bounds.min))?;
-        let b=add(origin,cm(bounds.max))?;
+        let bounds = box_c1(s.bounds, turn);
+        let a = add(origin, cm(bounds.min))?;
+        let b = add(origin, cm(bounds.max))?;
         vec3(a).validate(m).map_err(err)?;
         vec3(b).validate(m).map_err(err)?;
-        let lot=l.footprint;
-        if a[0]<lot.min.x||b[0]>lot.max.x||a[2]<lot.min.z||b[2]>lot.max.z {
+        let lot = l.footprint;
+        if a[0] < lot.min.x || b[0] > lot.max.x || a[2] < lot.min.z || b[2] > lot.max.z {
             return Err("solid outside historical lot".into());
         }
-        union(&mut lo,&mut hi,bounds);
-        let cid=key(Stage::Component,id,super::slots::candidate_slot(Stage::Component,&s.id)?)?;
-        let role=if s.id.contains("roof-") {4} else {super::role(s)};
-        components.push(rec::Component{id:cid,role,material:super::material(s)?,bounds});
+        union(&mut lo, &mut hi, bounds);
+        let cid = key(
+            Stage::Component,
+            id,
+            super::slots::candidate_slot(Stage::Component, &s.id)?,
+        )?;
+        let role = if s.id.contains("roof-") {
+            4
+        } else {
+            super::role(s)
+        };
+        components.push(rec::Component {
+            id: cid,
+            role,
+            material: super::material(s)?,
+            bounds,
+        });
     }
     for r in &p.rooms {
-        let rid=key(Stage::Room,id,super::slots::candidate_slot(Stage::Room,&r.id)?)?;
-        let bounds=box_c1(r.bounds,turn);
-        union(&mut lo,&mut hi,bounds);
-        room_ids.insert(r.id.clone(),rid);
-        room_kinds.insert(rid,r.kind);
-        rooms.push(rec::Room{id:rid,bounds});
+        let rid = key(
+            Stage::Room,
+            id,
+            super::slots::candidate_slot(Stage::Room, &r.id)?,
+        )?;
+        let bounds = box_c1(r.bounds, turn);
+        union(&mut lo, &mut hi, bounds);
+        room_ids.insert(r.id.clone(), rid);
+        room_kinds.insert(rid, r.kind);
+        rooms.push(rec::Room { id: rid, bounds });
     }
-    let mut portals=Vec::new();
+    let mut portals = Vec::new();
     for e in &p.portals {
-        let from=*room_ids.get(&e.from).unwrap_or(&ZERO);
-        let to=*room_ids.get(&e.to).unwrap_or(&ZERO);
-        if from==ZERO&&to==ZERO {continue;}
-        let (kind,opening)=if let Some(name)=&e.opening {
-            let o=p.openings.iter().find(|o| &o.id==name).ok_or("missing opening")?;
-            (1,box_c1(o.bounds,turn))
-        }else{
-            let mut a=[i64::MAX;3];let mut b=[i64::MIN;3];
+        let from = *room_ids.get(&e.from).unwrap_or(&ZERO);
+        let to = *room_ids.get(&e.to).unwrap_or(&ZERO);
+        if from == ZERO && to == ZERO {
+            continue;
+        }
+        let (kind, opening) = if let Some(name) = &e.opening {
+            let o = p
+                .openings
+                .iter()
+                .find(|o| &o.id == name)
+                .ok_or("missing opening")?;
+            (1, box_c1(o.bounds, turn))
+        } else {
+            let mut a = [i64::MAX; 3];
+            let mut b = [i64::MIN; 3];
             for &q in &e.waypoints {
-                let v=local(q,turn);
-                union(&mut a,&mut b,aabb([v[0]-30,v[1],v[2]-30],[v[0]+30,v[1]+175,v[2]+30]));
+                let v = local(q, turn);
+                union(
+                    &mut a,
+                    &mut b,
+                    aabb(
+                        [v[0] - 30, v[1], v[2] - 30],
+                        [v[0] + 30, v[1] + 175, v[2] + 30],
+                    ),
+                );
             }
-            (if p.nodes[&e.from][2]!=p.nodes[&e.to][2]{2}else{4},aabb(a,b))
+            (
+                if p.nodes[&e.from][2] != p.nodes[&e.to][2] {
+                    2
+                } else {
+                    4
+                },
+                aabb(a, b),
+            )
         };
-        let label=format!("{}->{}",e.from,e.to);
-        let pid=key(Stage::Portal,id,super::slots::candidate_slot(Stage::Portal,&label)?)?;
-        let mut waypoints=vec![vec3(local(p.nodes[&e.from],turn))];
-        waypoints.extend(e.waypoints.iter().map(|&q|vec3(local(q,turn))));
-        waypoints.push(vec3(local(p.nodes[&e.to],turn)));
-        portals.push(rec::Portal{id:pid,from,to,opening,kind,blocked:false,waypoints});
+        let label = format!("{}->{}", e.from, e.to);
+        let pid = key(
+            Stage::Portal,
+            id,
+            super::slots::candidate_slot(Stage::Portal, &label)?,
+        )?;
+        let mut waypoints = vec![vec3(local(p.nodes[&e.from], turn))];
+        waypoints.extend(e.waypoints.iter().map(|&q| vec3(local(q, turn))));
+        waypoints.push(vec3(local(p.nodes[&e.to], turn)));
+        portals.push(rec::Portal {
+            id: pid,
+            from,
+            to,
+            opening,
+            kind,
+            blocked: false,
+            waypoints,
+        });
     }
-    components.sort_by_key(|c|c.id);rooms.sort_by_key(|r|r.id);portals.sort_by_key(|p|p.id);
-    Ok(BuildingDraft{
-        plan:rec::BuildingPlan{id,parcel:l.id,history:l.construction,origin:vec3(origin),
-            bounds:aabb(lo,hi),typology:l.design.kind as u16,floors:l.design.floors,components,rooms,portals},
-        room_kinds,road:l.road,approach:l.approach.clone(),maintenance:l.maintenance,abandoned:l.abandoned,
+    components.sort_by_key(|c| c.id);
+    rooms.sort_by_key(|r| r.id);
+    portals.sort_by_key(|p| p.id);
+    Ok(BuildingDraft {
+        plan: rec::BuildingPlan {
+            id,
+            parcel: l.id,
+            history: l.construction,
+            origin: vec3(origin),
+            bounds: aabb(lo, hi),
+            typology: l.design.kind as u16,
+            floors: l.design.floors,
+            components,
+            rooms,
+            portals,
+        },
+        room_kinds,
+        road: l.road,
+        approach: l.approach.clone(),
+        maintenance: l.maintenance,
+        abandoned: l.abandoned,
     })
 }
 
@@ -360,86 +510,129 @@ mod tests {
     use super::*;
     use strata_world::fixture::dev_manifest;
 
-    fn data() -> (Manifest,Vec<Lot>,Vec<Street>,BTreeSet<Hash>) {
-        let m=dev_manifest([42;32]);
-        let briefs=[(design::Purpose::Housing,design::Technology::LowRise,2),
-            (design::Purpose::Housing,design::Technology::Panel,8),
-            (design::Purpose::Housing,design::Technology::Panel,14),
-            (design::Purpose::Housing,design::Technology::AdvancedFrame,28),
-            (design::Purpose::School,design::Technology::Frame,20),
-            (design::Purpose::Workshop,design::Technology::Frame,30)];
-        let mut lots=Vec::new();
-        let mut points=Vec::new();
-        let mut events=BTreeSet::new();
-        for (i,(purpose,technology,capacity)) in briefs.into_iter().enumerate() {
-            let x=(i as i64-3)*3600;
-            let id=[(i+1) as u8;32];
-            let event=[(i+21) as u8;32];
+    fn data() -> (Manifest, Vec<Lot>, Vec<Street>, BTreeSet<Hash>) {
+        let m = dev_manifest([42; 32]);
+        let briefs = [
+            (design::Purpose::Housing, design::Technology::LowRise, 2),
+            (design::Purpose::Housing, design::Technology::Panel, 8),
+            (design::Purpose::Housing, design::Technology::Panel, 14),
+            (
+                design::Purpose::Housing,
+                design::Technology::AdvancedFrame,
+                28,
+            ),
+            (design::Purpose::School, design::Technology::Frame, 20),
+            (design::Purpose::Workshop, design::Technology::Frame, 30),
+        ];
+        let mut lots = Vec::new();
+        let mut points = Vec::new();
+        let mut events = BTreeSet::new();
+        for (i, (purpose, technology, capacity)) in briefs.into_iter().enumerate() {
+            let x = (i as i64 - 3) * 3600;
+            let id = [(i + 1) as u8; 32];
+            let event = [(i + 21) as u8; 32];
             events.insert(event);
-            let road=vec3([x,100,-500]);
+            let road = vec3([x, 100, -500]);
             points.push(road);
-            let footprint=aabb([x-1700,0,0],[x+1700,1000,3600]);
-            let entrance=vec3([x,100,0]);
-            let brief=design::Brief{purpose,technology,capacity,min_unit_area_cm2:if i<4{500_000}else{60_000},
-                gross_area_budget_cm2:100_000_000,max_storeys:16,max_height_cm:5000,max_span_cm:3000,
-                max_sections:1,access_width_cm:300,lineage:event};
-            let design=design::choose(footprint,entrance,&brief).unwrap();
-            lots.push(Lot{
-                id,construction:event,road:[80;32],birth_epoch:(i+1) as u32,retirement_epoch:None,brief,design,
-                footprint,entrance,natural_anchor:vec3([x,50,1800]),
-                grade_min_cm:40,grade_max_cm:100,maintenance:500,
-                abandoned:i==5,approach:vec![road,vec3([x,100,0])],
+            let footprint = aabb([x - 1700, 0, 0], [x + 1700, 1000, 3600]);
+            let entrance = vec3([x, 100, 0]);
+            let brief = design::Brief {
+                purpose,
+                technology,
+                capacity,
+                min_unit_area_cm2: if i < 4 { 500_000 } else { 60_000 },
+                gross_area_budget_cm2: 100_000_000,
+                max_storeys: 16,
+                max_height_cm: 5000,
+                max_span_cm: 3000,
+                max_sections: 1,
+                access_width_cm: 300,
+                lineage: event,
+            };
+            let design = design::choose(footprint, entrance, &brief).unwrap();
+            lots.push(Lot {
+                id,
+                construction: event,
+                road: [80; 32],
+                birth_epoch: (i + 1) as u32,
+                retirement_epoch: None,
+                brief,
+                design,
+                footprint,
+                entrance,
+                natural_anchor: vec3([x, 50, 1800]),
+                grade_min_cm: 40,
+                grade_max_cm: 100,
+                maintenance: 500,
+                abandoned: i == 5,
+                approach: vec![road, vec3([x, 100, 0])],
             });
         }
-        (m,lots,vec![Street{id:[80;32],points}],events)
+        (
+            m,
+            lots,
+            vec![Street {
+                id: [80; 32],
+                points,
+            }],
+            events,
+        )
     }
     #[test]
     fn chronological_lots_and_geometry() {
-        let (m,lots,roads,events)=data();
-        let early=District::new(&m,2,lots.clone(),roads.clone(),&events).unwrap();
-        assert_eq!(early.metrics().lots,2);
-        assert!(early.building(&m,[3;32]).is_err());
-        let d=District::new(&m,6,lots,roads,&events).unwrap();
-        assert_eq!(d.metrics().by_kind,[1;6]);
-        assert_eq!(d.metrics().abandoned,1);
-        assert_eq!(d.metrics().storeys,28);
-        assert_eq!(d.near(-10800,0,100).unwrap(),vec![[1;32]]);
-        let mut all=BTreeSet::new();
+        let (m, lots, roads, events) = data();
+        let early = District::new(&m, 2, lots.clone(), roads.clone(), &events).unwrap();
+        assert_eq!(early.metrics().lots, 2);
+        assert!(early.building(&m, [3; 32]).is_err());
+        let d = District::new(&m, 6, lots, roads, &events).unwrap();
+        assert_eq!(d.metrics().by_kind, [1; 6]);
+        assert_eq!(d.metrics().abandoned, 1);
+        assert_eq!(d.metrics().storeys, 28);
+        assert_eq!(d.near(-10800, 0, 100).unwrap(), vec![[1; 32]]);
+        let mut all = BTreeSet::new();
         for i in 1..=6 {
-            let b=d.building(&m,[i;32]).unwrap();
+            let b = d.building(&m, [i; 32]).unwrap();
             assert!(all.insert(b.plan.id));
-            assert_eq!(b.plan.history,[(i+20);32]);
-            assert_eq!(b.collision_bounds().count(),b.plan.components.len());
-            assert!(b.plan.rooms.len()>=3 && !b.plan.portals.is_empty());
-            for c in &b.plan.components {assert!(all.insert(c.id));}
-            assert_eq!(b.plan,d.building(&m,[i;32]).unwrap().plan);
+            assert_eq!(b.plan.history, [(i + 20); 32]);
+            assert_eq!(b.collision_bounds().count(), b.plan.components.len());
+            assert!(b.plan.rooms.len() >= 3 && !b.plan.portals.is_empty());
+            for c in &b.plan.components {
+                assert!(all.insert(c.id));
+            }
+            assert_eq!(b.plan, d.building(&m, [i; 32]).unwrap().plan);
         }
     }
     #[test]
     fn rejects_overlap_missing_lineage_and_disconnected_road() {
-        let (m,lots,roads,events)=data();
-        let mut bad=lots.clone();
-        bad[1].footprint=bad[0].footprint;
-        bad[1].entrance=bad[0].entrance;
-        bad[1].natural_anchor=bad[0].natural_anchor;
-        bad[1].approach=bad[0].approach.clone();
-        assert!(District::new(&m,6,bad,roads.clone(),&events).is_err());
-        assert!(District::new(&m,6,lots.clone(),roads.clone(),&BTreeSet::new()).is_err());
-        let mut broken=roads.clone();
-        broken.push(Street{id:[81;32],points:vec![vec3([90000,100,0]),vec3([91000,100,0])]});
-        assert!(District::new(&m,6,lots,broken,&events).is_err());
+        let (m, lots, roads, events) = data();
+        let mut bad = lots.clone();
+        bad[1].footprint = bad[0].footprint;
+        bad[1].entrance = bad[0].entrance;
+        bad[1].natural_anchor = bad[0].natural_anchor;
+        bad[1].approach = bad[0].approach.clone();
+        assert!(District::new(&m, 6, bad, roads.clone(), &events).is_err());
+        assert!(District::new(&m, 6, lots.clone(), roads.clone(), &BTreeSet::new()).is_err());
+        let mut broken = roads.clone();
+        broken.push(Street {
+            id: [81; 32],
+            points: vec![vec3([90000, 100, 0]), vec3([91000, 100, 0])],
+        });
+        assert!(District::new(&m, 6, lots, broken, &events).is_err());
     }
     #[test]
     fn order_and_retirement() {
-        let (m,mut lots,roads,events)=data();
-        lots[0].retirement_epoch=Some(4);
-        let a=District::new(&m,6,lots.clone(),roads.clone(),&events).unwrap();
+        let (m, mut lots, roads, events) = data();
+        lots[0].retirement_epoch = Some(4);
+        let a = District::new(&m, 6, lots.clone(), roads.clone(), &events).unwrap();
         lots.reverse();
-        let b=District::new(&m,6,lots,roads,&events).unwrap();
-        assert_eq!(a.metrics(),b.metrics());
-        assert_eq!(a.metrics().lots,5);
-        assert!(a.lot([1;32]).is_none());
-        assert_eq!(a.near(0,0,30000).unwrap(),b.near(0,0,30000).unwrap());
-        assert_eq!(a.building(&m,[4;32]).unwrap().plan,b.building(&m,[4;32]).unwrap().plan);
+        let b = District::new(&m, 6, lots, roads, &events).unwrap();
+        assert_eq!(a.metrics(), b.metrics());
+        assert_eq!(a.metrics().lots, 5);
+        assert!(a.lot([1; 32]).is_none());
+        assert_eq!(a.near(0, 0, 30000).unwrap(), b.near(0, 0, 30000).unwrap());
+        assert_eq!(
+            a.building(&m, [4; 32]).unwrap().plan,
+            b.building(&m, [4; 32]).unwrap().plan
+        );
     }
 }

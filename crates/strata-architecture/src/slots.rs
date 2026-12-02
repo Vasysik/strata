@@ -125,6 +125,23 @@ pub fn slot(stage: Stage, label: &str) -> Result<u64, &'static str> {
     }
 }
 
+/// Provisional successor slot registry. Frozen C1 slot function stays strict.
+pub(crate) fn candidate_slot(stage: Stage, label: &str) -> Result<u64, &'static str> {
+    match stage {
+        Stage::Component | Stage::Room => label_slot_limit(label, 16),
+        Stage::Portal => {
+            let (a, b) = label.split_once("->").ok_or("portal endpoints")?;
+            let a = label_slot_limit(a, 16)?;
+            let b = label_slot_limit(b, 16)?;
+            if a as u32 != 0 || b as u32 != 0 || a == b {
+                return Err("portal endpoint slot");
+            }
+            Ok(a | (b >> 32))
+        }
+        _ => slot(stage, label),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,22 +193,5 @@ mod tests {
                 "101/section/0/floor/0/hall->101/section/0/floor/0/right-front"
             )
         );
-    }
-}
-
-/// Provisional successor slot registry. Frozen C1 slot function stays strict.
-pub(crate) fn candidate_slot(stage: Stage, label: &str) -> Result<u64, &'static str> {
-    match stage {
-        Stage::Component | Stage::Room => label_slot_limit(label, 16),
-        Stage::Portal => {
-            let (a, b) = label.split_once("->").ok_or("portal endpoints")?;
-            let a = label_slot_limit(a, 16)?;
-            let b = label_slot_limit(b, 16)?;
-            if a as u32 != 0 || b as u32 != 0 || a == b {
-                return Err("portal endpoint slot");
-            }
-            Ok(a | (b >> 32))
-        }
-        _ => slot(stage, label),
     }
 }
