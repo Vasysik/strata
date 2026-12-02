@@ -77,7 +77,10 @@ fn plan(
 ) -> Result<(DevelopmentPlan, PlanInput)> {
     let dev = DevelopmentPlan::decode(bytes, ctx).map_err(|_| "DEV plan decode")?;
     let geometry = DevelopmentGeometry::new(ctx, &dev).map_err(|_| "DEV plan hash")?;
-    need(geometry.source_hash() == expected, "DEV plan source mismatch")?;
+    need(
+        geometry.source_hash() == expected,
+        "DEV plan source mismatch",
+    )?;
     let p = &dev.plan;
     let count = r.count(remaining)?;
     need(count == p.components.len(), "incomplete collider closure")?;
@@ -90,7 +93,10 @@ fn plan(
             .decode_collider(raw)
             .map_err(|_| "DEV collider decode or source binding")?;
         need(
-            geometry.collider_hash(&c).map_err(|_| "DEV collider hash")? == hash,
+            geometry
+                .collider_hash(&c)
+                .map_err(|_| "DEV collider hash")?
+                == hash,
             "DEV collider record digest mismatch",
         )?;
         need(
@@ -167,7 +173,10 @@ pub fn project(raw: &[u8]) -> Result<(Id, DistrictInput)> {
     // Descriptor layout is A01's fixed 8-byte magic + original 160-byte manifest.
     // Decode the original source manifest without modifying its bytes.
     let source = Manifest::decode(&descriptor[8..168]).map_err(|_| "source manifest")?;
-    need(source.world_id().bytes() == source_world, "source manifest identity")?;
+    need(
+        source.world_id().bytes() == source_world,
+        "source manifest identity",
+    )?;
     let revision = r.u32()?;
     need(revision != 0, "revision")?;
     let frame = Frame {
@@ -238,7 +247,10 @@ pub fn project(raw: &[u8]) -> Result<(Id, DistrictInput)> {
             },
         });
     }
-    need(!tiles.is_empty() && r.0.is_empty(), "missing tiles or trailing bytes")?;
+    need(
+        !tiles.is_empty() && r.0.is_empty(),
+        "missing tiles or trailing bytes",
+    )?;
     tiles.sort_by_key(|t| t.tile.chunk);
     Ok((
         source_world,
