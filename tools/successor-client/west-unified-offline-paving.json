@@ -12,6 +12,8 @@
     "entries": [
       "export_dev_rational_street"
     ],
-    "tables": []
+    "tables": [
+      "agc2-cluster-index.json"
+    ]
   }
 }

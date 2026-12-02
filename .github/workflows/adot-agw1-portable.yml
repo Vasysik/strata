@@ -195,6 +195,7 @@ jobs:
           sha256sum evidence/STRATA-AGW1-local-dev.zip | tee evidence/portable-sha256.txt
           unzip -q evidence/STRATA-AGW1-local-dev.zip -d extracted
           python3 -c 'import zipfile; a=zipfile.ZipFile("previous/STRATA-HEN3-local-dev.zip"); b=zipfile.ZipFile("evidence/STRATA-AGW1-local-dev.zip"); names=[x for x in a.namelist() if not x.endswith("/")]; assert all(a.read(x)==b.read("STRATA-AGW1-local-dev/"+x) for x in names); print(len(names),"unchanged prior files")'
+          python3 -B -c 'import runpy; x=runpy.run_path("extracted/STRATA-AGW1-local-dev/unified/START_UNIFIED.py"); x["verify"](); m=x["generated_assets"](); [m(n) for n in x["ROLES"]]; print("All 7 exact producer responses independently matched from extracted archive before real cold process")'
           python3 -u extracted/STRATA-AGW1-local-dev/START.py --qa > evidence/portable.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
