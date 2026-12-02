@@ -27,11 +27,20 @@ assert not any(overlap(a,b) for i,a in enumerate(polys) for b in polys[i+1:]),"l
 peak=[r for r in frames if r[2]=="5"]
 housed=sum(int(r[4]) for r in peak);capacity=sum(int(r[5]) for r in peak)
 assert all(int(r[4])<=min(int(r[3]),int(r[5])) for r in frames)
+assert sum(int(r[3]) for r in peak)==int(header[5])
+economic={(r[1],int(r[2])):r for r in rows if r[0]=="E"}
+for (district,epoch),r in economic.items():
+    if epoch:
+        previous=economic[district,epoch-1]
+        assert int(previous[8])==int(r[7])+int(r[8]),"ore balance"
+        assert int(r[10])<=min(int(r[3]),int(r[9]),20000),"economic demand bound"
+if header[7]=="economy":
+    assert all(int(r[3])==int(economic[r[1],int(r[2])][10]) for r in frames),"economic frame mismatch"
 footprint=sum(polygon_area(poly) for poly in polys)/10000
 routes=[r for r in rows if r[0]=="R"]
 metrics={"scope":"actual natural-terrain and organic urban planning producer, NOT geometry or playable game",
          "nature_context":header[1],"planning_context":header[2],"region":[int(header[3]),int(header[4])],
-         "scenario_peak_demand":int(header[5]),"peak_housed":housed,"unmet_peak_demand":int(header[5])-housed,
+         "demand_mode":header[7],"source_tile_commitment":header[8],"scenario_peak_demand":int(header[5]),"peak_housed":housed,"unmet_peak_demand":int(header[5])-housed,
          "housing_capacity":capacity,"districts_with_sites":len(districts),"lots":len(lots),"streets":len(street),
          "lot_area_m2":footprint,"diagonal_streets":sum((lambda q:q[0][0]!=q[1][0] and q[0][1]!=q[1][1])(points(r[5])) for r in street.values()),
          "proposed_roads":sum(r[3]=="ROAD_PROPOSED" for r in routes),"checked_curved_road_bends":sum(int(r[4]) for r in routes if r[3]=="ROAD_PROPOSED"),
