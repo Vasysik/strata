@@ -35,7 +35,7 @@ const INDEX_SHA: &str = include_str!("cluster-index.sha256");
 const CLUSTER: &str = "7faa2b3310cbade4df9748b711f11c08185b7b3fa670727344b0b541868b3119";
 const TERRAIN_RECEIPT: &str = "b395c2ed172015eb1a3f74cff2d4603d430a189171806cd3ab050d97342d5896";
 const DEN: i64 = 1_000_000;
-const MAX_WINDOW_PRISMS: usize = 4_800;
+const MAX_WINDOW_PRISMS: usize = 3_600;
 
 #[derive(Clone, Copy)]
 struct Window { west: i64 }
@@ -45,15 +45,19 @@ impl Window {
         if !(-11..=-9).contains(&west) {return Err("unadmitted AGC2 window");}
         Ok(Self{west})
     }
-    fn bounds(&self)->[i64;4] {[
-        self.west*10_000*DEN,40_000*DEN,(self.west+2)*10_000*DEN,60_000*DEN,
-    ]}
+    fn bounds(&self)->[i64;4] {
+        // Terrain closure is four tiles, while physical activation is a
+        // smaller rectangle. The overlaps are respectively 30m and 20m.
+        let east=match self.west {-11=>-97_000,-10=>-88_000,_=>-70_000};
+        [self.west*10_000*DEN,40_000*DEN,east*DEN,60_000*DEN]
+    }
     fn contains_tile(&self,[x,z]:[i64;2])->bool {
         (self.west..self.west+2).contains(&x) && [4,5].contains(&z)
     }
     fn contains_pose(&self,V(x,_,z):V)->bool {
-        let w=self.west as f64*100.;
-        (w+0.35..=w+200.-0.35).contains(&x) && (400.35..=599.65).contains(&z)
+        let b=self.bounds();
+        (b[0] as f64/100_000_000.+0.35..=b[2] as f64/100_000_000.-0.35).contains(&x)
+            && (400.35..=599.65).contains(&z)
     }
     fn intersects(&self,b:[i64;4])->bool {
         let a=self.bounds();
