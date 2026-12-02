@@ -1,0 +1,49 @@
+name: STRATA exact HEN3 installed game framing
+on:
+  push:
+    branches: [work/adot-a10-hen3-photo-replay]
+    paths: [.github/workflows/adot-hen3-photo-replay.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  photos:
+    if: github.repository == 'Vasysik/strata' && github.ref == 'refs/heads/work/adot-a10-hen3-photo-replay'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Replay actual delivered archive with ordinary door and camera input
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15660958445/zip" > outer.zip
+          echo "44539a804f0b4a74d0d5ee6eb368f84703938259ef0f69cf78e4b28e7c59aa85  outer.zip" | sha256sum -c
+          unzip -q outer.zip 'STRATA-HEN3-local-dev.zip'
+          echo "6ca490ab628265c4d20de385ea3cc9c6b0d64a30d33eeff52373d1871a51dbbf  STRATA-HEN3-local-dev.zip" | sha256sum -c
+          unzip -q STRATA-HEN3-local-dev.zip
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps firefox
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          python3 -u STRATA-HEN3-local-dev/START.py --qa > evidence/server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..220}; do grep -q '^HILLSIDE_BASE=' evidence/server.log && break; kill -0 "$pid"; sleep .1; done
+          u="$(sed -n 's/^FRONT_BASE=//p' evidence/server.log)"
+          test -n "$u"
+          xvfb-run -a -s '-screen 0 1600x1000x24' python3 tools/successor-client/historical-route-photos.py "$u" evidence/photos --browser firefox
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verified-hen3-route-photos
+          path: evidence
+          retention-days: 7
