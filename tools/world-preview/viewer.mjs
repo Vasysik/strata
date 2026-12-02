@@ -4,7 +4,7 @@ const fetchBytes=async p=>{let r=await fetch(p);if(!r.ok)throw Error(p+" HTTP "+
 const info=await fetch("preview.json").then(r=>{if(!r.ok)throw Error("preview metadata");return r.json();});
 const world=info.worldId, O=info.origin;
 const localCenter=[(info.footprint[0][0]+info.footprint[1][0])/2,1200,(info.footprint[0][2]+info.footprint[1][2])/2];
-let focus=localCenter.slice(),radius=4400,az=-.92,elevation=.37,renderer,drag=null,stairOnly=false;
+let focus=localCenter.slice(),radius=3500,az=-.92,elevation=.30,renderer,drag=null,stairOnly=false;
 const rangeMap=new Map();
 const key=b=>b.sourceHash+":"+b.origin.map(String).join(",");
 function floor(){return $("floor").value==="all"?null:Number($("floor").value);}
@@ -36,8 +36,8 @@ function camera(){
 function updateCamera(){renderer?.setCamera(camera());}
 function preset(angle){
  let f=floor();focus=localCenter.slice();az=angle;
- if(f===null){radius=4400;elevation=.37;}
- else{focus[1]=f*270+80;radius=2100;elevation=1.0;}
+ if(f===null){radius=3500;elevation=.30;}
+ else{focus[1]=f*270+80;radius=1750;elevation=1.0;}
  updateCamera();
 }
 function updatePortals(){
@@ -71,7 +71,7 @@ try{
  ranges();updatePortals();$("identity").textContent=world+"\n"+info.planHash;$("route").textContent=info.routeStatus;
  const records=await Promise.all(info.records.map(async r=>({...r,bytes:await fetchBytes(r.path)})));
  const scene={worldId:world,manifest:await fetchBytes("building/manifest.bin"),records,atlas:{worldId:world,sourceHash:info.planHash,row:0,albedo:await fetchBytes("neutral.rgba"),roughness:await fetchBytes("neutral.r8"),...info.atlas}};
- renderer=await createRenderer($("view"),{fixture:false,backend:"webgl",cull:false,wasmUrl:"./strata_a02.wasm",scene,camera:camera(),previewRanges:c=>rangeMap.get(key(c))??[],onPreviewMatrix:markerOverlay,onFrame:s=>{$("status").textContent=s.backend+" · "+s.triangles.toLocaleString("ru-RU")+" треугольников · "+s.drawCalls+" draw calls · диагностическая камера";}});
+ renderer=await createRenderer($("view"),{fixture:false,backend:"webgl",cull:false,previewSky:.24,wasmUrl:"./strata_a02.wasm",scene,camera:camera(),previewRanges:c=>rangeMap.get(key(c))??[],onPreviewMatrix:markerOverlay,onFrame:s=>{$("status").textContent=s.backend+" · "+s.triangles.toLocaleString("ru-RU")+" треугольников · "+s.drawCalls+" draw calls · диагностическая камера";}});
  const audit=await renderer.auditGpu();
  const expected=new Map(info.batches.map(b=>[key(b),b]));
  if(audit.worldId!==world||audit.batches.length!==6||audit.sourceCatalog.planHash!==info.planHash||Object.keys(audit.sourceCatalog.tileHashes).length!==4||!Object.entries(info.terrain).every(([k,h])=>audit.sourceCatalog.tileHashes[k]===h))throw Error("GPU source catalog mismatch");
@@ -83,7 +83,10 @@ try{
  $("floor").onchange=applyFloor;for(const id of ["walls","ground"])$(id).onchange=ranges;
  $("whole").onclick=()=>{$("floor").value="all";applyFloor();};$("reset").onclick=()=>preset(-.92);
  for(const [id,a] of [["front",-Math.PI/2],["back",Math.PI/2],["left",0],["right",Math.PI]])$(id).onclick=()=>preset(a);
- $("stairs").onclick=()=>{stairOnly=!stairOnly;$("walls").checked=stairOnly;$("ground").checked=!stairOnly;ranges();};
+ $("stairs").onclick=()=>{stairOnly=!stairOnly;$("walls").checked=stairOnly||floor()!==null;$("ground").checked=!stairOnly&&floor()===null;
+ if(stairOnly){$("portals").checked=false;$("portal").value="";$("portal-info").textContent="";}
+ ranges();preset(-.92);
+};
  $("portal").onchange=()=>{let p=info.portals.find(p=>p.id===$("portal").value);if(!p)return;$("portals").checked=true;focus=p.min.map((x,i)=>(x+p.max[i])/2);radius=650;elevation=.55;updateCamera();$("portal-info").textContent="ID "+p.id+" · "+(p.blocked?"закрыт":"открыт")+" · "+p.waypoints.length+" точек";};
  window.PREVIEW={ready:true,audit,stats:()=>renderer.getStats(),camera:()=>camera(),visible:()=>[...rangeMap.values()].flat().reduce((s,r)=>s+r[1],0),gpu:()=>renderer.auditGpu()};
 }catch(e){$("error").textContent=String(e);window.PREVIEW={ready:false,error:String(e)};throw e;}

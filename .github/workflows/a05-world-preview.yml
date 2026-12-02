@@ -19,10 +19,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          mkdir -p inputs
-          gh api repos/Vasysik/strata/actions/artifacts/15550447795/zip > inputs/world.zip
-          gh api repos/Vasysik/strata/actions/artifacts/15551618915/zip > inputs/route.zip
-          gh api repos/Vasysik/strata/actions/artifacts/15544121212/zip > inputs/render.zip
+          bash tools/world-preview/fetch_inputs.sh inputs
       - name: Assemble actual world preview; no generation
         run: |
           python3 tools/world-preview/stage.py inputs site/preview/004

@@ -23,7 +23,12 @@ def archive(root,name):
     assert all(not Path(n).is_absolute() and ".." not in Path(n).parts for n in z.namelist())
     return z
 def main():
-    root,out=map(Path,sys.argv[1:]);out.mkdir(parents=True,exist_ok=False)
+    root,out=map(lambda p:Path(p).resolve(),sys.argv[1:])
+    assert out.parts[-2:]==("preview","004"),"preview publication path"
+    site=out.parent.parent
+    assert not any(p.is_symlink() for p in site.rglob("*"))
+    before={p.relative_to(site).as_posix():sha(p.read_bytes()) for p in site.rglob("*") if p.is_file()}
+    out.mkdir(parents=True,exist_ok=False)
     w=archive(root,"world");route=archive(root,"route");render=archive(root,"render")
     hashes=json.loads(w.read("hashes.json"));assert len(hashes)==220
     for name,h in hashes.items():assert sha(w.read(name))==h,name
@@ -97,9 +102,11 @@ def main():
     assert original.count(a)==1;patched=original.replace(a,b)
     a='options.onFrame?.(state);';assert patched.count(a)==1
     patched=patched.replace(a,'options.onPreviewMatrix?.(matrix,anchor);'+a)
+    a='sky=wasm.sky_gray();';assert patched.count(a)==1
+    patched=patched.replace(a,'sky=options.previewSky??wasm.sky_gray();')
     (out/"renderer.js").write_text(patched)
     # Diagnostic flat palette, NOT A06.
-    colors=[(190,193,188),(126,137,139),(108,112,112),(162,153,132),(156,164,169),(210,206,190)]
+    colors=[(214,211,201),(109,117,116),(94,103,103),(160,133,103),(160,174,175),(215,205,185)]
     rgba=bytes(v for y in range(204) for x in range(408) for v in (*colors[min(x//68,5)],255))
     rough=bytes([110])*(408*204)
     (out/"neutral.rgba").write_bytes(rgba);(out/"neutral.r8").write_bytes(rough)
@@ -110,5 +117,8 @@ def main():
     for name in ["index.html","viewer.mjs"]:shutil.copyfile(HERE/name,out/name)
     dump(out/"package.json",{"scope":"world preview 004, inspection camera only","worldId":WORLD,"planHash":PLAN,
          "files":{p.relative_to(out).as_posix():sha(p.read_bytes()) for p in sorted(out.rglob("*")) if p.is_file()}})
+    after={p.relative_to(site).as_posix():sha(p.read_bytes()) for p in site.rglob("*") if p.is_file() and out not in p.parents}
+    assert before==after,"legacy root or existing catalog changed"
     print("verified 220 archive hashes; 1196 components, 115 portals, six canonical batches, four tiles; no generation")
+    print("preserved",len(before),"existing site files byte-for-byte")
 if __name__=="__main__":main()

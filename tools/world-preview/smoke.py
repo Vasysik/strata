@@ -5,12 +5,13 @@ from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
 from functools import partial
 from playwright.sync_api import sync_playwright
 root,out=map(Path,sys.argv[1:]);root=root.resolve();out.mkdir(parents=True,exist_ok=True)
-pkg=root/"preview/004"
+prefix="strata/" if (root/"strata/preview/004").is_dir() else ""
+pkg=root/prefix/"preview/004"
 receipt=json.loads((pkg/"package.json").read_text())
 for name,h in receipt["files"].items():assert hashlib.sha256((pkg/name).read_bytes()).hexdigest()==h,name
 server=ThreadingHTTPServer(("127.0.0.1",0),partial(SimpleHTTPRequestHandler,directory=str(root)))
 threading.Thread(target=server.serve_forever,daemon=True).start()
-url=f"http://127.0.0.1:{server.server_port}/preview/004/"
+url=f"http://127.0.0.1:{server.server_port}/{prefix}preview/004/"
 try:
  with sync_playwright() as pw:
   for name in ["chromium","firefox"]:
@@ -25,6 +26,14 @@ try:
    p.mouse.move(box["x"]+300,box["y"]+220);p.mouse.down();p.mouse.move(box["x"]+440,box["y"]+260,steps=6);p.mouse.up()
    p.wait_for_function("JSON.stringify(PREVIEW.camera())!=="+json.dumps(json.dumps(cam,separators=(",",":"))))
    p.click("#front");p.wait_for_timeout(300);p.screenshot(path=str(out/(name+"-entrance.png")))
+   for facade in ["back","left","right"]:
+    p.click("#"+facade);p.wait_for_timeout(100)
+   p.click("#reset")
+   p.mouse.move(box["x"]+300,box["y"]+220);zoom=p.evaluate("PREVIEW.camera()");p.mouse.wheel(0,-120)
+   p.wait_for_function("JSON.stringify(PREVIEW.camera())!=="+json.dumps(json.dumps(zoom,separators=(",",":"))))
+   for level in range(-1,10):
+    p.select_option("#floor",str(level));p.wait_for_function("PREVIEW.visible()>0")
+    assert p.locator("#floorplan").get_attribute("src").endswith("floor-"+str(level)+".svg")
    p.select_option("#floor","1");p.wait_for_function("PREVIEW.stats().triangles>0 && PREVIEW.stats().triangles<16120")
    assert p.locator("#walls").is_checked() and not p.locator("#ground").is_checked()
    p.screenshot(path=str(out/(name+"-interior.png")))
@@ -37,9 +46,9 @@ try:
    audit=p.evaluate("PREVIEW.gpu()");assert audit==p.evaluate("PREVIEW.audit"),"GPU bytes changed in inspection"
    assert not errors,errors
    (out/(name+"-gpu.json")).write_text(json.dumps(audit,indent=2))
-   p.goto(url+"terrain/");p.wait_for_function("document.querySelector('#status').textContent.length>0");p.wait_for_timeout(500);p.screenshot(path=str(out/(name+"-terrain.png")))
-   p.goto(url+"terrain/engineering.html");p.wait_for_timeout(500);p.screenshot(path=str(out/(name+"-engineering.png")))
-   p.goto(url+"history/");p.wait_for_timeout(500);p.screenshot(path=str(out/(name+"-history.png")))
+   p.goto(url+"terrain/");p.wait_for_function("document.body.dataset.ready==='true'");p.select_option("#layer","water");p.select_option("#layer","height");p.screenshot(path=str(out/(name+"-terrain.png")))
+   p.goto(url+"terrain/engineering.html");p.wait_for_function("document.body.dataset.ready==='true'");p.select_option("#layer","surface");p.select_option("#layer","delta");p.screenshot(path=str(out/(name+"-engineering.png")))
+   p.goto(url+"history/");p.wait_for_function("document.querySelectorAll('#eras button').length===7");p.click("#s1-parcel");p.wait_for_function("document.querySelector('#epoch').value==='6'");p.screenshot(path=str(out/(name+"-history.png"))
    assert not errors,errors
    browser.close()
    print(name,"PASS: exact GPU audit, camera, facade, floor, walls, portals, stairs, terrain/history")
