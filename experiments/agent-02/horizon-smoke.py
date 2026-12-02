@@ -41,7 +41,7 @@ def main():
      page.wait_for_timeout(250)
      s=snap();page.screenshot(path=str(out/f"{name}.png"));shots.append(dict(name=name,feet=s["feet"],view=s["view"],engine=s["engine"]))
     capture("street-north")
-    for i in range(1,8):
+    for i in range(1,16):
      before=snap()["view"]["yaw"];page.mouse.move(x,y);page.mouse.down()
      try:page.mouse.move(x+150,y,steps=6);page.wait_for_function("(v)=>Math.abs(STRATA_S1_QA().view.yaw-v)>0.01",arg=before,timeout=5000)
      finally:page.mouse.up()
@@ -51,6 +51,7 @@ def main():
     final=snap();assert final["engine"]["recoveries"]==final["engine"]["droppedEvents"]=="0"
     if not a.baseline:
      assert max(len(s["engine"]["horizon"]["frame"]["visibleFarPlans"]) for s in shots)>=3,shots
+     assert len({h for s in shots for h in s['engine']['horizon']['frame']['visibleFarPlans']})>=10,'Citywide view did not expose actual far plans'
      assert all(s["engine"]["horizon"]["frame"]["resident"]<=240 for s in shots)
      # Actual resident GPU audit remains separate from collision proof.
      assert all(m["kind"]!=4 or m["meshHash"] in {m["hash"] for p in catalog["plans"].values() for m in p["meshes"]} for m in near["batches"])

@@ -71,7 +71,7 @@ jobs:
           name: a10-actual-city-playable-092cc7ec852f0d2ed19b0b22f22dd51ddc409e7d
           github-token: ${{ github.token }}
           path: base
-      - name: Real game visual and full A10 route regression
+      - name: Real game physical-camera visual comparison
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           MOZ_WEBRENDER: '1'
@@ -83,6 +83,20 @@ jobs:
           sudo apt-get install -y xvfb xauth libgl1-mesa-dri
           xvfb-run -a -s "-screen 0 1600x1000x24" python "$a/horizon-smoke.py" base evidence/baseline --browser ${{ matrix.browser }} --baseline
           xvfb-run -a -s "-screen 0 1600x1000x24" python "$a/horizon-smoke.py" city evidence/horizon --browser ${{ matrix.browser }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a02-horizon-visual-${{ matrix.browser }}-${{ github.sha }}
+          path: |
+            evidence/baseline
+            evidence/horizon
+          if-no-files-found: warn
+      - name: Original A10 full physical route
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
+        run: |
+          set -euxo pipefail
           xvfb-run -a -s "-screen 0 1600x1000x24" python a10/experiments/agent-10/city-smoke.py city evidence/route --browser ${{ matrix.browser }}
       - uses: actions/upload-artifact@v4
         if: always()
