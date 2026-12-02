@@ -5,7 +5,7 @@ Package: actual Windows-launch fix ZIP SHA-256
 Windows Actions artifact 15665667536 from run 46993471840. No delivered
 asset was changed. Primary A/B on Chromium 158 headless, WebGL2 ANGLE Vulkan
 SwiftShader (confirmed hardware identifiers in both receipts), Linux, canvas
-internal 320×200 at Playwright viewport 1280×800. This is a CPU software
+internal 320×180 at Playwright viewport 1280×800. This is a CPU software
 graphics test, not evidence for actual Windows GPU/D3D, FPS on user's host,
 Firefox, or the separate 00A legacy launcher. Splash/load was excluded.
 Keyboard and mouse input were ordinary Playwright events; logging read only
