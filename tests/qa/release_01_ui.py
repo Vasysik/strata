@@ -145,7 +145,7 @@ def run(engine, site, out):
     finally:
         server.shutdown();server.server_close()
         report["same_site_unchanged"] = before == inventory(site)
-        report["passed"] = not report.get("failure") and report["same_site_unchanged"] and all(report["checks"].values()) and len(report["checks"]) == 9
+        report["passed"] = not report.get("failure") and report["same_site_unchanged"] and all(report["checks"].values()) and set(report["checks"]) == {"normal_boot", "no_debug_api", "offline_disclosure", "keyboard_real_map_motion", "pause_stable", "drag_changes_view_pixels", "reload_boot", "no_external_or_http_errors"}
         (out / "result.json").write_text(json.dumps(report,indent=2,ensure_ascii=False)+"\n")
         print(json.dumps(report,ensure_ascii=False))
     return report["passed"]
