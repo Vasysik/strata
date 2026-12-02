@@ -1,0 +1,85 @@
+name: A06 actual 004 all-view GPU diagnostic
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/a06-actual-004-review.yml'
+      - 'experiments/agent-06/integration/capture_all_004.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  all-views:
+    if: github.event_name != 'pull_request' || github.head_ref == 'work/a06-material-atlas'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch and verify exact already staged 004 renderer and material archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          gh api repos/Vasysik/strata/actions/artifacts/15554711146/zip > "$RUNNER_TEMP/a06-first.zip"
+          echo "26c953d65f8a52740df115c05d5cc57a7c96ba6e0c56b7f8906a7901f00ee363  $RUNNER_TEMP/a06-first.zip" | sha256sum -c
+          python - <<'PY'
+          import hashlib,json,os,pathlib,zipfile
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"a06-review-input"
+          with zipfile.ZipFile(pathlib.Path(os.environ["RUNNER_TEMP"])/"a06-first.zip") as z:
+              receipts=json.loads(z.read("hashes.json"))
+              assert len(receipts)==63 and set(z.namelist())==set(receipts)|{"hashes.json"}
+              assert all(hashlib.sha256(z.read(k)).hexdigest()==v for k,v in receipts.items())
+              for name in z.namelist():
+                  p=pathlib.PurePosixPath(name)
+                  assert not p.is_absolute() and ".." not in p.parts
+              z.extractall(root)
+          m=json.loads((root/"materials/material-atlas.json").read_text())
+          assert m["world"]=="347321482b9cdf11462e106f343e8999c2f50c80b43db196adb5db752b96733b"
+          assert m["source_hash"]=="5196d6ca2249ca3218e3f59906842aea7898468a5e82b8b429c072c299a0b5b1"
+          assert m["albedo"]["sha256"]=="e7d79f3c0dd6214c263852108d02edd333c7d83466939719a1db496367b85070"
+          assert m["roughness"]["sha256"]=="c8f1fba2d86c0c06f8a21a2a15cef78349fe5e3d21cdf6ee4cb783990710f82c"
+          assert json.loads((root/"materials-receipt.json").read_text())["repeatEqual"]
+          source=json.loads((root/"source-verification.json").read_text())["files"]
+          validator=pathlib.Path("experiments/agent-06/integration/gpu_evidence.py")
+          assert hashlib.sha256(validator.read_bytes()).hexdigest()==source[str(validator)]
+          for name in ("review-build.json","review.json","material-atlas.json"):
+              (pathlib.Path("evidence")/name).write_bytes((root/"review"/name).read_bytes())
+          print("63/63 first evidence hashes verified; no new generation")
+          PY
+      - name: Install Chromium dependencies
+        run: |
+          python -m pip install playwright==1.51.0 pillow==11.1.0
+          python -m playwright install --with-deps chromium
+      - name: Capture all views, retain original quality failures
+        run: |
+          set -euo pipefail
+          python -m http.server 8086 --bind 127.0.0.1 --directory "$RUNNER_TEMP/a06-review-input/review" > evidence/http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in {1..30}; do curl -fsS http://127.0.0.1:8086/ >/dev/null && break; sleep 1; done
+          python -u experiments/agent-06/integration/capture_all_004.py http://127.0.0.1:8086/ "$RUNNER_TEMP/a06-review-input/review" evidence/screens 2>&1 | tee evidence/capture.log
+      - name: Finalize hashes after capture
+        if: always()
+        run: |
+          mkdir -p evidence
+          python - <<'PY'
+          import hashlib,json,pathlib
+          root=pathlib.Path("evidence")
+          assert not any(p.is_symlink() for p in root.rglob("*"))
+          hashes={p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.rglob("*")) if p.is_file() and p.name!="hashes.json"}
+          (root/"hashes.json").write_text(json.dumps(hashes,indent=2)+"\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a06-004-all-views-${{ github.event.pull_request.head.sha || github.sha }}
+          path: evidence/
+          if-no-files-found: error
