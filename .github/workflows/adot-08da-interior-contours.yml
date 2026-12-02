@@ -1,0 +1,63 @@
+name: STRATA exact 08da interior floor and window views
+on:
+  push:
+    branches: [work/adot-a10-08da-interior-contours-proof]
+    paths: [.github/workflows/adot-08da-interior-contours.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exact-interior:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix: {browser: [firefox, chromium]}
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: client
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 4fc35b577bf25d91debc1e6e1678120d2ff34349
+          path: interiors
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Regenerate exact source contours from the previous local verified same house
+        shell: bash
+        run: |
+          mkdir -p evidence
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15665667536/zip" > windows-artifact.zip
+          echo "2b049d7a5a2ab66479ae4fb4c039f43b33be2e41f225894c3c00adf046b56ea6  windows-artifact.zip" | sha256sum -c
+          unzip -q windows-artifact.zip STRATA-AGW1-Windows-start.zip
+          echo "673df5c2922c3ecd282b8d622e1ea46cda51a45e0e30333ffe172b3b5f1d7984  STRATA-AGW1-Windows-start.zip" | sha256sum -c
+          unzip -q STRATA-AGW1-Windows-start.zip 'STRATA-AGW1-local-dev/unified/source/*'
+          src=STRATA-AGW1-local-dev/unified/source
+          python3 -B interiors/tools/metro/export_dev_08da_interior_contours.py "$src/source47.zip" "$src/assignments.tsv" "$src/historic/agc2-cluster-index.json" > line.json
+          python3 -c 'from pathlib import Path; Path("contour.json").write_bytes(Path("line.json").read_bytes().removesuffix(bytes([10])))'
+          echo "48c3df1672971ab26e6b450452985ed78a689c4782f3a793e38f5af3b2fdd906  contour.json" | sha256sum -c
+          python client/tools/successor-client/contours/stage-08da-contours.py STRATA-AGW1-Windows-start.zip contour.json proof
+      - name: Actual S1 stationary camera A/B on reached ground floor and upper kitchen, physical door controls
+        shell: bash
+        run: |
+          python -m pip install playwright==1.55.0 Pillow==11.3.0
+          python -m playwright install --with-deps "$BROWSER"
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          python -u proof/START_HISTORIC.py --qa > evidence/url 2> evidence/server.log &
+          process=$!
+          trap 'kill "$process" 2>/dev/null || true' EXIT
+          for i in {1..200}; do test -s evidence/url && break; kill -0 "$process"; sleep .15; done
+          uri="$(head -1 evidence/url)"
+          test -n "$uri"
+          xvfb-run -a -s '-screen 0 1600x1000x24' python client/tools/successor-client/contours/contour-browser-compare.py "$uri" evidence --browser "$BROWSER"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-08da-opaque-contours-${{ matrix.browser }}
+          path: evidence
+          if-no-files-found: warn
