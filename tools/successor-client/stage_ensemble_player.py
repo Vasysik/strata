@@ -48,7 +48,7 @@ def build(legacy,out,terrain,index,receipt,wasm,wasm_sha):
     stage(legacy,out)
     patch_a02(out);patch_agc2(out);stage_projection(out)
     for name in ("successor-agc2-source.mjs","successor-agc2-runtime.mjs",
-                 "successor-ensemble-source.mjs","successor-ensemble-runtime.mjs"):
+                 "successor-ensemble-source.mjs","successor-ensemble-runtime.mjs","successor-landing-trace.mjs"):
         shutil.copyfile(HERE/name,out/name)
     source=out/"successor-input";source.mkdir()
     for path,name in ((terrain,"dev-terrain.json"),(index,"agc3-ensemble-index.json"),

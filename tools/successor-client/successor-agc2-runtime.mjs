@@ -44,6 +44,11 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
  });
  const packetFor=profile?.packet??agc2Packet,expectGpu=profile?.expectedGpu??expectedClusterGpu;
  const verifyGpu=profile?.verifyGpu??verifyClusterGpuAudit;
+ const verifiedAudits=new WeakMap();
+ function auditAccepted(window,audit){
+  verifyGpu(audit,window.expected,window.catalog);
+  if(profile?.createExploration)verifiedAudits.set(window,{revision:window.revision,rawHashes:Object.freeze([...audit.sourceCatalog.rawHashes])});
+ }
  const [{instance:{exports:w}},{instance:{exports:a02}}]=await Promise.all([
   WebAssembly.instantiate(physics,{}),WebAssembly.instantiate(engine,{})]);
  const fn={};
@@ -104,7 +109,7 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
    const prep=await renderer.prepareScene(next.spec,{generation:next.revision,expectedCatalog:next.catalog,
     expectedNearCatalog:next.catalog,signal:lifetime.signal});
    try{
-    verifyGpu(prep.audit,next.expected,next.catalog);
+    auditAccepted(next,prep.audit);
     lifetime.signal.throwIfAborted();
     latest=next;
    }catch(e){try{renderer.abortScene(next.revision);}catch{}throw e;}
@@ -152,7 +157,7 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
    renderer=await createRenderer(canvas,{wasmUrl:engineURL,scene:initial.spec,startPaused:true,backend:'webgl',landscape:true,
     camera:{worldId:PILOT_CONTEXT,eyeCm:[BigInt(start[0]),BigInt(start[1]+163),BigInt(start[2])],yawCd:lastYaw,pitchCd:0}});
   }finally{URL.revokeObjectURL(engineURL);}
-  verifyGpu(await renderer.auditGpu(),initial.expected,initial.catalog);
+  auditAccepted(initial,await renderer.auditGpu());
   call('commit',initial.revision);pending=false;unsealed=true;
   call('seal',initial.revision);unsealed=false;active=initial;
   read();renderer.setCamera(camera());
@@ -160,7 +165,17 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
    metadata(){return {stage,contextId:PILOT_CONTEXT,sourceWorld:PILOT_WORLD,world:PILOT_CONTEXT,
     canonicalWorld:false,manifestVerified:true,planCount:0,rawBuildingCount:initial.body.buildings.length,signedNotesAccepted:false};},
    initialView(){return {yaw:heading,pitch:0};},
-   createSuccessorExploration(){return {observe(){},history:()=>null,discovered:()=>[],canNote:()=>false,canDiscover:()=>false};},
+   createSuccessorExploration(){
+    if(profile?.createExploration)return profile.createExploration(()=>{
+     if(!active||disposed||fatal||working||latest)return null;
+     const audit=verifiedAudits.get(active);
+     if(!audit||fn.read(4)!==audit.revision||fn.read(9)!==active.west||fn.read(8)!==1)return null;
+     return {feet:feet().map(v=>Math.round(v*100)),grounded:fn.read(3)===1,recoveries:fn.read(6),
+      gpuRevision:audit.revision,physicsRevision:fn.read(4),windowWest:active.west,physicsWasmSha:profile.physicsAuthoritySha256,
+      auditedRawHashes:audit.rawHashes,contactRawHashes:active.body.buildings.map(p=>p.sourceHash)};
+    });
+    return {observe(){},history:()=>null,discovered:()=>[],canNote:()=>false,canDiscover:()=>false};
+   },
    advance(sample){
     if(fatal)throw fatal;
     need(!paused,'AGC2 paused movement');
