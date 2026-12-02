@@ -47,7 +47,11 @@ with sync_playwright() as pw:
   for _ in range(8):
    p=snap();px,_,pz=p['feet'];dx=x-px;dz=z-pz;l=math.hypot(dx,dz)
    if l<=tol:
-    assert p['engine']['recoveries']=='0' and p['engine']['grounded'],(phase,p)
+    assert p['engine']['recoveries']=='0',(phase,p['feet'],p['engine']['recoveries'])
+    if not p['engine']['grounded']:
+     # Stair descent can reach X/Z for a witness one gravity tick before support.
+     page.wait_for_function("STRATA_S1_QA().engine.grounded || !!document.querySelector('#error').textContent",polling='raf',timeout=3000)
+     continue
     steps.append({'phase':phase,'expect':[x,z],'actual':p['feet'],'window':p['engine']['windowWest'],'tick':p['tick']})
     return p
    orient(math.atan2(dx,-dz))
