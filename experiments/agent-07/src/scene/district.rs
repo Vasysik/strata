@@ -291,8 +291,7 @@ impl Scene {
         if !coverage.covers(self.frame, p, p, HALO)
             || !world.free(p, self.player.height)
             || (self.player.grounded()
-                && self.player.contact_material(world)
-                    != self.player.contact_material(&self.world))
+                && self.player.contact_material(world) != self.player.contact_material(&self.world))
         {
             return Err(Error::Bounds);
         }
