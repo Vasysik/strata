@@ -7,8 +7,10 @@ import json
 import math
 import shutil
 import struct
+import sys
 from pathlib import Path
 import numpy as np
+sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
 from acoustics import MATERIALS
 
 HERE=Path(__file__).resolve().parent
@@ -143,7 +145,7 @@ def renderer_patch(p):
   base*=mix(.60,1.,smoothstep(.004,.016,min(seam.x,seam.y)));
  }
  if(art>.5&&ground>.5){
-  float macro=sin(surfacePos.x*.23)*sin(surfacePos.z*.19);
+  float macro=sin(surfacePos.x*0.2094395102)*sin(surfacePos.z*0.1570796327);
   base*=.91+.14*(macro*.5+.5);
  }
  vec3 linear=mix(base*light*(1.-.1*rough),decodeSrgb(vec3(sky)),f);''')
@@ -156,7 +158,7 @@ def renderer_patch(p):
    // Integer modulo for exact negative global origins. 120m phase aligns 12/4/3m periods.
    const phaseV=cityArt&&c.origin?c.origin.map(v=>Number((v%12000n+12000n)%12000n)*.01):c.origin?worldUvPhase(c.origin):[0,0,0];
    gl.uniformMatrix4fv(vp,false,c.matrix);gl.uniform3fv(phase,phaseV);gl.drawArrays(gl.TRIANGLES,c.first,c.count);''')
-    s=replace(s,'sky=wasm.sky_gray();','sky=cityArt?.contextId?.length===64?.66:wasm.sky_gray();')
+    s=replace(s,'sky=wasm.sky_gray();','sky=cityArt ? .66 : wasm.sky_gray();')
     p.write_text(s)
 
 def stage(original,a05,out):
