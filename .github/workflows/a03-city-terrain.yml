@@ -46,6 +46,12 @@ jobs:
         run: |
           cargo run --locked --release -p strata-terrain --example city_stream -- producer site | tee evidence/pack.log
           python3 experiments/agent-03/city-stream/stage.py catalog site producer records.mjs
+      - name: Audit actual chronological city against natural terrain
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/Vasysik/strata/actions/artifacts/15557725673/zip > city.zip
+          python3 experiments/agent-03/city-stream/city-support.py producer.zip city.zip site/city-support | tee evidence/city-support.log
           git diff --exit-code -- Cargo.lock crates/strata-terrain/src
       - name: Build exact common A01 runtime for consumer integration
         run: |
