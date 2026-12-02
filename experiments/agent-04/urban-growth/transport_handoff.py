@@ -161,7 +161,7 @@ def main(root, out):
     zips, counts = {}, {}
     for k in PINS:
         zips[k], counts[k] = archive(root,k)
-    c,e,s,t,r = (zips[k] for k in PINS)
+    c,e,s,t,r = (zips[k] for k in ("city","engineering","selected","transport","runtime"))
     raw = c.read("city.json")
     require(sha(raw)==CITY and c.read("choose-fmt.log")==b"" and c.read("designs.tsv")==c.read("repeat.tsv"), "strict city")
     city = json.loads(raw)
