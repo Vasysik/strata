@@ -38,6 +38,8 @@ pub struct Lot {
     pub construction_epoch: u32,
     pub retirement_epoch: Option<u32>,
     pub brief: design::Brief,
+    /// Detailed historical use; service briefs may retain the upstream Workshop/Warehouse area policy.
+    pub program: design::Purpose,
     pub design: design::Design,
     pub footprint: Aabb,
     pub entrance: Vec3,
@@ -220,6 +222,13 @@ impl District {
             if !road.points.contains(&lot.approach[0]) || lot.approach.last() != Some(&lot.entrance)
             {
                 return Err("approach not connected to road and entrance".into());
+            }
+            if lot.program != lot.brief.purpose
+                && !matches!((lot.program, lot.brief.purpose),
+                    (design::Purpose::Heating, design::Purpose::Workshop)
+                    | (design::Purpose::Substation, design::Purpose::Warehouse))
+            {
+                return Err("historical use/brief mismatch".into());
             }
             if design::choose(lot.footprint, lot.entrance, &lot.brief)? != lot.design {
                 return Err("design does not match causal brief".into());
@@ -458,25 +467,42 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
         sections: l.design.sections,
         width: l.design.width_cm,
     };
-    let mut p = match l.design.kind {
-        Kind::Industrial
-            if matches!(
-                l.brief.purpose,
-                design::Purpose::Heating | design::Purpose::Substation
-            ) =>
-        {
-            panel::generate_utility(
+    let mut p = match l.program {
+        design::Purpose::School | design::Purpose::Clinic => {
+            panel::generate_public_program(site, l.design.depth_cm, l.program)
+        }
+        design::Purpose::Heating | design::Purpose::Substation => {
+            // Keep the accepted footprint, approach and height; the detailed
+            // use is supplied by A04, not inferred from a random seed.
+            panel::generate_service_program(site, l.design.depth_cm, l.program)
+        }
+        design::Purpose::Workshop | design::Purpose::Warehouse => {
+            panel::generate_industrial_program(
                 site,
                 l.design.depth_cm,
-                l.brief.purpose == design::Purpose::Heating,
+                l.program,
+                l.brief.technology == design::Technology::AdvancedFrame
+                    && l.brief.max_height_cm >= 565,
             )
         }
-        Kind::Civic | Kind::Industrial => {
-            panel::generate_hall(site, l.design.depth_cm, l.design.kind == Kind::Industrial)
-        }
-        Kind::Worker => panel::generate_worker(site),
-        _ => panel::generate_levels(site, i32::from(l.design.floors), false),
+        _ => match l.design.kind {
+            Kind::Civic | Kind::Industrial => {
+                panel::generate_hall(site, l.design.depth_cm, l.design.kind == Kind::Industrial)
+            }
+            Kind::Worker => panel::generate_worker(site),
+            _ => panel::generate_levels(site, i32::from(l.design.floors), false),
+        },
     }?;
+    if l.program != design::Purpose::Housing {
+        let area: u64 = p.rooms.iter().filter(|r| r.kind != "circulation")
+            .map(|r| (r.bounds.max[0] - r.bounds.min[0]) as u64
+                * (r.bounds.max[1] - r.bounds.min[1]) as u64).sum();
+        let needed = u64::from(l.brief.capacity)
+            .checked_mul(l.brief.min_unit_area_cm2).ok_or("program area overflow")?;
+        if area < needed {
+            return Err(format!("functional program area {area} below historical demand {needed}"));
+        }
+    }
     // Foundation only under building footprint, no flat parcel or excavation.
     let bottom = i32::try_from((l.grade_min_cm - l.threshold_y).min(-60)).map_err(err)?;
     for s in &mut p.solids {
@@ -769,6 +795,7 @@ mod tests {
                 construction_epoch: (i + 1) as u32,
                 retirement_epoch: None,
                 brief,
+                program: purpose,
                 design,
                 footprint,
                 entrance,

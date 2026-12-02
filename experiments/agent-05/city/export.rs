@@ -540,6 +540,11 @@ fn main() -> Result<(), String> {
             construction_epoch: q.epoch,
             retirement_epoch: None,
             brief: q.brief.clone(),
+            program: match q.use_kind.as_str() {
+                "heating" => Purpose::Heating,
+                "substation" => Purpose::Substation,
+                _ => q.brief.purpose,
+            },
             design: q.design,
             footprint: q.footprint,
             entrance: q.entrance,

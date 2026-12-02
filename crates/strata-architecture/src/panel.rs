@@ -1071,6 +1071,155 @@ pub(crate) fn generate_utility(
     Ok(p)
 }
 
+/// Functional public buildings. Continuous 200cm clear corridor, four
+/// independently accessible rooms and daylight apertures in each wing.
+/// No additional footprint or floor-area budget.
+pub(crate) fn generate_public_program(
+    site: SiteFixture,
+    depth: i32,
+    purpose: crate::design::Purpose,
+) -> Result<BuildingPlan, &'static str> {
+    use crate::design::Purpose;
+    let w = site.width;
+    if site.sections != 1 || !(1200..=3000).contains(&w)
+        || !(1200..=4000).contains(&depth)
+    {
+        return Err("public program dimensions");
+    }
+    let h = 330;
+    let c = w / 2;
+    let lo = c - 105;
+    let hi = c + 105;
+    let split = depth / 2;
+    let mut p = BuildingPlan {
+        site: site.clone(), rooms: vec![], openings: vec![],
+        solids: vec![], portals: vec![], nodes: BTreeMap::new(),
+    };
+    let prefix = format!("{}/section/0/floor/0", site.parcel);
+    let id = |name: &str| format!("{prefix}/{name}");
+    let out = format!("{}/outside", site.parcel);
+    let hall = id("hall");
+    p.nodes.insert(out.clone(), [c, -400, 0]);
+    p.room(hall.clone(), "circulation", bounds(lo + 5, 5, 0, hi - 5, depth - 5, h));
+    p.solid(id("core-slab"), "concrete", bounds(0, 0, -15, w, depth, 0));
+    p.solid(format!("{}/section/0/footing", site.parcel), "concrete",
+        bounds(0, 0, -60, w, depth, -15));
+    p.solid(format!("{}/approach-slab", site.parcel), "concrete",
+        bounds(c - 150, -400, -15, c + 150, 0, 0));
+    let entry = p.wall_height(&id("core-front"), (0, 0), 0, w, 0,
+        &[door(c - 100, c + 100), window(80, lo - 80), window(hi + 80, w - 80)], h);
+    p.doorway(out, hall.clone(), entry[0].clone());
+    let roles = match purpose {
+        Purpose::School => ["classroom", "classroom", "practical_classroom", "staff_and_learning"],
+        Purpose::Clinic => ["consultation", "treatment", "triage_waiting", "clinical_support"],
+        _ => return Err("public program purpose"),
+    };
+    for (i, (side, x0, x1, wall_x)) in [
+        ("left", 5, lo - 5, lo), ("right", hi + 5, w - 5, hi)
+    ].into_iter().enumerate() {
+        let front = id(&format!("{side}-front"));
+        let rear = id(&format!("{side}-rear"));
+        p.room(front.clone(), roles[i * 2], bounds(x0, 5, 0, x1, split - 5, h));
+        p.room(rear.clone(), roles[i * 2 + 1], bounds(x0, split + 5, 0, x1, depth - 5, h));
+        let f = split / 2;
+        let r = split + (depth - split) / 2;
+        let doors = p.wall_height(&id(&format!("{side}-core-wall")), (1, wall_x),
+            5, depth - 5, 0, &[door(f - 55, f + 55), door(r - 55, r + 55)], h);
+        p.doorway(hall.clone(), front, doors[0].clone());
+        p.doorway(hall.clone(), rear, doors[1].clone());
+        p.wall_height(&id(&format!("{side}-partition")), (0, split), x0, x1, 0, &[], h);
+        let x = if i == 0 { 0 } else { w };
+        // Ribbon windows are actual openings partitioned by a structural pier.
+        p.wall_height(&id(&format!("{side}-end")), (1, x), 5, depth - 5, 0,
+            &[window(80, split - 80), window(split + 80, depth - 80)], h);
+    }
+    p.wall_height(&id("core-rear"), (0, depth), 0, w, 0,
+        &[window(80, lo - 80), window(hi + 80, w - 80)], h);
+    p.solid(id("roof-core"), "concrete", bounds(-5, -5, h, w + 5, depth + 5, h + 25));
+    Ok(p)
+}
+
+/// Service program reuses the supported compact utility partition, with the
+/// actual A04 use controlling room functions. No equipment hazards simulated.
+pub(crate) fn generate_service_program(
+    site: SiteFixture,
+    depth: i32,
+    purpose: crate::design::Purpose,
+) -> Result<BuildingPlan, &'static str> {
+    use crate::design::Purpose;
+    let heating = match purpose {
+        Purpose::Heating => true,
+        Purpose::Substation => false,
+        _ => return Err("service purpose"),
+    };
+    // Existing utility grammar is limited to 2200x2000, but the currently
+    // approved service footprints are 1200x1200. For a larger future brief
+    // reject rather than silently shrink the actual facility.
+    generate_utility(site, depth, heating)
+}
+
+/// Industrial buildings retain the approved loading approach and footprint.
+/// Advanced frame permits a supported stepped roof and high-level daylight
+/// over the production volume; panel construction keeps the original roof.
+pub(crate) fn generate_industrial_program(
+    site: SiteFixture,
+    depth: i32,
+    purpose: crate::design::Purpose,
+    advanced: bool,
+) -> Result<BuildingPlan, &'static str> {
+    use crate::design::Purpose;
+    if !matches!(purpose, Purpose::Workshop | Purpose::Warehouse) {
+        return Err("industrial purpose");
+    }
+    let w = site.width;
+    let mut p = generate_hall(site, depth, true)?;
+    for r in &mut p.rooms {
+        r.kind = match (purpose, r.kind) {
+            (_, "entrance_hall") => "loading_dispatch",
+            (Purpose::Warehouse, "workshop") => "receiving_sorting",
+            (Purpose::Warehouse, "warehouse") => "bulk_storage",
+            (_, "workshop") => "production_hall",
+            (_, "warehouse") => "tool_and_material_store",
+            _ => r.kind,
+        };
+    }
+    if advanced {
+        // Front dispatch roof is lower than the high-bay production roof.
+        // Rebuild only the affected envelope walls from the same opening
+        // primitive. The cross-wall at y=450 supports the roof seam.
+        let h = 420;
+        let split = 450;
+        let prefix = format!("{}/section/0/floor/0", p.site.parcel);
+        let id = |name: &str| format!("{prefix}/{name}");
+        p.solids.retain(|s| !s.id.starts_with(&id("core-front/"))
+            && !s.id.starts_with(&id("left-end/"))
+            && !s.id.starts_with(&id("right-end/"))
+            && s.id != id("roof-core"));
+        // Front openings are regenerated with identical IDs and dimensions
+        // so the existing entrance portal remains attached to its door.
+        p.openings.retain(|o| !o.id.starts_with(&id("core-front/"))
+            && !o.id.starts_with(&id("left-end/"))
+            && !o.id.starts_with(&id("right-end/")));
+        let c = w / 2;
+        p.wall_height(&id("core-front"), (0, 0), 0, w, 0,
+            &[Hole { a: c - 150, b: c + 150, low: 0, high: 360, kind: "door" },
+              window(100, 230), window(w - 230, w - 100)], h);
+        for (side, x) in [("left", 0), ("right", w)] {
+            p.wall_height(&id(&format!("{side}-end")), (1, x), 5, split - 5, 0,
+                &[window(100, split - 100)], h);
+            let z = split + (depth - split) / 2;
+            p.wall_height(&id(&format!("{side}-rear-facade")), (1, x), split - 5, depth - 5, 0,
+                &[window(z - 100, z + 100)], 540);
+        }
+        for r in &mut p.rooms {
+            if r.kind == "loading_dispatch" { r.bounds.max[2] = h; }
+        }
+        p.solid(id("roof-left"), "concrete", bounds(-5, -5, h, w + 5, split, h + 25));
+        p.solid(id("roof-right"), "concrete", bounds(-5, split, 540, w + 5, depth + 5, 565));
+    }
+    Ok(p)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
