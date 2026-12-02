@@ -21,7 +21,7 @@ def build(a):
     out=a.output;stage(a.legacy,out)
     patch_a02(out);patch_agc2(out);stage_projection(out);patch_fixed_interior_renderer(out)
     here=Path(__file__).parent
-    for f in ('historic-entry-source.mjs','historic-entry-runtime.mjs','historic-entry-projection.mjs','successor-agc2-runtime.mjs','successor-agc2-source.mjs'):
+    for f in ('historic-entry-source.mjs','historic-entry-runtime.mjs','historic-entry-projection.mjs','successor-agc2-runtime.mjs','successor-agc2-source.mjs','successor-ensemble-source.mjs'):
         shutil.copyfile(here/f,out/f)
     sub=out/'successor-input';sub.mkdir()
     for n,p in src:shutil.copyfile(p,sub/n)

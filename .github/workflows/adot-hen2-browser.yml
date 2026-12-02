@@ -136,3 +136,5 @@ jobs:
           path: evidence
           if-no-files-found: warn
           retention-days: 7
+
+# Ship the exact shared audit helper's ES module dependency alongside the source stage.
