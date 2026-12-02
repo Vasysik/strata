@@ -71,15 +71,24 @@ function readGPU(w, length) {
     if(offset!==length)throw Error("Trailing projected bytes");
     return out;
 }
+// Tile-local 1m repeat phase: integer modulo before conversion to float.
+export function worldUvPhase(origin) {
+    return origin.map(v=>Number((v%100n+100n)%100n)*.01);
+}
 export async function projectScene(w, spec) {
     if(!spec||!Array.isArray(spec.records)||spec.records.length<1||spec.records.length>64)throw Error("Invalid scene records");
     const manifest=await verifyManifest(spec.manifest,spec.worldId);
-    if(spec.atlas?.worldId!==manifest.worldId||!spec.records.some(r=>r.sourceHash===spec.atlas.sourceHash&&(r.kind===4||(r.kind===6&&r.source?.kind===4))))throw Error("Atlas WorldId/source_hash mismatch");
+    const plans=[...new Set(spec.records.filter(r=>r.kind===4||(r.kind===6&&r.source?.kind===4)).map(r=>r.sourceHash))].sort();
+    const scope=spec.atlas?.sourceHashes??[spec.atlas?.sourceHash];
+    if(spec.atlas?.worldId!==manifest.worldId||!plans.length||!Array.isArray(scope)||
+       new Set(scope).size!==scope.length||scope.some(h=>typeof h!=="string"||!HEX.test(h))||
+       plans.some(h=>!scope.includes(h)))throw Error("Atlas WorldId/source_hash mismatch");
+    if(scope.length>1&&spec.atlas?.scope!=="district-v1")throw Error("District atlas requires explicit producer scope");
     const albedo=bytes(spec.atlas?.albedo,332928),roughness=bytes(spec.atlas?.roughness,83232),row=spec.atlas?.row;
     if(albedo.length!==332928||roughness.length!==83232||![0,1,2].includes(row))throw Error("Invalid A06 atlas");
     // Atlas is visual-only; pin generated producer bytes, not a world commitment.
     if(await sha(albedo)!==spec.atlas.albedoSha256||await sha(roughness)!==spec.atlas.roughnessSha256)throw Error("Atlas digest mismatch");
-    const chunks=[],parts=[],seen=new Set();let floats=0,inputBytes=0;
+    const chunks=[],parts=[],seen=new Set(),tileChunks=new Set();let floats=0,inputBytes=0;
     for(const entry of spec.records){
         const b=bytes(entry.bytes), hash=unhex(entry.sourceHash);
         checkPrefix(b,manifest.worldId);inputBytes+=b.length;
@@ -95,6 +104,9 @@ export async function projectScene(w, spec) {
         let component=new Uint8Array(32);
         if(entry.kind===10){
             if(b.length!==1057||new DataView(b.buffer).getUint32(50,true)>manifest.epoch)throw Error("TerrainTile length/epoch");
+            const dv=new DataView(b.buffer),key=[dv.getBigInt64(34,true),dv.getBigInt64(42,true)].join(",");
+            if(tileChunks.has(key))throw Error("Duplicate terrain chunk");
+            tileChunks.add(key);
             component=unhex(await domainHash("STRATA/chunk/C1",unhex(manifest.worldId),b.subarray(34,50)));
         }
         const packet=concat(unhex(manifest.worldId),hash,component,b);
@@ -111,7 +123,7 @@ export async function projectScene(w, spec) {
             for(let i=0;i<data.length;i+=7)for(let k=0;k<3;k++){
                 min[k]=Math.min(min[k],data[i+k]);max[k]=Math.max(max[k],data[i+k]);
             }
-            chunks.push({slot:chunks.length,first:floats/7,count:data.length/7,origin,min,max});
+            chunks.push({slot:chunks.length,first:floats/7,count:data.length/7,origin,min,max,kind:entry.kind===6?entry.source.kind:entry.kind,sourceHash:entry.sourceHash});
             parts.push(data);floats+=data.length;
         }
     }

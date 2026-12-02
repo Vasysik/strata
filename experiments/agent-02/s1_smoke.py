@@ -30,6 +30,18 @@ with sync_playwright() as pw:
     assert state["gpuAtlasBytes"]==416160 and state["gpuMeshBytes"]<=8000000
     assert len(state["sourceHashes"])>1 and state["worldId"]
     assert state["triangles"]>0
+    if not args.gpu:
+        audit=page.evaluate("STRATA_S1.engine.auditGpu()")
+        expected=page.evaluate("STRATA_S1.meta.expectedBatches")
+        def key(b):
+            return (b["kind"],b["sourceHash"],tuple(b["origin"]),b["count"],b["sha256"])
+        assert sorted(map(key,audit["batches"]))==sorted(map(key,expected)), "actual GPU/A05 batch mismatch"
+        assert audit["meshBytes"]==sum(b["count"]*28 for b in expected)
+        meta=page.evaluate("STRATA_S1.meta.atlas")
+        assert audit["albedoSha256"]==meta["albedoSha256"]
+        assert audit["roughnessSha256"]==meta["roughnessSha256"]
+        (args.output/"gpu-audit.json").write_text(json.dumps(audit,indent=2)+"\n")
+        (args.output/"renderer-sources.json").write_text(json.dumps(audit["sourceCatalog"],indent=2)+"\n")
     page.screenshot(path=str(args.output/"combined-approach.png"))
     page.locator("canvas").screenshot(path=str(args.output/"culled.png"))
     baseline=browser.new_page(viewport={"width":1312,"height":920},device_scale_factor=1)
