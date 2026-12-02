@@ -259,7 +259,7 @@ fn trace(world:&World,path:&[Witness])->Result<Value>{
             }
             if p.grounded(){air=0;}else{air+=1;air_max=air_max.max(air);}
             max_y_step=max_y_step.max(dy);max_xz_step=max_xz_step.max(horiz);length+=horiz;min_y=min_y.min(here.1);
-            stall=if horiz<.0007&&dy<.0007 {stall+1}else{0};
+            stall=if horiz<0.0007&&dy<0.0007 {stall+1}else{0};
             if stall>=30{break;}
         }
         if !ok{
