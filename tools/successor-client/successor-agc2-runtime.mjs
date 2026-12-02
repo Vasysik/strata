@@ -193,7 +193,7 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
    evidence(){const r=renderer.getStats();return {backend:r.backend,frames:r.frames,triangles:r.triangles,
     gpuMeshBytes:r.gpuMeshBytes,gpuAtlasBytes:r.gpuAtlasBytes,sourceHashes:r.sourceHashes,visibleRawParcels:r.visibleRawParcels??[],
     recoveries:String(fn.read(6)),droppedEvents:'0',blocked:fn.read(7)===1,gpuAuditRevision:fn.read(4),
-    grounded:fn.read(3)===1,yawCd:lastYaw,eyeCm:camera().eyeCm.map(String),windowWest:active.west,parcels:active.body.buildings.length,...(profile?.assertActive?{overlayVariant:fn.read(12),interiorNearPrisms:fn.read(13)}:{})};},
+    grounded:fn.read(3)===1,yawCd:lastYaw,eyeCm:camera().eyeCm.map(String),windowWest:active.west,parcels:active.body.buildings.length,...(profile?.frameEvidence?profile.frameEvidence(fn.read):profile?.assertActive?{overlayVariant:fn.read(12),interiorNearPrisms:fn.read(13)}:{})};},
    streamEvidence(){return {windowWest:active.west,revision:active.revision,requested,prepared:latest?.west??null,
     transfers:structuredClone(transfers),source:source.stats(),effectivePrisms:fn.read(10)};},
    auditGpu:async()=>{const window=active;const a=await renderer.auditGpu();
