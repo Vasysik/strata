@@ -32,9 +32,10 @@ def projection(s):
  s=once(s,'return {verts,chunks,atlas:{...ground.atlas,pages}','return appendContour({verts,chunks,atlas:{...ground.atlas,pages}')
  return once(s,'sourceHashes:chunks.map(x=>x.sourceHash)};','sourceHashes:chunks.map(x=>x.sourceHash)},contour);')
 def renderer(s):
+ s=once(s,'function drawList(m){','const contourLocation=new URLSearchParams(location.search); const contourProof=!fixture&&contourLocation.get("qa")==="1"&&contourLocation.get("contourProof")==="1";\\nfunction drawList(m){')
  s=once(s,'c.kind==="successor-interior-leaf")?2','c.kind==="successor-interior-leaf"||c.kind==="08da-interior-contour")?2')
  a=' for(const c of chunks){\n  const matrix=chunkMatrix(m,c);'
- return once(s,a,' for(const c of chunks){\n  if(c.kind==="08da-interior-contour"&&query.get("qa")==="1"&&query.get("contourProof")==="1"&&globalThis.__STRATA_CONTOUR_HIDE__===true)continue;\n  const matrix=chunkMatrix(m,c);')
+ return once(s,a,' for(const c of chunks){\n  if(c.kind==="08da-interior-contour"&&contourProof&&globalThis.__STRATA_CONTOUR_HIDE__===true)continue;\n  const matrix=chunkMatrix(m,c);')
 patch('historic-entry-runtime.mjs',runtime)
 patch('historic-entry-projection.mjs',projection)
 patch('render/renderer.js',renderer)
