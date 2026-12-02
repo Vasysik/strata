@@ -35,7 +35,7 @@ def run(a):
             assert a["sourceCatalog"]==a["nearSourceCatalog"] and not a["sourceCatalog"]["planHashes"]
         before=None
         try:
-            page.goto(a.url+"?world=dev-successor&qa=1")
+            page.goto(a.url+"?world=dev-successor&qa=1"+("&weather=baseline" if a.baseline else ""))
             page.wait_for_function("window.STRATA_S1_QA && (STRATA_S1_QA().ready || document.querySelector('#error').textContent)",timeout=120000)
             assert snap()["ready"],page.locator("#error").inner_text()
             assert snap()["feet"] is None and not snap()["playing"]
@@ -55,6 +55,8 @@ def run(a):
             # The already native-verified overlap line is heading (+0.97,+0.24).
             drag(440,808)
             page.wait_for_function("STRATA_S1_QA().engine.yawCd>=10100 && STRATA_S1_QA().engine.yawCd<=10600",timeout=12000)
+            avenue=snap();save("avenue-camera.json",avenue)
+            page.screenshot(path=str(out/"west-avenue.png"))
             page.keyboard.down("w")
             try:
                 page.wait_for_function("""() => {
@@ -88,4 +90,4 @@ def run(a):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("url");p.add_argument("out",type=Path)
-    p.add_argument("--browser",choices=["chromium","firefox"],default="chromium");run(p.parse_args())
+    p.add_argument("--baseline",action="store_true");p.add_argument("--browser",choices=["chromium","firefox"],default="chromium");run(p.parse_args())
