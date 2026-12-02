@@ -15,6 +15,14 @@ export async function bindInterior(raw,variant){
  approved.set(token,{raw:raw.slice(),p:authoredComponents(view,explicitOpenVariantForProjectionOnly(view,variant===2?PRIMARY_DOOR:null))});
  return token;
 }
+// Identity/targeting only; A07 exclusively controls distance, sweep and pose authorization.
+export function doorTarget(token){
+ const {raw}=approved.get(token),p=JSON.parse(new TextDecoder().decode(raw)).portals.find(p=>p.door_id===PRIMARY_DOOR);
+ require(p&&p.interaction_anchor_xz_numerator_cm.length===2&&p.xz_denominator===1e6,'Exact 00A interaction anchor required');
+ const [x,z]=p.interaction_anchor_xz_numerator_cm.map(v=>v/1e8);
+ return Object.freeze({id:p.door_id,xyz:[x,(p.y_range_cm[0]+p.y_range_cm[1])/200,z]});
+}
+export function packet5(base,token,body){const out=packet4(base,token,body);out.set([65,71,68,53],0);return out;}
 export function packet4(base,token,body){
  const {raw}=approved.get(token),v=tower(body)?raw:null;
  require(new TextDecoder().decode(base.subarray(0,4))==='AGC3','Bad AGC4 predecessor');

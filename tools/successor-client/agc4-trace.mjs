@@ -9,9 +9,9 @@ export async function prepareCues(url,fetchAsset,variant,wasm){
  return observe=>{
   const found=[];let last=null;
   const choose=()=>{
-   const p=observe();if(!p||p.physicsWasmSha!==wasm||p.physicsRevision!==p.gpuRevision||p.windowWest!==-10||p.variant!==variant||p.near!==392||!p.grounded||p.recoveries!==0||
+   const p=observe();if(!p||p.physicsWasmSha!==wasm||p.physicsRevision!==p.gpuRevision||p.windowWest!==-10||![1,2].includes(p.variant)||(variant!==null&&p.variant!==variant)||p.near!==392||!p.grounded||p.recoveries!==0||
    !p.auditedRawHashes.includes(RAW)||!p.contactRawHashes.includes(RAW)||!p.auditedOverlays.includes(OV))return null;
-   return cues.find((x,i)=>!found.includes(x.id)&&(!i||variant===1)&&Math.hypot(p.feet[0]-x.pos[0],p.feet[2]-x.pos[2])<=26&&Math.abs(p.feet[1]-x.pos[1])<=8);
+   return cues.find((x,i)=>!found.includes(x.id)&&(!i||p.variant===1)&&Math.hypot(p.feet[0]-x.pos[0],p.feet[2]-x.pos[2])<=26&&Math.abs(p.feet[1]-x.pos[1])<=8);
   };
   return {observe(){},history:()=>last?{trace:last}:null,discovered:()=>found.map(planHash=>({planHash})),canNote:()=>false,canDiscover:()=>!!choose(),discover(){last=choose();if(!last)throw Error('Exact grounded contact required');found.push(last.id)}};
  };
