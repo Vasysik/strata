@@ -1,0 +1,13 @@
+[package]
+name = "strata-a07-successor-admission"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[dependencies]
+serde_json = { version = "=1.0.145", default-features = false, features = ["std"] }
+strata-a07-controller = { path = "../.." }
+strata-core = { path = "../../../../crates/strata-core" }
+
+[workspace]
