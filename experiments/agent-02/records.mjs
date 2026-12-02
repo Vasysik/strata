@@ -75,48 +75,109 @@ function readGPU(w, length) {
 export function worldUvPhase(origin) {
     return origin.map(v=>Number((v%100n+100n)%100n)*.01);
 }
+// The only schema-2 admission is A01's exact compiled codec. The C1 source
+// terrain manifest stays intact; the development context is never a WorldId.
+const DEV_WASM = new Set(["1c04be667180dd9c9c99169aae6cf8790459f54ba4c3a712a999924e6152bcc6","1e102a664c390d337d06d207b04600d5addd2c349e55137dc430a7c8e6742fd9"]);
+export async function openDevelopmentAdmission(spec, sourceManifest){
+    const d=spec.development;
+    if(!d||spec.worldId!==d.contextId||!HEX.test(d.contextId)||!HEX.test(d.sourceWorldId)||d.contextId===d.sourceWorldId)throw Error("Development context identity");
+    const context=bytes(d.context,232),wasm=bytes(d.wasm,16*1024*1024);
+    if(context.length!==232||new TextDecoder().decode(context.subarray(0,8))!=="STRDEV01"||
+       !context.subarray(8,168).every((v,i)=>v===sourceManifest[i])||!DEV_WASM.has(await sha(wasm)))throw Error("Development descriptor/codec pin");
+    const source=await verifyManifest(sourceManifest,d.sourceWorldId);
+    const {openDevelopmentArchitecture}=await import("./development.mjs");
+    const codec=await openDevelopmentArchitecture(wasm,{context,contextId:d.contextId});
+    return {codec,manifest:{...source,worldId:d.contextId,contextId:d.contextId,terrainWorldId:d.sourceWorldId,domain:"DEV-CITY-v1",canonicalWorld:false}};
+}
+export async function projectDevelopmentMesh(w,codec,manifest,entry){
+    if(entry.kind!==6||entry.schema!==2||entry.source?.kind!==4||entry.source.schema!==2||!HEX.test(entry.meshHash))throw Error("Development mesh schema/source");
+    const plan=bytes(entry.source.bytes),mesh=bytes(entry.bytes),hash=unhex(entry.sourceHash);
+    codec.verifyPlan(entry.sourceHash,plan);
+    codec.verifyMesh(entry.meshHash,plan,mesh);
+    if(mesh.length<107||hex(mesh.subarray(50,82))!==entry.sourceHash||await domainHash("STRATA/record/DEV-CITY-v1",Uint8Array.of(6,0),mesh)!==entry.meshHash)throw Error("Development mesh hash/source");
+    if(entry.near!==false&&mesh[106]!==0)throw Error("Near mesh must be LOD0");
+    const packet=concat(unhex(manifest.contextId),hash,new Uint8Array(32),mesh);
+    const ptr=w.render_input(packet.length);if(!ptr)throw Error("Rust input budget");
+    new Uint8Array(w.memory.buffer,ptr,packet.length).set(packet);
+    return readGPU(w,w.render_project_development_mesh(manifest.l,manifest.h));
+}
+async function atlasPage(a,manifest,plans,terrainOnly){
+    if(!a||a.worldId!==manifest.worldId)throw Error("Atlas context mismatch");
+    const scope=a.sourceHashes??[a.sourceHash];
+    if(!Array.isArray(scope)||new Set(scope).size!==scope.length||scope.some(h=>typeof h!=="string"||!HEX.test(h))||plans.some(h=>!scope.includes(h)))throw Error("Atlas source_hash mismatch");
+    if(terrainOnly){
+        if(a.scope!=="terrain-v1"||scope.length!==0||a.terrainWorldId!==(manifest.terrainWorldId??manifest.worldId)||!HEX.test(a.provenanceSha256))throw Error("Explicit terrain atlas provenance required");
+    }else if(scope.length>1&&a.scope!=="district-v1")throw Error("District atlas requires explicit producer scope");
+    if(manifest.domain&&a.canonicalWorld!==false)throw Error("Development atlas must be noncanonical");
+    const albedo=bytes(a.albedo,332928),roughness=bytes(a.roughness,83232),row=a.row;
+    if(albedo.length!==332928||roughness.length!==83232||![0,1,2].includes(row)||await sha(albedo)!==a.albedoSha256||await sha(roughness)!==a.roughnessSha256)throw Error("Invalid A06 atlas/digest");
+    return {albedo,roughness,row,albedoSha256:a.albedoSha256,roughnessSha256:a.roughnessSha256};
+}
 export async function projectScene(w, spec) {
     if(!spec||!Array.isArray(spec.records)||spec.records.length<1||spec.records.length>64)throw Error("Invalid scene records");
-    const manifest=await verifyManifest(spec.manifest,spec.worldId);
+    const sourceManifest=bytes(spec.manifest,160);
+    let codec;
+    try{
+    let manifest;
+    if(spec.development){const admission=await openDevelopmentAdmission(spec,sourceManifest);({codec,manifest}=admission);}
+    else{
+        if(new TextDecoder().decode(sourceManifest.subarray(16,32))==="STRATA-CITY-DEV1")throw Error("Development context requires explicit codec");
+        manifest=await verifyManifest(sourceManifest,spec.worldId);
+    }
     const plans=[...new Set(spec.records.filter(r=>r.kind===4||(r.kind===6&&r.source?.kind===4)).map(r=>r.sourceHash))].sort();
-    const scope=spec.atlas?.sourceHashes??[spec.atlas?.sourceHash];
-    if(spec.atlas?.worldId!==manifest.worldId||!plans.length||!Array.isArray(scope)||
-       new Set(scope).size!==scope.length||scope.some(h=>typeof h!=="string"||!HEX.test(h))||
-       plans.some(h=>!scope.includes(h)))throw Error("Atlas WorldId/source_hash mismatch");
-    if(scope.length>1&&spec.atlas?.scope!=="district-v1")throw Error("District atlas requires explicit producer scope");
-    const albedo=bytes(spec.atlas?.albedo,332928),roughness=bytes(spec.atlas?.roughness,83232),row=spec.atlas?.row;
-    if(albedo.length!==332928||roughness.length!==83232||![0,1,2].includes(row))throw Error("Invalid A06 atlas");
-    // Atlas is visual-only; pin generated producer bytes, not a world commitment.
-    if(await sha(albedo)!==spec.atlas.albedoSha256||await sha(roughness)!==spec.atlas.roughnessSha256)throw Error("Atlas digest mismatch");
-    const chunks=[],parts=[],seen=new Set(),tileChunks=new Set();let floats=0,inputBytes=0;
+    const extra=spec.materialPages??[];
+    if(!Array.isArray(extra)||extra.length>7)throw Error("Material page budget");
+    // Primary atlas can serve all legacy ranges, or explicit natural terrain.
+    // Extra pages bind exact independent plan hashes, never a fake building.
+    const pageBindings=new Map(),pages=[];
+    const separate=extra.length>0;
+    const atlas=await atlasPage(spec.atlas,manifest,separate?[]:plans,separate||!plans.length);
+    for(const a of extra){
+        const scope=a.sourceHashes??[a.sourceHash];
+        if(!Array.isArray(scope)||!scope.length)throw Error("Empty building material scope");
+        for(const h of scope){if(!plans.includes(h)||pageBindings.has(h))throw Error("Duplicate/foreign material plan");pageBindings.set(h,pages.length+1);}
+        pages.push(await atlasPage(a,manifest,scope,false));
+    }
+    if(separate&&plans.some(h=>!pageBindings.has(h)))throw Error("Missing building material page");
+    if(manifest.domain&&plans.length&&!separate)throw Error("Development buildings require explicit material pages");
+    if(pages.length)atlas.pages=pages;
+    const chunks=[],parts=[],seen=new Set(),tileChunks=new Set(),planBytes=new Map();let floats=0,inputBytes=0;
     for(const entry of spec.records){
-        const b=bytes(entry.bytes), hash=unhex(entry.sourceHash);
-        checkPrefix(b,manifest.worldId);inputBytes+=b.length;
-        if(inputBytes>MAX)throw Error("Scene input budget");
-        if(entry.kind===6){
+        const b=bytes(entry.bytes),hash=unhex(entry.sourceHash),dev=entry.schema===2;
+        const near=entry.near!==false,lod=entry.renderLod??0;
+        if(![0,1].includes(lod)||(lod!==0&&(entry.kind!==10||near&&manifest.domain)))throw Error("Invalid render-only LOD");
+        inputBytes+=b.length;if(inputBytes>MAX)throw Error("Scene input budget");
+        let result;
+        if(dev){
+            if(!codec)throw Error("Development mesh in C1 scene");
             const s=bytes(entry.source?.bytes);
             inputBytes+=s.length;if(inputBytes>MAX)throw Error("Scene input budget");
-            await sourceRecord(entry.source.kind,s,entry.sourceHash,manifest.worldId);
-            if(b.length<107||hex(b.subarray(50,82))!==entry.sourceHash)throw Error("MeshBatch source_hash mismatch");
+            planBytes.set(entry.sourceHash,s);
+            result=await projectDevelopmentMesh(w,codec,manifest,entry);
         }else{
-            await sourceRecord(entry.kind,b,entry.sourceHash,manifest.worldId);
+            if(entry.schema!==undefined&&entry.schema!==1)throw Error("Unknown render schema");
+            if(codec&&entry.kind!==10)throw Error("C1 architecture in development context");
+            const world=manifest.terrainWorldId??manifest.worldId;
+            checkPrefix(b,world);
+            if(entry.kind===6){
+                const s=bytes(entry.source?.bytes);
+                inputBytes+=s.length;if(inputBytes>MAX)throw Error("Scene input budget");
+                await sourceRecord(entry.source.kind,s,entry.sourceHash,world);
+                if(b.length<107||hex(b.subarray(50,82))!==entry.sourceHash)throw Error("MeshBatch source_hash mismatch");
+            }else await sourceRecord(entry.kind,b,entry.sourceHash,world);
+            let component=new Uint8Array(32);
+            if(entry.kind===10){
+                const dv=new DataView(b.buffer),key=[dv.getBigInt64(34,true),dv.getBigInt64(42,true)].join(",");
+                if(b.length!==1057||dv.getUint32(50,true)>manifest.epoch||codec&&(dv.getUint32(50,true)!==manifest.epoch||dv.getUint8(54)!==0))throw Error("TerrainTile length/epoch/layer");
+                if(tileChunks.has(key))throw Error("Duplicate terrain chunk");
+                tileChunks.add(key);
+                component=unhex(await domainHash("STRATA/chunk/C1",unhex(world),b.subarray(34,50)));
+            }
+            const packet=concat(unhex(world),hash,component,b);
+            const ptr=w.render_input(packet.length);if(!ptr)throw Error("Rust input budget");
+            new Uint8Array(w.memory.buffer,ptr,packet.length).set(packet);
+            result=readGPU(w,lod===0?w.render_project(entry.kind,manifest.l,manifest.h):w.render_project_lod(entry.kind,manifest.l,manifest.h,lod));
         }
-        let component=new Uint8Array(32);
-        if(entry.kind===10){
-            if(b.length!==1057||new DataView(b.buffer).getUint32(50,true)>manifest.epoch)throw Error("TerrainTile length/epoch");
-            const dv=new DataView(b.buffer),key=[dv.getBigInt64(34,true),dv.getBigInt64(42,true)].join(",");
-            if(tileChunks.has(key))throw Error("Duplicate terrain chunk");
-            tileChunks.add(key);
-            component=unhex(await domainHash("STRATA/chunk/C1",unhex(manifest.worldId),b.subarray(34,50)));
-        }
-        const packet=concat(unhex(manifest.worldId),hash,component,b);
-        const ptr=w.render_input(packet.length);
-        if(!ptr)throw Error("Rust input budget");
-        new Uint8Array(w.memory.buffer,ptr,packet.length).set(packet);
-        const lod=entry.renderLod??0;
-        if(![0,1].includes(lod)||(lod!==0&&entry.kind!==10))throw Error("Invalid render-only LOD");
-        const len=lod===0?w.render_project(entry.kind,manifest.l,manifest.h):w.render_project_lod(entry.kind,manifest.l,manifest.h,lod);
-        const result=readGPU(w,len);
         for(const {origin,data} of result){
             const id=entry.sourceHash+":"+origin.join(",");
             if(seen.has(id))throw Error("Duplicate source/chunk");
@@ -126,11 +187,23 @@ export async function projectScene(w, spec) {
             for(let i=0;i<data.length;i+=7)for(let k=0;k<3;k++){
                 min[k]=Math.min(min[k],data[i+k]);max[k]=Math.max(max[k],data[i+k]);
             }
-            chunks.push({slot:chunks.length,first:floats/7,count:data.length/7,origin,min,max,kind:entry.kind===6?entry.source.kind:entry.kind,sourceHash:entry.sourceHash});
+            chunks.push({slot:chunks.length,first:floats/7,count:data.length/7,origin,min,max,kind:entry.kind===6?entry.source.kind:entry.kind,sourceHash:entry.sourceHash,near,materialPage:pageBindings.get(entry.sourceHash)??0,...(dev?{schema:2,meshHash:entry.meshHash}:{} )});
             parts.push(data);floats+=data.length;
+        }
+    }
+    if(codec){
+        const colliders=spec.development.colliders??[];
+        if(!Array.isArray(colliders)||colliders.length>65536)throw Error("Development collider budget");
+        const seenColliders=new Set();
+        for(const c of colliders){
+            const plan=planBytes.get(c.sourceHash),raw=bytes(c.bytes);
+            inputBytes+=raw.length;
+            if(inputBytes>MAX||!plan||c.kind!==7||c.schema!==2||!HEX.test(c.colliderHash)||seenColliders.has(c.colliderHash))throw Error("Development collider source/budget");
+            codec.verifyCollider(c.colliderHash,plan,raw);seenColliders.add(c.colliderHash);
         }
     }
     const verts=new Float32Array(floats);let off=0;
     for(const data of parts){verts.set(data,off);off+=data.length;}
-    return {manifest,verts,chunks,atlas:{albedo,roughness,row},sourceHashes:[...new Set(spec.records.map(x=>x.sourceHash))]};
+    return {manifest,verts,chunks,atlas,sourceHashes:[...new Set(spec.records.map(x=>x.sourceHash))]};
+    }finally{codec?.close();}
 }

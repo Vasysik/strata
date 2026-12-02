@@ -150,38 +150,44 @@ function webgl(){
   }
   return {vao,buf,count:data.length/7};
  }
- let batch, textures=[];
+ let batch, textures=[], activePages=[];
  function bindTextures(set){for(let i=0;i<set.length;i++){gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,set[i]);}}
+ const atlasPages=a=>[a,...(a?.pages??[])];
+ function equalPage(a,b){return !!a&&!!b&&a.row===b.row&&a.albedo.every((v,i)=>v===b.albedo[i])&&a.roughness.every((v,i)=>v===b.roughness[i]);}
+ function deletePair(pair){pair.forEach(t=>gl.deleteTexture(t));}
  function release(stage){
   gl.deleteBuffer(stage.batch.buf);gl.deleteVertexArray(stage.batch.vao);
-  if(!stage.reuse)stage.textures.forEach(t=>gl.deleteTexture(t));
+  stage.pages.filter(pair=>!activePages.includes(pair)).forEach(deletePair);
  }
  function prepare(data,nextChunks,nextAtlas){
-  const next=upload(data), newTextures=[];
-  const reuse=textures.length===2&&nextAtlas&&atlas&&nextAtlas.row===atlas.row&&nextAtlas.albedo.every((v,i)=>v===atlas.albedo[i])&&nextAtlas.roughness.every((v,i)=>v===atlas.roughness[i]);
+  const next=upload(data), pages=[];
   try{
-   if(!reuse)for(const [unit,name,internal,fmt,raw] of [[0,"albedo",gl.RGBA8,gl.RGBA,nextAtlas?.albedo],[1,"roughness",gl.R8,gl.RED,nextAtlas?.roughness]]){
-    const tex=gl.createTexture();newTextures.push(tex);
-    gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
-    gl.texImage2D(gl.TEXTURE_2D,0,internal,raw?408:1,raw?204:1,0,fmt,gl.UNSIGNED_BYTE,raw??new Uint8Array(unit?1:4).fill(255));
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
-    gl.uniform1i(gl.getUniformLocation(prog,name),unit);
+   for(const [index,page] of atlasPages(nextAtlas).entries()){
+    const old=atlasPages(atlas)[index];
+    if(activePages[index]&&equalPage(page,old)){pages.push(activePages[index]);continue;}
+    const pair=[];pages.push(pair);
+    for(const [unit,name,internal,fmt,raw] of [[0,"albedo",gl.RGBA8,gl.RGBA,page?.albedo],[1,"roughness",gl.R8,gl.RED,page?.roughness]]){
+     const tex=gl.createTexture();pair.push(tex);
+     gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex);
+     gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+     gl.texImage2D(gl.TEXTURE_2D,0,internal,raw?408:1,raw?204:1,0,fmt,gl.UNSIGNED_BYTE,raw??new Uint8Array(unit?1:4).fill(255));
+     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+     gl.uniform1i(gl.getUniformLocation(prog,name),unit);
+    }
    }
    if(gl.getError()!==gl.NO_ERROR||gl.isContextLost())throw Error("WebGL2 resource upload failed");
-   return {batch:next,textures:reuse?textures:newTextures,reuse,atlas:nextAtlas,bytes:data.byteLength};
-  }catch(e){release({batch:next,textures:newTextures,reuse:false});throw e;}
+   return {batch:next,pages,atlas:nextAtlas,bytes:data.byteLength};
+  }catch(e){release({batch:next,pages});throw e;}
   finally{bindTextures(textures);if(batch)gl.bindVertexArray(batch.vao);}
  }
  function commit(stage){
   if(gl.isContextLost())throw Error("WebGL2 context lost before commit");
-  const old=batch,oldTextures=textures;
-  bindTextures(stage.textures);
-  gl.bindVertexArray(stage.batch.vao);
+  const old=batch,oldPages=activePages;
+  bindTextures(stage.pages[0]);gl.bindVertexArray(stage.batch.vao);
   gl.uniform1i(gl.getUniformLocation(prog,"atlasRow"),stage.atlas?.row??0);
-  batch=stage.batch;textures=stage.textures;
+  batch=stage.batch;activePages=stage.pages;textures=activePages[0];
   if(old){gl.deleteBuffer(old.buf);gl.deleteVertexArray(old.vao);}
-  if(!stage.reuse)oldTextures.forEach(t=>gl.deleteTexture(t));
+  oldPages.filter(pair=>!activePages.includes(pair)).forEach(deletePair);
  }
  function replace(data,nextChunks,nextAtlas){const stage=prepare(data,nextChunks,nextAtlas);try{commit(stage);}catch(e){release(stage);throw e;}}
  replace(verts,chunks,atlas);
@@ -192,7 +198,10 @@ function webgl(){
    return;
   }
   gl.bindVertexArray(batch.vao);
+  let page=-1;
   for(const c of (cachedDraws??drawList(m))){
+   const index=c.materialPage??0;
+   if(index!==page){bindTextures(activePages[index]);gl.uniform1i(gl.getUniformLocation(prog,"atlasRow"),atlasPages(atlas)[index]?.row??0);page=index;}
    gl.uniformMatrix4fv(vp,false,c.matrix);gl.uniform3fv(phase,c.origin?worldUvPhase(c.origin):[0,0,0]);gl.drawArrays(gl.TRIANGLES,c.first,c.count);
   }
  }
@@ -222,8 +231,8 @@ function webgl(){
   const raw=[];
   try{
    gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
-   for(let i=0;i<2;i++){
-    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,(stage?.textures??textures)[i],0);
+   for(const pair of (stage?.pages??activePages))for(let i=0;i<2;i++){
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,pair[i],0);
     if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error("Atlas readback framebuffer incomplete");
     const rgba=new Uint8Array(408*204*4);
     gl.readPixels(0,0,408,204,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
@@ -231,11 +240,12 @@ function webgl(){
    }
    if(gl.getError()!==gl.NO_ERROR)throw Error("GPU readback failed");
   }finally{gl.bindFramebuffer(gl.FRAMEBUFFER,old);gl.deleteFramebuffer(fbo);}
-  return {data,albedo:raw[0],roughness:raw[1]};
+  return {data,albedo:raw[0],roughness:raw[1],pages:Array.from({length:raw.length/2-1},(_,i)=>({albedo:raw[2+i*2],roughness:raw[3+i*2]}))};
  }
- return {name:"WebGL2",draw,replace,prepare,commit,abort:release,readback,resize(){},dispose(){canvas.removeEventListener("webglcontextlost",lost);textures.forEach(t=>gl.deleteTexture(t));gl.deleteBuffer(batch.buf);gl.deleteVertexArray(batch.vao);gl.deleteProgram(prog);}};
+ return {name:"WebGL2",draw,replace,prepare,commit,abort:release,readback,resize(){},dispose(){canvas.removeEventListener("webglcontextlost",lost);activePages.forEach(deletePair);gl.deleteBuffer(batch.buf);gl.deleteVertexArray(batch.vao);gl.deleteProgram(prog);}};
 }
 async function webgpu(){
+ if(atlas?.pages?.length||manifest?.domain)throw Error("Development/multi-page GPU rendering requires WebGL2");
  if(!navigator.gpu)throw Error("WebGPU API unavailable");
  const adapter=await navigator.gpu.requestAdapter();
  if(!adapter)throw Error("WebGPU adapter unavailable");
@@ -258,6 +268,7 @@ async function webgpu(){
  const alignment=device.limits.minUniformBufferOffsetAlignment;
  const stride=Math.ceil(96/alignment)*alignment;
  async function replace(data,nextChunks,nextAtlas){
+  if(nextAtlas?.pages?.length)throw Error("Multi-page materials require WebGL2");
   device.pushErrorScope("validation");
   const nextBuffer=device.createBuffer({size:data.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
   const nextUniform=device.createBuffer({size:stride*nextChunks.length,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
@@ -386,9 +397,9 @@ function frame(now){
   state.frames++;state.drawCalls=visible.length;
   state.triangles=visible.reduce((n,c)=>n+c.count/3,0);
   state.totalChunks=chunks.length;state.culledChunks=chunks.length-visible.length;
-  state.gpuMeshBytes=verts.byteLength;state.gpuAtlasBytes=atlas?atlas.albedo.byteLength+atlas.roughness.byteLength:0;
+  state.gpuMeshBytes=verts.byteLength;state.gpuAtlasBytes=atlas?[atlas,...(atlas.pages??[])].reduce((n,a)=>n+a.albedo.byteLength+a.roughness.byteLength,0):0;
   state.camera=fixture?(free?[...eye]:null):externalCamera.eyeCm.map(String);
-  state.worldId=manifest?.worldId??null;state.sourceHashes=sceneHashes.slice();
+  state.worldId=manifest?.domain?null:manifest?.worldId??null;if(manifest?.domain){state.contextId=manifest.contextId;state.canonicalWorld=false;}state.sourceHashes=sceneHashes.slice();
   if(fixture)$("metrics").textContent=state.backend+" | "+canvas.width+"×"+canvas.height+" | "+state.triangles+" triangles | "+state.drawCalls+"/"+state.totalChunks+" draws | rAF Δ "+(state.frameMs?.toFixed(2)??"—")+" ms | CPU submit "+state.cpuSubmitMs.toFixed(2)+" ms";
   options.onFrame?.(state);
   raf=requestAnimationFrame(frame);
@@ -459,7 +470,7 @@ async function start(){
  if(query.get("backend")!=="webgl"){
   try{backend=await webgpu();}catch(e){if(query.get("backend")==="webgpu")throw e;fallback(String(e));return;}
  }else backend=webgl();
- state.backend=backend.name;state.ready=true;report(backend.name+" | Rust/WASM geometry and camera | "+(fixture?"fixture only":manifest.worldId));
+ state.backend=backend.name;state.ready=true;report(backend.name+" | Rust/WASM geometry and camera | "+(fixture?"fixture only":manifest.domain?"DEV-CITY-v1 "+manifest.contextId:manifest.worldId));
  raf=requestAnimationFrame(frame);
  if(fixture&&query.has("loss-test")&&backend.name==="WebGPU")window.STRATA_A02_LOSE=()=>backend?.loseForTest?.();
 }
@@ -491,32 +502,44 @@ async function describeGpu(raw,projection,revision,backendName){
     if(!Number.isInteger(material)||material<1||material>6)throw Error("GPU material ID");
     materials[material]=(materials[material]??0)+1;
    }
-   batches.push({kind:c.kind,sourceHash:c.sourceHash,origin:c.origin.map(String),count:c.count,sha256:hash,materials});
+   batches.push({kind:c.kind,sourceHash:c.sourceHash,origin:c.origin.map(String),count:c.count,sha256:hash,materials,...(c.schema===2?{schema:2,domain:"DEV-CITY-v1",meshHash:c.meshHash,materialPage:c.materialPage}:{} )});
   }
   const albedoSha256=await sha(raw.albedo),roughnessSha256=await sha(raw.roughness);
   if(albedoSha256!==await sha(expectedAtlas.albedo)||roughnessSha256!==await sha(expectedAtlas.roughness)||
      await sha(raw.data)!==await sha(new Uint8Array(expectedVerts.buffer)))throw Error("GPU readback differs from upload");
-  const planHashes=new Set(batches.filter(b=>b.kind===4).map(b=>b.sourceHash));
-  if(!planHashes.size)throw Error("GPU audit requires BuildingPlan sources");
-  const tileHashes={};
-  for(const b of batches.filter(b=>b.kind===10)){
-   const [x,y,z]=b.origin.map(BigInt);
-   if(y!==0n||x%10000n||z%10000n)throw Error("GPU terrain origin");
-   const key=(x/10000n)+","+(z/10000n);
-   if(key in tileHashes)throw Error("Duplicate GPU terrain tile");
-   tileHashes[key]=b.sourceHash;
+  const pageAudits=[];
+  const pages=expectedAtlas.pages??[];
+  if((raw.pages??[]).length!==pages.length)throw Error("GPU material page count");
+  for(let i=0;i<pages.length;i++){
+   const a=await sha(raw.pages[i].albedo),r=await sha(raw.pages[i].roughness);
+   if(a!==await sha(pages[i].albedo)||r!==await sha(pages[i].roughness))throw Error("GPU material page digest");
+   pageAudits.push({page:i+1,albedoSha256:a,roughnessSha256:r});
   }
-  if(!Object.keys(tileHashes).length)throw Error("GPU terrain missing");
-  return {worldId,backend:backendName,revision,meshBytes:raw.data.length,batches,albedoSha256,roughnessSha256,
-          sourceCatalog:planHashes.size===1?{worldId,planHash:[...planHashes][0],tileHashes}:{worldId,planHashes:[...planHashes].sort(),tileHashes}};
-
+  const catalog=rows=>{
+   const planHashes=[...new Set(rows.filter(b=>b.kind===4).map(b=>b.sourceHash))].sort();
+   const tileHashes={};
+   for(const b of rows.filter(b=>b.kind===10)){
+    const [x,y,z]=b.origin.map(BigInt);
+    if(y!==0n||x%10000n||z%10000n)throw Error("GPU terrain origin");
+    const key=(x/10000n)+","+(z/10000n);
+    if(key in tileHashes)throw Error("Duplicate GPU terrain tile");tileHashes[key]=b.sourceHash;
+   }
+   if(!Object.keys(tileHashes).length)throw Error("GPU terrain missing");
+   const m=projection.manifest;
+   return m.domain?{domain:m.domain,canonicalWorld:false,contextId:m.contextId,terrainWorldId:m.terrainWorldId,planHashes,tileHashes}:planHashes.length===1?{worldId,planHash:planHashes[0],tileHashes}:{worldId,planHashes,tileHashes};
+  };
+  const nearBatches=batches.filter((_,i)=>snapshot[i].near!==false);
+  const identity=projection.manifest.domain?{domain:"DEV-CITY-v1",canonicalWorld:false,contextId:projection.manifest.contextId,terrainWorldId:projection.manifest.terrainWorldId}:{worldId};
+  return {...identity,backend:backendName,revision,meshBytes:raw.data.length,batches,albedoSha256,roughnessSha256,materialPages:pageAudits,
+          sourceCatalog:catalog(batches),nearSourceCatalog:catalog(nearBatches),nearBatches};
 }
 function sameCatalog(a,b){
- if(!a||!b||a.worldId!==b.worldId)return false;
+ if(!a||!b||a.worldId!==b.worldId||a.domain!==b.domain||a.contextId!==b.contextId||a.terrainWorldId!==b.terrainWorldId||a.canonicalWorld!==b.canonicalWorld)return false;
  const plans=c=>[...(c.planHashes??[c.planHash])].sort().join(",");
  const tiles=c=>JSON.stringify(Object.entries(c.tileHashes??{}).sort(([a],[b])=>a.localeCompare(b)));
  return plans(a)===plans(b)&&tiles(a)===tiles(b);
 }
+
 const currentProjection=()=>({manifest,verts,chunks,atlas});
 const install=next=>{
  ({manifest,verts,chunks,atlas,sourceHashes:sceneHashes}=next);
@@ -535,7 +558,7 @@ const api={
  },
  // A10 transaction: stage a complete source-verified GPU working set while
  // the old scene remains drawable. No physics mutation or implicit commit.
- async prepareScene(spec,{generation,expectedCatalog,signal}={}){
+ async prepareScene(spec,{generation,expectedCatalog,expectedNearCatalog,signal}={}){
   if(fixture||disposed||updating||preparing||staged||!state.ready||!backend?.prepare)
    throw Error("Transactional WebGL2 scene preparation unavailable");
   if(!Number.isSafeInteger(generation)||generation<=newestGeneration||!expectedCatalog)
@@ -550,11 +573,12 @@ const api={
   try{
    guard();
    const next=await projectScene(wasm,spec);
-   if(next.manifest.worldId!==manifest.worldId)throw Error("Scene world change requires new renderer");
+   if(next.manifest.worldId!==manifest.worldId||next.manifest.domain!==manifest.domain||next.manifest.terrainWorldId!==manifest.terrainWorldId)throw Error("Scene world change requires new renderer");
    guard();gpu=target.prepare(next.verts,next.chunks,next.atlas);
    const audit=await describeGpu(target.readback(gpu),next,revision,target.name);
    guard();
    if(!sameCatalog(audit.sourceCatalog,expectedCatalog))throw Error("Prepared GPU source catalog mismatch");
+   if((next.manifest.domain||expectedNearCatalog)&&!sameCatalog(audit.nearSourceCatalog,expectedNearCatalog))throw Error("Prepared near GPU catalog mismatch");
    staged={generation,target,gpu,next,audit};gpu=null;
    return {generation,audit:structuredClone(audit)};
   }finally{if(gpu)target.abort(gpu);preparing=false;}

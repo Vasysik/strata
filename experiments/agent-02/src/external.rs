@@ -206,6 +206,19 @@ fn building(r: &mut Reader<'_>, source: Id, limits: Limits) -> Result<Vec<MeshBa
 }
 
 fn project(input: &[u8], kind: u32, limits: Limits, lod: u8) -> Result<Vec<u8>, Error> {
+    project_version(input, kind, limits, lod, 1)
+}
+
+fn project_version(
+    input: &[u8],
+    kind: u32,
+    limits: Limits,
+    lod: u8,
+    schema: u16,
+) -> Result<Vec<u8>, Error> {
+    if schema != 1 && (schema != 2 || kind != 6 || lod != 0) {
+        return Err(Error::UnknownKind);
+    }
     if lod > 1 || (lod != 0 && kind != 10) {
         return Err(Error::UnknownKind);
     }
@@ -213,7 +226,7 @@ fn project(input: &[u8], kind: u32, limits: Limits, lod: u8) -> Result<Vec<u8>, 
     let world = r.take::<32>()?;
     let source = r.take::<32>()?;
     let component = r.take::<32>()?;
-    if world == [0; 32] || source == [0; 32] || r.u16()? != 1 || r.take::<32>()? != world {
+    if world == [0; 32] || source == [0; 32] || r.u16()? != schema || r.take::<32>()? != world {
         return Err(Error::InvalidId);
     }
     let batches = match kind {
@@ -275,6 +288,29 @@ pub extern "C" fn render_project_lod(kind: u32, horizontal: i64, vertical: i64, 
                 vertical,
             },
             lod,
+        )
+    });
+    OUTPUT.with(|output| {
+        let mut output = output.borrow_mut();
+        *output = result.unwrap_or_default();
+        output.len()
+    })
+}
+
+/// Projection only: browser must first execute A01 DEV-CITY-v1 verifyMesh.
+/// No rewriting schema/context or passing development bytes to the C1 entrypoint.
+#[no_mangle]
+pub extern "C" fn render_project_development_mesh(horizontal: i64, vertical: i64) -> usize {
+    let result = INPUT.with(|input| {
+        project_version(
+            &input.borrow(),
+            6,
+            Limits {
+                horizontal,
+                vertical,
+            },
+            0,
+            2,
         )
     });
     OUTPUT.with(|output| {
