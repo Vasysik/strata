@@ -5,7 +5,7 @@ from stage_successor_entry import one
 from stage_ensemble_player import digest
 
 # The actual independently admitted runtime digest must be inserted before CI can stage the branch.
-PHYSICS_SHA=None
+PHYSICS_SHA='be54b149349f9326846041032d60e7ff585f8d0a8b5a39f62b34b0c408de3f09'
 
 def stage(player,wasm):
     if not PHYSICS_SHA or digest(wasm)!=PHYSICS_SHA: raise ValueError('Exact independent AGD5 WASM required')
