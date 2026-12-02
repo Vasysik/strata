@@ -14,7 +14,8 @@ if __name__=='__main__':
  for n,q in parts:
   if digest(q)!=PINS[n]:raise ValueError(f'Exact AGC4 stage input hash: {n}')
  base(a);patch_fixed_interior_renderer(a.output)
- for n,q in parts:shutil.copyfile(q,a.output/'successor-input'/n)
+ for n,q in parts:
+  if n!='authored-interiors.json':shutil.copyfile(q,a.output/'successor-input'/n)
  shutil.copyfile(Path(__file__).with_name('agc4-trace.mjs'),a.output/'agc4-trace.mjs')
  p=a.output/'ensemble-pins.mjs'
  v=json.loads(p.read_text().removeprefix('export const ensemblePins=').removesuffix(';\n'))
