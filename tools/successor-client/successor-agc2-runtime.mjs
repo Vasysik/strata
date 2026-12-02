@@ -52,10 +52,10 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
  const [{instance:{exports:w}},{instance:{exports:a02}}]=await Promise.all([
   WebAssembly.instantiate(physics,{}),WebAssembly.instantiate(engine,{})]);
  const fn={};
- for(const n of seq){fn[n]=w[namespace+n];need(typeof fn[n]==='function','AGC2 missing WASM export '+n);}
+ for(const n of profile?.unifiedDoors?[...seq,'door_prepare']:seq){fn[n]=w[namespace+n];need(typeof fn[n]==='function','AGC2 missing WASM export '+n);}
  need(w.memory instanceof WebAssembly.Memory,'AGC2 memory expected');
  let active=null,renderer=null,lastRevision=0,lastYaw=yaw(heading),lastPitch=0,lastCrouch=false,paused=true,
-  disposed=false,working=null,latest=null,fatal=null,requested=null;
+  disposed=false,door=null,doorFrozen=false,lastDoor=null,working=null,latest=null,fatal=null,requested=null;
  const lifetime=new AbortController(),transfers=[];
  const call=(n,...a)=>{const s=fn[n](...a);need(s===0,'A07 '+n+' failed ('+s+')');};
  const feet=()=>[0,1,2].map(n=>fn.read(n));
@@ -64,18 +64,18 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
   return cameraFromA07(PILOT_CONTEXT,[0,0,0],{eye},lastYaw,lastPitch);};
  const noLoss=()=>{need(fn.read(8)===1&&fn.read(6)===0,'AGC2 lost verified physical pose');};
  function preparePhysics(window){
-  const packet=packetFor(window.body,window.revision);
+  const packet=packetFor(window.body,window.revision,window.states);
   const ptr=fn.reserve(packet.length);
   need(ptr>0&&ptr+packet.length<=w.memory.buffer.byteLength,'AGC2 exact memory reservation');
   new Uint8Array(w.memory.buffer,ptr,packet.length).set(packet);
   call('prepare');
  }
- async function build(west){
-  const input=await source.window(west,{signal:lifetime.signal});
+ async function build(west,{input=null,revision=++lastRevision,states=profile?.states?(active?profile.states(fn.read):profile.initialStates):null}={}){
+  const began=performance.now();input??=await source.window(west,{signal:lifetime.signal});
   lifetime.signal.throwIfAborted();
-  const revision=++lastRevision,{body,catalog,spec}=await buildInput(input,{revision});
+  const {body,catalog,spec}=await buildInput(input,{revision,states});
   const expected=await expectGpu(await projectScene(a02,spec));
-  return {west,body,revision,catalog,spec,expected};
+  return {west,input,body,revision,catalog,spec,expected,states,sourceProjectionMs:performance.now()-began,signal:lifetime.signal};
  }
  function read(){
   noLoss();need(fn.read(4)===active.revision&&fn.read(9)===active.west,'AGC2 paired revision mismatch');
@@ -106,10 +106,11 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
   working=(async()=>{
    const next=await build(west);
    lifetime.signal.throwIfAborted();
+   const g0=performance.now();
    const prep=await renderer.prepareScene(next.spec,{generation:next.revision,expectedCatalog:next.catalog,
     expectedNearCatalog:next.catalog,signal:lifetime.signal});
    try{
-    auditAccepted(next,prep.audit);
+    auditAccepted(next,prep.audit);next.gpuStageMs=performance.now()-g0;
     lifetime.signal.throwIfAborted();
     latest=next;
    }catch(e){try{renderer.abortScene(next.revision);}catch{}throw e;}
@@ -120,7 +121,7 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
   if(latest&&latest.west!==wanted){renderer.abortScene(latest.revision);latest=null;}
   if(!latest){queue(wanted);return;}
   if(!inTransferRange(active.west,latest.west,x))return;
-  const next=latest,prior=active,before=pose();
+  const next=latest,prior=active,before=pose(),preserved=profile?.streamState?.(fn.read),commitStart=performance.now();
   let physicsPrepared=false,physicsUnsealed=false,gpuUnsealed=false,physicsSealed=false;
   renderer.pause(true);
   try{
@@ -133,10 +134,12 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
    call('seal',next.revision);physicsSealed=true;physicsUnsealed=false;
    const after=pose();need(same(before,after)&&fn.read(4)===next.revision&&fn.read(9)===next.west,
     'AGC2 seal changed the real pose');
-   profile?.assertActive?.(fn.read,next.body);renderer.sealRetainedScene(next.revision);gpuUnsealed=false;
+   profile?.assertActive?.(fn.read,next.body,next.states);
+   if(preserved)need(same(preserved,profile.streamState(fn.read)),'AGW1 globally latched states or door nonce changed across windows');
+   renderer.sealRetainedScene(next.revision);gpuUnsealed=false;
    active=next;
    if(transfers.length===20)transfers.shift();
-   transfers.push({from:prior.west,to:next.west,revision:next.revision,exactPose:true,poseBefore:before,poseAfter:after});
+   transfers.push({from:prior.west,to:next.west,revision:next.revision,exactPose:true,poseBefore:before,poseAfter:after,...(preserved?{latches:preserved,sourceProjectionMs:next.sourceProjectionMs,gpuStageMs:next.gpuStageMs,sealMs:performance.now()-commitStart}:{})});
    latest=null;
    if(!paused)renderer.pause(false);
   }catch(e){
@@ -159,8 +162,43 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
   }finally{URL.revokeObjectURL(engineURL);}
   auditAccepted(initial,await renderer.auditGpu());
   call('commit',initial.revision);pending=false;unsealed=true;
-  call('seal',initial.revision);unsealed=false;profile?.assertActive?.(fn.read,initial.body);active=initial;
+  call('seal',initial.revision);unsealed=false;profile?.assertActive?.(fn.read,initial.body,initial.states);active=initial;
   read();renderer.setCamera(camera());
+  function orientedDoor(){
+   if(!profile?.unifiedDoors||!active||paused||disposed||fatal||working||doorFrozen)return null;
+   const p=feet();p[1]+=lastCrouch?1.12:1.63;
+   const a=lastYaw*Math.PI/18000,v=lastPitch*Math.PI/18000;
+   const f=[Math.sin(a)*Math.cos(v),Math.sin(v),-Math.cos(a)*Math.cos(v)];
+   for(const t of profile.unifiedDoors(active.body,active.states)){
+    const dy=Math.max(t.y[0],Math.min(t.y[1],p[1]))-p[1],d=[t.x-p[0],dy,t.z-p[2]],len=Math.hypot(...d);
+    if(len>0&&len<=2.5&&f.reduce((sum,x,i)=>sum+d[i]*x,0)>=len*.77){
+     const state=fn.read(t.tag===1?22:21);
+     if(state===1||state===3)return {...t,state};
+    }
+   }
+   return null;
+  }
+  if(profile?.unifiedDoors)door=(await import('./west-unified-transaction.mjs')).createUnifiedDoors({
+   physics:fn,renderer,active:()=>active,
+   replace(next,event){active=next;lastDoor={revision:next.revision,...event};},
+   revision:()=>++lastRevision,
+   build(prior,revision,tag,desired){
+    const states={...prior.states,[tag===1?'heavy':'historic']:desired};return build(prior.west,{input:prior.input,revision,states});
+   },
+   audit(next,audit,tag,desired){
+    auditAccepted(next,audit);const id=profile.doorId(tag),b=audit.batches.filter(b=>b.doorId===id);
+    need(b.length===1&&b[0].doorState===(desired===1?'open':'closed')&&b[0].interiorRevision===next.revision,'AGW1 candidate real rendered leaf proof mismatch');
+   },
+   select(){
+    const target=orientedDoor();
+    if(target?.state!==1)return null;
+    if(latest){renderer.abortScene(latest.revision);latest=null;}
+    return target.tag;
+   },pauseMotion(){doorFrozen=true},resumeMotion(){doorFrozen=false},
+   pauseDraw:()=>renderer.pause(true),resumeDraw(){if(!paused&&!fatal)renderer.pause(false)},
+   dispose:()=>disposed,failClosed(e){fatal=e;renderer.pause(true)}
+  });
+
   return {
    metadata(){return {stage,contextId:PILOT_CONTEXT,sourceWorld:PILOT_WORLD,world:PILOT_CONTEXT,
     canonicalWorld:false,manifestVerified:true,planCount:0,rawBuildingCount:initial.body.buildings.length,signedNotesAccepted:false};},
@@ -176,10 +214,15 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
     });
     return {observe(){},history:()=>null,discovered:()=>[],canNote:()=>false,canDiscover:()=>false};
    },
+   ...(door?{doorAction(){
+    const t=orientedDoor();if(!t)return null;
+    return t.state===3?{enabled:false,label:'Отойдите в сторону от двери'}:{enabled:true,label:(fn.read(t.tag===1?12:14)===1?'Закрыть ':'Открыть ')+(t.tag===1?'дверь квартиры':'дверь подъезда')+' (E)'};
+   },toggleDoor:()=>door.toggle()}:{}),
    advance(sample){
     if(fatal)throw fatal;
     need(!paused,'AGC2 paused movement');
     lastYaw=yaw(sample.yaw);lastPitch=pitch(sample.pitch);lastCrouch=!!(sample.flags&2);
+    if(doorFrozen)return read();
     const flags=(sample.flags&7)|((sample.flags&8)?0:8);
     const status=fn.advance(BigInt(sample.ns),sample.x,sample.z,flags);
     need(status===0||(status===1&&fn.read(7)===1),'AGC2 rejected input without edge proof');
@@ -192,7 +235,7 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
    performance(){return {...renderer.getStats(),cluster:this.streamEvidence()};},
    evidence(){const r=renderer.getStats();return {backend:r.backend,frames:r.frames,triangles:r.triangles,
     gpuMeshBytes:r.gpuMeshBytes,gpuAtlasBytes:r.gpuAtlasBytes,sourceHashes:r.sourceHashes,visibleRawParcels:r.visibleRawParcels??[],
-    recoveries:String(fn.read(6)),droppedEvents:'0',blocked:fn.read(7)===1,gpuAuditRevision:fn.read(4),
+    recoveries:String(fn.read(6)),droppedEvents:'0',blocked:fn.read(7)===1,gpuAuditRevision:fn.read(4),...(door?{door:lastDoor,doorChanging:door.busy}:{}),
     grounded:fn.read(3)===1,yawCd:lastYaw,eyeCm:camera().eyeCm.map(String),windowWest:active.west,parcels:active.body.buildings.length,...(profile?.frameEvidence?profile.frameEvidence(fn.read):profile?.assertActive?{overlayVariant:fn.read(12),interiorNearPrisms:fn.read(13)}:{})};},
    streamEvidence(){return {windowWest:active.west,revision:active.revision,requested,prepared:latest?.west??null,
     transfers:structuredClone(transfers),source:source.stats(),effectivePrisms:fn.read(10)};},

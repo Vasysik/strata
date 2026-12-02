@@ -18,7 +18,7 @@ export function historicCatalog(input){
 }
 // A05's original nearest-cm display mesh is independently checked against each exact
 // solid, then actual GPU positions use the same rational corners A07 contacts.
-function exactPrisms(s){
+export function exactPrisms(s){
  const m=s.positions_xzy_cm,faces=s.triangles_with_material,solids=s.raw_development_collision_solids;
  need(m.length===8*solids.length&&faces.length===12*solids.length&&solids.length<=112,'HEN2 rendered prism roster');
  const pos=[];
