@@ -236,7 +236,13 @@ async function dynamic(){
  assert.equal(toggle(5,4,2),3,'closing on player admitted');
  for(const p of unit.room_waypoints['00A-kitchen'].slice(1))go(routePoint(p));
  const kitchen=shown();
- assert(kitchen[0]<-966.94);
+ const kitchenWitness=routePoint(unit.room_waypoints['00A-kitchen'].at(-1));
+ const roomLeaf=overlayJson.portals.find(p=>p.name==='00A-kitchen').state_payloads.closed.raw_development_collision_solids[0];
+ const otherSide=Math.min(...roomLeaf.corners_xz_numerator_cm.map(p=>p[0]))/1e8;
+ assert(Math.hypot(kitchen[0]-kitchenWitness[0],kitchen[2]-kitchenWitness[2])<=.052,
+   'authored kitchen landmark not visited');
+ assert(kitchen[0]<otherSide-.3&&kitchen[3]===1&&Math.abs(kitchen[1]-kitchenWitness[1])<=.045,
+   'body did not entirely cross original kitchen portal and stand on actual support');
  return {status:'PASS',upfront,closed,stopped,opened,crossed,kitchen,
     distanceToClosedLeafM:stopped[0]+964.912,physicalCloseAndOpen:true,rollback:true,nearBypassRejected:true};
 }
