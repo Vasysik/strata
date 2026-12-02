@@ -26,8 +26,14 @@ def stage(a):
  # Suppress the exact released indoor-neighbor churn without weakening any GPU digest check.
  p=a.out/'successor-agc2-runtime.mjs';s=p.read_text(encoding='utf-8')
  for before,after in [
-  ('profile.candidate(active.west,x,moveX)','profile.candidate(active.west,x,moveX,fn.read(2),fn.read(23),fn.read(3))'),
-  ('profile.inTransferRange(from,to,x)','profile.inTransferRange(from,to,x,fn.read(2),fn.read(23),fn.read(3))'),
+  ('function candidateFor(x,moveX)','function candidateFor(x,moveX,moveZ)'),
+  ('profile.candidate(active.west,x,moveX)','profile.candidate(active.west,x,moveX,fn.read(2),fn.read(23),fn.read(3),moveZ)'),
+  ('function inTransferRange(from,to,x)','function inTransferRange(from,to,x,moveX,moveZ)'),
+  ('profile.inTransferRange(from,to,x)','profile.inTransferRange(from,to,x,fn.read(2),fn.read(23),fn.read(3),moveX,moveZ)'),
+  ('function tryTransfer(x,moveX)','function tryTransfer(x,moveX,moveZ)'),
+  ('const wanted=candidateFor(x,moveX);','const wanted=candidateFor(x,moveX,moveZ);'),
+  ('inTransferRange(active.west,latest.west,x)','inTransferRange(active.west,latest.west,x,moveX,moveZ)'),
+  ('tryTransfer(feet()[0],sample.x);','tryTransfer(feet()[0],sample.x,sample.z);'),
   ('  if(latest&&latest.west!==wanted){renderer.abortScene(latest.revision);latest=null;}',
    "  if(wanted===null)return; // one prepared neighbor remains reusable across neutral/indoor frames\n  if(latest&&latest.west!==wanted){renderer.abortScene(latest.revision);latest=null;}")]:
   s=replace(s,before,after)
