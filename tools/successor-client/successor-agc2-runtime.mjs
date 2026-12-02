@@ -62,6 +62,7 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
  const pose=()=>[...feet(),fn.read(3),fn.read(5),fn.read(6)];
  const camera=()=>{const p=feet(),eye=[p[0],p[1]+(lastCrouch?1.12:1.63),p[2]];
   return cameraFromA07(PILOT_CONTEXT,[0,0,0],{eye},lastYaw,lastPitch);};
+ const scope=(west)=>profile?.readScope?profile.readScope(fn.read,west):fn.read(9)===west;
  const noLoss=()=>{need(fn.read(8)===1&&fn.read(6)===0,'AGC2 lost verified physical pose');};
  function preparePhysics(window){
   const packet=packetFor(window.body,window.revision);
@@ -78,7 +79,7 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
   return {west,body,revision,catalog,spec,expected};
  }
  function read(){
-  noLoss();need(fn.read(4)===active.revision&&fn.read(9)===active.west,'AGC2 paired revision mismatch');
+  noLoss();need(fn.read(4)===active.revision&&scope(active.west),'AGC2 paired revision mismatch');
   const p=feet().map(v=>Math.round(v*100)),tick=fn.read(5);
   need(p.every(Number.isSafeInteger)&&Number.isSafeInteger(tick),'AGC2 finite physical sample');
   return {world:PILOT_CONTEXT,contextId:PILOT_CONTEXT,feet:p,tick,room:null,planHash:null,crossings:[],
@@ -131,7 +132,7 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
    renderer.commitSceneRetainingPrevious(next.revision);gpuUnsealed=true;
    // No await or draw between these seals; the old GPU survives until actual physics seal.
    call('seal',next.revision);physicsSealed=true;physicsUnsealed=false;
-   const after=pose();need(same(before,after)&&fn.read(4)===next.revision&&fn.read(9)===next.west,
+   const after=pose();need(same(before,after)&&fn.read(4)===next.revision&&scope(next.west),
     'AGC2 seal changed the real pose');
    profile?.assertActive?.(fn.read,next.body);renderer.sealRetainedScene(next.revision);gpuUnsealed=false;
    active=next;
@@ -169,7 +170,7 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
     if(profile?.createExploration)return profile.createExploration(()=>{
      if(!active||disposed||fatal||working||latest)return null;
      const audit=verifiedAudits.get(active);
-     if(!audit||fn.read(4)!==audit.revision||fn.read(9)!==active.west||fn.read(8)!==1)return null;
+     if(!audit||fn.read(4)!==audit.revision||!scope(active.west)||fn.read(8)!==1)return null;
      return {feet:feet().map(v=>Math.round(v*100)),grounded:fn.read(3)===1,recoveries:fn.read(6),
       gpuRevision:audit.revision,physicsRevision:fn.read(4),windowWest:active.west,physicsWasmSha:profile.physicsAuthoritySha256,
       auditedRawHashes:audit.rawHashes,auditedOverlays:audit.overlays,...(profile.assertActive?{variant:fn.read(12),near:fn.read(13)}:{}),contactRawHashes:active.body.buildings.map(p=>p.sourceHash)};
@@ -195,7 +196,7 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
     recoveries:String(fn.read(6)),droppedEvents:'0',blocked:fn.read(7)===1,gpuAuditRevision:fn.read(4),
     grounded:fn.read(3)===1,yawCd:lastYaw,eyeCm:camera().eyeCm.map(String),windowWest:active.west,parcels:active.body.buildings.length,...(profile?.frameEvidence?profile.frameEvidence(fn.read):profile?.assertActive?{overlayVariant:fn.read(12),interiorNearPrisms:fn.read(13)}:{})};},
    streamEvidence(){return {windowWest:active.west,revision:active.revision,requested,prepared:latest?.west??null,
-    transfers:structuredClone(transfers),source:source.stats(),effectivePrisms:fn.read(10)};},
+    transfers:structuredClone(transfers),source:source.stats(),effectivePrisms:profile?.effectivePrisms?profile.effectivePrisms(fn.read):fn.read(10)};},
    auditGpu:async()=>{const window=active;const a=await renderer.auditGpu();
     need(window===active,'AGC2 window changed during audit');verifyGpu(a,window.expected,window.catalog);return a;},
    dispose(){disposed=true;lifetime.abort();renderer.dispose();}

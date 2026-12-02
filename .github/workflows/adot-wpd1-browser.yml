@@ -1,0 +1,111 @@
+name: STRATA original WPD1 dry bank and standing pond
+on:
+  push:
+    branches: [work/adot-a10-wpd1-west-pond]
+    paths: [.github/workflows/adot-wpd1-browser.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  west-pond:
+    if: github.repository == 'Vasysik/strata' && github.ref == 'refs/heads/work/adot-a10-wpd1-west-pond'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: client
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 99419c3a017dae243df506389ba55152fd51e305
+          path: carrier
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 22330c952ba7deffeca7555ec4111adff3862a32
+          path: pond-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 8c952fe32154c669c5e94520570cde41419e25be
+          path: controller
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Fetch and verify exact original artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p staged evidence
+          download() {
+            local id="$1" out="$2"
+            for attempt in 1 2 3 4; do
+              if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$out.part"; then
+                mv "$out.part" "$out"
+                return 0
+              fi
+              sleep "$((2*attempt))"
+            done
+            return 1
+          }
+          download 15643351911 legacy.zip
+          download 15641783493 source47.zip
+          cat <<'HASHES' | sha256sum --check --strict
+          5e3816b12c2d8563587fbe6b7ce82672801df3e1a51531235c0ce2b9a39505a8  legacy.zip
+          1b3d72ae124ba2fb871f1c0491a7fa7917b1568ffc4ce4440e3db254124b4c17  source47.zip
+          HASHES
+          unzip -q legacy.zip 'city/*' -d staged
+      - name: Compile exact A07 and regenerate original source water and mixed terrain
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          common=/tmp/strata-wpd1-repro-v1
+          mkdir "$common"
+          cp -a controller "$common/source"
+          (
+            cd "$common/source"
+            export CARGO_HOME="$common/cargo" CARGO_TARGET_DIR="$common/target" CARGO_INCREMENTAL=0
+            export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=/canonical/cargo --remap-path-prefix=$(pwd)=/canonical/strata"
+            cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown --manifest-path experiments/agent-07/integration/west-pond-v1/Cargo.toml
+          )
+          cp "$common/target/wasm32-unknown-unknown/release/strata_a07_west_pond_v1.wasm" evidence/wpd1.wasm
+          sha256sum evidence/wpd1.wasm | tee evidence/wpd1-sha256.txt
+          python3 -B carrier/tools/metro/export_dev_terrain_c1.py source47.zip -11 4 -8 5 > dev-terrain.json
+          python3 -B pond-source/tools/metro/export_dev_west_pond_access.py source47.zip dev-terrain.json > pond-line.json
+          python3 -c 'from pathlib import Path; Path("pond.json").write_bytes(Path("pond-line.json").read_bytes().removesuffix(bytes([10])))'
+          python3 client/tools/successor-client/stage_west_pond.py staged/city pond-player dev-terrain.json pond.json evidence/wpd1.wasm
+          node --input-type=module -e 'await import("./pond-player/west-pond-runtime.mjs")'
+      - name: Actual S1 guarded street, original terrain seam, water view and tamper rejection
+        env:
+          BROWSER: ${{ matrix.browser }}
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
+        run: |
+          set -euo pipefail
+          python3 -m pip install playwright==1.55.0 Pillow==11.3.0
+          python -m playwright install --with-deps "$BROWSER"
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          python3 -u -m http.server --bind 127.0.0.1 --directory pond-player 0 > evidence/server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..100}; do test ! -s evidence/server.log || break; kill -0 "$pid"; sleep .1; done
+          port="$(sed -n '1s/.*port \([0-9]*\).*/\1/p' evidence/server.log)"
+          test -n "$port"
+          xvfb-run -a -s '-screen 0 1600x1000x24' python3 client/tools/successor-client/west-pond-browser-smoke.py "http://127.0.0.1:$port/" evidence/browser --browser "$BROWSER"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-wpd1-west-pond-${{ matrix.browser }}
+          path: evidence
+          if-no-files-found: warn
+          retention-days: 7
