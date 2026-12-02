@@ -75,7 +75,16 @@ fn parameterized_geometry_and_lineage() {
         p.plan.typology = classification;
         assert!(p.encode(&context).is_ok());
     }
-    p.programs = vec![Program { purpose: Purpose::Heating, capacity: 1 }, Program { purpose: Purpose::Substation, capacity: 2 }];
+    p.programs = vec![
+        Program {
+            purpose: Purpose::Heating,
+            capacity: 1,
+        },
+        Program {
+            purpose: Purpose::Substation,
+            capacity: 2,
+        },
+    ];
     assert!(p.encode(&context).is_ok());
     p.plan.typology = 7;
     assert_eq!(p.encode(&context), Err(RecordError::UnknownKind));
@@ -136,7 +145,7 @@ fn unknown_codes_and_oversized_vectors() {
 #[test]
 fn geometry_uses_actual_development_plan_not_an_alias() {
     use strata_world::fixture_development::geometry;
-    use strata_world::records::{Collider, MeshBatch, MaterialId};
+    use strata_world::records::{Collider, MaterialId, MeshBatch};
     let (context, plan) = sample();
     let (mut mesh, mut collider) = geometry(&context, &plan);
     let g = DevelopmentGeometry::new(&context, &plan).unwrap();
@@ -144,8 +153,14 @@ fn geometry_uses_actual_development_plan_not_an_alias() {
     let collider_bytes = g.encode_collider(&collider).unwrap();
     assert_eq!(g.decode_mesh(&mesh_bytes).unwrap(), mesh);
     assert_eq!(g.decode_collider(&collider_bytes).unwrap(), collider);
-    assert_eq!(MeshBatch::decode(&mesh_bytes, context.manifest()), Err(RecordError::UnsupportedVersion));
-    assert_eq!(Collider::decode(&collider_bytes, context.manifest()), Err(RecordError::UnsupportedVersion));
+    assert_eq!(
+        MeshBatch::decode(&mesh_bytes, context.manifest()),
+        Err(RecordError::UnsupportedVersion)
+    );
+    assert_eq!(
+        Collider::decode(&collider_bytes, context.manifest()),
+        Err(RecordError::UnsupportedVersion)
+    );
     mesh.source_hash = [1; 32];
     assert_eq!(g.encode_mesh(&mesh), Err(RecordError::MissingDependency));
     mesh.source_hash = g.source_hash();

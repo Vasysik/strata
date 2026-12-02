@@ -1,7 +1,9 @@
 //! Browser validation for non-release development architecture records.
 //! All record parsing and semantic checks stay in strata-world.
 use std::sync::{Mutex, OnceLock};
-use strata_world::records::development::{DevelopmentContext, DevelopmentGeometry, DevelopmentPlan, CONTEXT_LEN};
+use strata_world::records::development::{
+    DevelopmentContext, DevelopmentGeometry, DevelopmentPlan, CONTEXT_LEN,
+};
 
 const MAX_INPUT: usize = 8 * 1024 * 1024 + 32;
 

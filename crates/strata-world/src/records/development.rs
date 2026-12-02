@@ -230,7 +230,10 @@ impl DevelopmentPlan {
         // 0 = unclassified parametric, 1..6 = optional initial classifications.
         // Floors, dimensions and programs are independent of these labels.
         self.plan.check_geometry(m, self.plan.typology <= 6)?;
-        require(!self.plan.components.is_empty(), RecordError::MissingDependency)?;
+        require(
+            !self.plan.components.is_empty(),
+            RecordError::MissingDependency,
+        )?;
         for hash in [
             &self.source_building,
             &self.state_event,
@@ -388,20 +391,39 @@ impl<'a> DevelopmentGeometry<'a> {
     fn check_mesh(&self, mesh: &MeshBatch) -> Result<()> {
         let m = self.context.manifest();
         mesh.check(m)?;
-        require(mesh.source_hash == self.source_hash, RecordError::MissingDependency)?;
+        require(
+            mesh.source_hash == self.source_hash,
+            RecordError::MissingDependency,
+        )?;
         for span in &mesh.spans {
             let component = self.component(span.component)?;
-            let lo = self.plan.plan.origin.translate(component.bounds.min, m)
+            let lo = self
+                .plan
+                .plan
+                .origin
+                .translate(component.bounds.min, m)
                 .map_err(|_| RecordError::OutOfBounds)?;
-            let hi = self.plan.plan.origin.translate(component.bounds.max, m)
+            let hi = self
+                .plan
+                .plan
+                .origin
+                .translate(component.bounds.max, m)
                 .map_err(|_| RecordError::OutOfBounds)?;
-            for &index in &mesh.indices[span.first_index as usize..(span.first_index + span.count) as usize] {
+            for &index in
+                &mesh.indices[span.first_index as usize..(span.first_index + span.count) as usize]
+            {
                 let v = &mesh.vertices[index as usize];
-                let p = mesh.origin.translate(Vec3 {
-                    x: i64::from(v.x),
-                    y: i64::from(v.y),
-                    z: i64::from(v.z),
-                }, m).map_err(|_| RecordError::OutOfBounds)?;
+                let p = mesh
+                    .origin
+                    .translate(
+                        Vec3 {
+                            x: i64::from(v.x),
+                            y: i64::from(v.y),
+                            z: i64::from(v.z),
+                        },
+                        m,
+                    )
+                    .map_err(|_| RecordError::OutOfBounds)?;
                 require(
                     v.material == component.material
                         && (lo.x..=hi.x).contains(&p.x)
@@ -417,12 +439,19 @@ impl<'a> DevelopmentGeometry<'a> {
     fn check_collider(&self, collider: &Collider) -> Result<()> {
         let m = self.context.manifest();
         collider.check(m)?;
-        require(collider.source_hash == self.source_hash, RecordError::MissingDependency)?;
+        require(
+            collider.source_hash == self.source_hash,
+            RecordError::MissingDependency,
+        )?;
         let component = self.component(collider.component)?;
         let global_bounds = |b: Aabb, origin: Vec3| -> Result<Aabb> {
             Ok(Aabb {
-                min: origin.translate(b.min, m).map_err(|_| RecordError::OutOfBounds)?,
-                max: origin.translate(b.max, m).map_err(|_| RecordError::OutOfBounds)?,
+                min: origin
+                    .translate(b.min, m)
+                    .map_err(|_| RecordError::OutOfBounds)?,
+                max: origin
+                    .translate(b.max, m)
+                    .map_err(|_| RecordError::OutOfBounds)?,
             })
         };
         require(
@@ -445,7 +474,10 @@ impl<'a> DevelopmentGeometry<'a> {
         require(bytes.len() <= MAX_RECORD_BYTES, RecordError::ResourceLimit)?;
         let mut r = Reader { rest: bytes };
         require(u16::get(&mut r)? == SCHEMA, RecordError::UnsupportedVersion)?;
-        require(Hash::get(&mut r)? == self.context.context_id(), RecordError::WorldMismatch)?;
+        require(
+            Hash::get(&mut r)? == self.context.context_id(),
+            RecordError::WorldMismatch,
+        )?;
         let value = T::get(&mut r)?;
         require(r.rest.is_empty(), RecordError::BadLength)?;
         Ok(value)

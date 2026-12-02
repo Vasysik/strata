@@ -1,7 +1,9 @@
 //! Independent-development golden inputs only, not a city or released world.
 use crate::fixture::dev_manifest;
 use crate::records::development::*;
-use crate::records::{BuildingPlan, Collider, Component, MaterialId, MeshBatch, MeshSpan, MeshVertex, Portal, Room};
+use crate::records::{
+    BuildingPlan, Collider, Component, MaterialId, MeshBatch, MeshSpan, MeshVertex, Portal, Room,
+};
 use crate::ChunkKey;
 use crate::{ObjectKey, Stage};
 use std::fmt::Write as _;
@@ -121,8 +123,18 @@ pub fn vector_text() -> String {
     let g = DevelopmentGeometry::new(&context, &plan).unwrap();
     writeln!(&mut out, "mesh={}", hex(&g.encode_mesh(&mesh).unwrap())).unwrap();
     writeln!(&mut out, "mesh_hash={}", hex(&g.mesh_hash(&mesh).unwrap())).unwrap();
-    writeln!(&mut out, "collider={}", hex(&g.encode_collider(&collider).unwrap())).unwrap();
-    writeln!(&mut out, "collider_hash={}", hex(&g.collider_hash(&collider).unwrap())).unwrap();
+    writeln!(
+        &mut out,
+        "collider={}",
+        hex(&g.encode_collider(&collider).unwrap())
+    )
+    .unwrap();
+    writeln!(
+        &mut out,
+        "collider_hash={}",
+        hex(&g.collider_hash(&collider).unwrap())
+    )
+    .unwrap();
     out
 }
 
