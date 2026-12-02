@@ -1,9 +1,9 @@
 // Real AGC3 two-window streaming proof. All source records originate outside the checker.
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile,writeFile } from 'node:fs/promises';
 import { strict as assert } from 'node:assert';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-const [wasmPath,terrainPath,indexPath,parcelDir] = process.argv.slice(2);
+const [wasmPath,terrainPath,indexPath,parcelDir,packetDir] = process.argv.slice(2);
 if (!parcelDir) throw Error('usage: node test-ensemble.mjs WASM DEV-TERRAIN.json CLUSTER-INDEX.json PARCELS-DIR');
 const indexBytes=await readFile(indexPath);
 assert.equal(createHash('sha256').update(indexBytes).digest('hex'),'188ddfbb409b7077a98c1cf4c0951481198a209712626268ac850395a80565d3');
@@ -34,6 +34,13 @@ const packet = (rev, west, ts=windows[west].closed, ps=windows[west].bytes, entr
   b32('188ddfbb409b7077a98c1cf4c0951481198a209712626268ac850395a80565d3'),
   i32(rev),i64(west),i32(entry),...blob(manifest),i32(ts.length),...ts.flatMap(blob),i32(ps.length),...ps.flatMap(blob),
 ]);
+if(packetDir){
+  await mkdir(packetDir,{recursive:true});
+  await Promise.all([
+    ['west-core.agc3',packet(1,-11)],['middle-core.agc3',packet(2,-10)],
+    ['middle-heavy.agc3',packet(1,-10,undefined,undefined,1)],['east-civic.agc3',packet(1,-9,undefined,undefined,2)],
+  ].map(([name,value])=>writeFile(join(packetDir,name),value)));
+}
 function prepare(p) {
   const ptr=e.a07_ensemble_reserve(p.length);
   assert(ptr>0);new Uint8Array(e.memory.buffer,ptr,p.length).set(p);
