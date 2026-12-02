@@ -7,6 +7,8 @@ on:
       - 'tools/qa/game_intake_004.py'
       - 'tools/qa/game_gpu_004.py'
       - 'tools/qa/city_development_audit.py'
+      - 'tools/qa/release_01_intake.py'
+      - 'tests/qa/release_01_ui.py'
       - 'tests/qa/game_browser_regression.py'
       - '.github/workflows/a11-s1.yml'
   workflow_dispatch:
@@ -143,4 +145,56 @@ jobs:
         with:
           name: a11-city-development-${{ github.sha }}
           path: city-evidence
+          if-no-files-found: warn
+
+  release-01-preflight:
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.ref == 'work/a11-baseline-qa' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Intake negative controls
+        run: python3 tools/qa/release_01_intake.py --self-test
+      - name: Download exact immutable baseline and successor game
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          mkdir -p "$RUNNER_TEMP/release-input"
+          for id in 15595213517 15607579426; do
+            gh api "repos/Vasysik/strata/actions/artifacts/$id" > "$RUNNER_TEMP/release-input/$id.json"
+            gh api "repos/Vasysik/strata/actions/artifacts/$id/zip" > "$RUNNER_TEMP/release-input/$id.zip"
+          done
+      - name: Verify unchanged semantic context and candidate asset closure
+        run: python3 tools/qa/release_01_intake.py "$RUNNER_TEMP/release-input" "$RUNNER_TEMP/strata" release-evidence
+      - name: Browser prerequisites
+        run: |
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps ${{ matrix.browser }}
+      - name: Actual normal UI at Pages-like subpath
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: xvfb-run -a python3 tests/qa/release_01_ui.py "$RUNNER_TEMP/strata" release-evidence/ui --browser ${{ matrix.browser }}
+      - name: Publication remains blocked for this intermediate archive
+        if: always()
+        run: |
+          echo "::error::Intermediate A10 archive lacks release metadata and integrated transport/far architecture. No live Pages or final release acceptance. Full 1.0 scope separately open."
+          exit 1
+      - name: Finalize acceptance evidence
+        if: always()
+        run: python3 tools/qa/finalize_evidence.py release-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a11-release-01-${{ matrix.browser }}-${{ github.sha }}
+          path: release-evidence
           if-no-files-found: warn

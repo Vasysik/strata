@@ -102,3 +102,33 @@ counterfactuals/household-driven design, actual A05 multi-building geometry,
 A02/A07 shared streaming and A10 full route/persistence not accepted. No
 official new WorldId, no acceptance checkbox or publication. City audit green
 means data-only checks pass, not strict producer or release acceptance.
+
+## Iteration 14 — early public 0.1 separate from full 1.0
+HQ #21 comment 7346335927, #15 comment 7346334990, #36 comment
+7346336808. Preserve actual green 092cc7ec archive 15595213517 and frozen
+004. Early release is bounded offline, explicitly noncanonical, no E1,
+no forward-compatible save guarantee; version/tag/Pages authorization by
+owner only. No generator/producer changes in A11.
+A10 intermediate archive 15607579426 at 5aecf9c has 751/751 exact asset
+hashes, same 63 plans/context/city/grammar; exactly four JS files changed.
+Far architecture is conditional on transport; archive does not include
+scene.transport or transport files. Old visited-cell map is not top-down
+pan/zoom. No version/changelog/limitation release package yet. A06 art
+candidate 15608733154 is separately green in owner Chromium/Firefox tests,
+not included in this intermediate archive. Do not mix it or the A05
+functional successor with the green context without A10/A00 exact review.
+release_01_intake.py verifies two immutable ZIPs and complete asset
+provenance, records explicit publication blockers and preserves full
+1.0 gates. release_01_ui.py opens ordinary URL at Pages-like subpath,
+no QA globals/pose setters, normal keyboard/drag/pause/reload/offline
+checks, actual screenshots and limited local ready/rAF measurements.
+Separate final release must include exact same-archive route and signed
+note persistence, visible city manual screenshots, map actual-data pan/zoom
+if included, safe versioned disclosures and live Pages smoke after owner
+deployment. No hardware FPS inference from rAF or software GPU. No
+promotion solely on intermediate smoke or two-building route.
+Organic road/rail curvature, water/bridges/tunnels/dams/reservoir and
+historical flooding, global on-demand atlas are separate successor
+acceptance, requiring epoch causality, boundary continuity, stable
+identities, terrain/collider equivalence and water/transport constraints.
+No invented field format; producers and A00 own those contracts.
