@@ -47,10 +47,14 @@ jobs:
       - run: |
           python -m pip install playwright==1.55.0
           python -m playwright install --with-deps ${{ matrix.browser }}
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
       - name: Actual keyboard and mouse route on immutable site
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
+          set -o pipefail
           mkdir -p evidence
-          python experiments/agent-10/s1-smoke.py candidate/site auto evidence --browser ${{ matrix.browser }} 2>&1 | tee evidence/run.log
+          xvfb-run -a -s "-screen 0 1600x1000x24" python experiments/agent-10/s1-smoke.py candidate/site auto evidence --browser ${{ matrix.browser }} 2>&1 | tee evidence/run.log
         shell: bash
       - uses: actions/upload-artifact@v4
         if: always()

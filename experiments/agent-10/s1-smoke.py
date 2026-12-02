@@ -108,7 +108,8 @@ def run(root, actions_path, out, engine):
     errors, external, evidence = [], [], []
     try:
         with sync_playwright() as pw:
-            browser = getattr(pw, engine).launch()
+            kwargs={"args":["--no-sandbox","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]} if engine=="chromium" else ({"headless":False,"firefox_user_prefs":{"webgl.force-enabled":True}} if engine=="firefox" else {})
+            browser = getattr(pw, engine).launch(**kwargs)
             ctx = browser.new_context(viewport={"width": 1280, "height": 720}, accept_downloads=True, record_video_dir=str(out / "video"), record_video_size={"width":1280,"height":720})
             ctx.tracing.start(screenshots=True, snapshots=True, sources=True)
             page = ctx.new_page()
@@ -118,7 +119,8 @@ def run(root, actions_path, out, engine):
                 return page.evaluate("STRATA_S1_QA()")
             try:
                 page.goto(base + "?qa=1")
-                page.wait_for_function("window.STRATA_S1_QA && STRATA_S1_QA().ready", timeout=30000)
+                page.wait_for_function("window.STRATA_S1_QA && (STRATA_S1_QA().ready || document.querySelector('#error')?.textContent)", timeout=30000)
+                assert snapshot()["ready"], page.locator("#menu").inner_text()
                 gpu_start=page.evaluate("STRATA_S1_GPU_AUDIT()")
                 (out/"gpu-audit-start.json").write_text(json.dumps(gpu_start,indent=2))
                 assert gpu_start["backend"]=="WebGL2"
@@ -129,15 +131,10 @@ def run(root, actions_path, out, engine):
                 assert start["world"] == build["world_id"] and start["planHash"] == build["plan_hash"]
                 page.wait_for_function("STRATA_S1_QA().engine.frames>0 && STRATA_S1_QA().engine.triangles>0")
                 page.screenshot(path=str(out / "street.png"))
-                # Real mouse input; steering uses observed yaw, not a pose setter.
-                before=page.evaluate("STRATA_S1_QA().view.yaw")
-                page.mouse.move(640,360)
-                if page.evaluate("document.pointerLockElement !== document.querySelector(\"#view\")"):
-                    page.mouse.down()
-                    try: page.mouse.move(664,360,steps=4)
-                    finally: page.mouse.up()
-                else: page.mouse.move(664,360,steps=4)
-                page.wait_for_function("(y)=>Math.abs(STRATA_S1_QA().view.yaw-y)>0.01",arg=before,timeout=5000)
+                # Browser automation may not provide relative mouse events while
+                # native pointer lock is active. The real drag fallback is also
+                # a supported user path. Test it in a separate context below;
+                # the route itself remains physical keyboard-only.
                 if checkpoints is not None:
                     drive_route(page,checkpoints,snapshot,lambda name:page.screenshot(path=str(out/f"{name}.png")),evidence)
                 for a in actions or []:
@@ -230,6 +227,24 @@ def run(root, actions_path, out, engine):
                 page.screenshot(path=str(out/"notebook-reloaded.png"))
                 assert not errors, errors
                 assert not external, external
+                # A fresh context with coarse pointer uses the real pointer drag
+                # path without asking the browser for native pointer lock.
+                touch_ctx=browser.new_context(viewport={"width":1280,"height":720},has_touch=True)
+                try:
+                    drag=touch_ctx.new_page()
+                    drag.goto(base+"?qa=1")
+                    drag.wait_for_function("STRATA_S1_QA().ready")
+                    drag.locator("#play").click()
+                    drag.wait_for_function("STRATA_S1_QA().phase===1")
+                    assert drag.evaluate("document.pointerLockElement===null")
+                    before=drag.evaluate("STRATA_S1_QA().view.yaw")
+                    drag.mouse.move(640,360)
+                    drag.mouse.down()
+                    try: drag.mouse.move(740,360,steps=8)
+                    finally: drag.mouse.up()
+                    drag.wait_for_function("(y)=>Math.abs(STRATA_S1_QA().view.yaw-y)>0.01",arg=before,timeout=5000)
+                    (out/"mouse-drag.json").write_text(json.dumps({"before":before,"after":drag.evaluate("STRATA_S1_QA().view.yaw"),"input":"Playwright mouse drag, coarse-pointer context"}))
+                finally: touch_ctx.close()
                 (out / "result.json").write_text(json.dumps({"build":build,"browser":engine,"start":start,"end":final,"actions":evidence,"errors":errors,"external":external}, indent=2))
             finally:
                 if not page.is_closed():
@@ -239,6 +254,8 @@ def run(root, actions_path, out, engine):
                         (out/"partial-trace.json").write_text(json.dumps(page.evaluate("STRATA_S1_TRACE()")))
                     except Exception:
                         pass
+                try: (out/"ui-status.txt").write_text(page.locator("#menu").inner_text())
+                except Exception: pass
                 ctx.tracing.stop(path=str(out / "trace.zip"))
                 (out / "errors.json").write_text(json.dumps(errors))
                 ctx.close()
