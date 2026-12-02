@@ -1,0 +1,181 @@
+name: STRATA extracted offline apartment and hillside entrances
+on:
+  push:
+    branches: [work/adot-a10-two-entrance-offline]
+    paths: [.github/workflows/adot-two-entrance-offline.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  hillside:
+    if: github.repository == 'Vasysik/strata' && github.ref == 'refs/heads/work/adot-a10-two-entrance-offline'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: client
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 4a19b2cb8b27755450f08aafed6d6e2bdc4a023b
+          path: native-lots
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 99419c3a017dae243df506389ba55152fd51e305
+          path: carrier
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f45bf3ac65f716987c70914f675616266c9ec4ff
+          path: cut-producer
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 609d7fe9bfa19fb8502d35b1aedf5275ccf870d4
+          path: upper-producer
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2789f8c18717a4ff9fb607039f7b458fd62ffb5e
+          path: controller
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Fetch and verify exact original artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p staged evidence
+          download() {
+            local id="$1" out="$2"
+            for attempt in 1 2 3 4; do
+              if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$out.part"; then
+                mv "$out.part" "$out"
+                return 0
+              fi
+              sleep "$((2*attempt))"
+            done
+            return 1
+          }
+          download 15643351911 legacy.zip
+          download 15641783493 source47.zip
+          cat <<'HASHES' | sha256sum --check --strict
+          5e3816b12c2d8563587fbe6b7ce82672801df3e1a51531235c0ce2b9a39505a8  legacy.zip
+          1b3d72ae124ba2fb871f1c0491a7fa7917b1568ffc4ce4440e3db254124b4c17  source47.zip
+          HASHES
+          unzip -q legacy.zip 'city/*' -d staged
+      - name: Install pinned Rust and calculate authentic lot assignments
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          cd native-lots
+          terrain=abb22b4b014b0c7b4fa5cf1818a21738b3a61c8d
+          history=1ff6e77ad485a3d9fae6f1e2a154e15536ecf074
+          git fetch origin --depth 1 "$terrain" "$history"
+          mkdir -p crates/strata-terrain/src/successor crates/strata-terrain/examples
+          for p in lib.rs successor.rs successor/water.rs; do
+            git show "$terrain:crates/strata-terrain/src/$p" > "crates/strata-terrain/src/$p"
+          done
+          git show "$history:crates/strata-history/src/organic.rs" > crates/strata-history/src/organic.original.rs
+          python3 tools/metro/instrument_lot_assignments.py organic crates/strata-history/src/organic.original.rs > crates/strata-history/src/organic.rs
+          cp tools/metro/economy.rs crates/strata-terrain/examples/hq_economy.rs
+          cp tools/metro/hq_metro.rs crates/strata-terrain/examples/hq_metro.original.rs
+          python3 tools/metro/instrument_lot_assignments.py metro tools/metro/hq_metro.rs > crates/strata-terrain/examples/hq_metro.rs
+          cargo +1.85.1 run --locked --release -p strata-terrain --example hq_metro -- "$GITHUB_WORKSPACE/lot-output" forward -1 0 economy
+          python3 tools/metro/audit_lot_assignments.py "$GITHUB_WORKSPACE/lot-output"
+          cd "$GITHUB_WORKSPACE"
+          printf '%s  %s\n' 941f6c874369ad999f7a02a90fef3839bad7102dd9eabb970fd5a07a1d3b6e63 lot-output/lot-assignments.tsv | sha256sum --check --strict
+      - name: Compile pinned HCL1 and rebuild exact input geometry
+        run: |
+          set -euo pipefail
+          common=/tmp/strata-hcl1-repro-v1
+          mkdir "$common"
+          cp -a controller "$common/source"
+          (
+            cd "$common/source"
+            export CARGO_HOME="$common/cargo" CARGO_TARGET_DIR="$common/target" CARGO_INCREMENTAL=0
+            export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=/canonical/cargo --remap-path-prefix=$(pwd)=/canonical/strata"
+            cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown --manifest-path experiments/agent-07/integration/hillside-live-v1/Cargo.toml
+          )
+          cp "$common/target/wasm32-unknown-unknown/release/strata_a07_hillside_live_v1.wasm" evidence/hcl1.wasm
+          sha256sum evidence/hcl1.wasm | tee evidence/hcl1-sha256.txt
+          python3 -B carrier/tools/metro/export_dev_terrain_c1.py source47.zip -11 4 -8 5 > dev-terrain.json
+          python3 -B cut-producer/tools/metro/export_dev_hillside_excavation.py source47.zip lot-output/lot-assignments.tsv dev-terrain.json > cut-line.json
+          python3 -B cut-producer/tools/metro/export_dev_hillside_podval.py source47.zip lot-output/lot-assignments.tsv dev-terrain.json > lower-line.json
+          python3 -B upper-producer/tools/metro/export_dev_hillside_living_floor.py source47.zip lot-output/lot-assignments.tsv dev-terrain.json > upper-line.json
+          python3 -c 'from pathlib import Path; [Path(k+".json").write_bytes(Path(k+"-line.json").read_bytes().removesuffix(bytes([10]))) for k in ("cut","lower","upper")]'
+          python3 client/tools/successor-client/stage_hillside.py staged/city hillside-player dev-terrain.json cut.json lower.json upper.json evidence/hcl1.wasm
+      - name: Actual same game in real browser, approach through upper room and cellar return
+        env:
+          BROWSER: ${{ matrix.browser }}
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
+        run: |
+          set -euo pipefail
+          python3 -m pip install playwright==1.55.0
+          python -m playwright install --with-deps "$BROWSER"
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          python3 -u -m http.server --bind 127.0.0.1 --directory hillside-player 0 > evidence/server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..100}; do test ! -s evidence/server.log || break; kill -0 "$pid"; sleep .1; done
+          port="$(sed -n '1s/.*port \([0-9]*\).*/\1/p' evidence/server.log)"
+          test -n "$port"
+          xvfb-run -a -s '-screen 0 1600x1000x24' python3 client/tools/successor-client/hillside-browser-smoke.py "http://127.0.0.1:$port/" evidence/browser --browser "$BROWSER"
+      - name: Pack two exact local entrances and prove the extracted ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BROWSER: firefox
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
+        run: |
+          set -euo pipefail
+          sc=client/tools/successor-client
+          fetched=0
+          for i in 1 2 3 4; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15657773174/zip" > exact-apartment-proof.zip; then fetched=1; break; fi
+            sleep "$((2*i))"
+          done
+          test "$fetched" = 1
+          echo 'cd6a3fe82294412dfefe271d0b68b21fbc0eab533a3066aaeb75f648f4e3e947  exact-apartment-proof.zip' | sha256sum --check
+          unzip -j exact-apartment-proof.zip 'STRATA-AGC4-local-dev.zip' -d unchanged
+          python3 "$sc/pack_two_entrances.py" hillside-player cut-producer upper-producer source47.zip lot-output/lot-assignments.tsv unchanged/STRATA-AGC4-local-dev.zip evidence/browser portable
+          mv portable/STRATA-AGC4-plus-hillside.zip evidence/
+          mkdir fresh
+          unzip -q evidence/STRATA-AGC4-plus-hillside.zip -d fresh
+          base=fresh/STRATA-AGC4-plus-hillside
+          python3 "$base/START.py" --qa > evidence/two-entrances.log 2> evidence/two-entrances-server.log &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..100}; do grep -q '^HILLSIDE_BASE=' evidence/two-entrances.log && break; kill -0 "$pid"; sleep .1; done
+          apt="$(sed -n 's/^APARTMENT_BASE=//p' evidence/two-entrances.log)"
+          hill="$(sed -n 's/^HILLSIDE_BASE=//p' evidence/two-entrances.log)"
+          test -n "$apt"; test -n "$hill"; test "$hill" != "$apt"
+          test "$(curl -s -o /dev/null -w '%{http_code}' "${hill}source/source47.zip")" = 404
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: offhost.invalid' "$hill")" = 403
+          xvfb-run -a -s '-screen 0 1600x1000x24' python3 "$sc/hillside-browser-smoke.py" "$hill" evidence/portable-hillside --browser "$BROWSER"
+          for v in open closed; do
+            xvfb-run -a -s '-screen 0 1600x1000x24' python3 "$sc/successor-agc4-browser-smoke.py" "$apt" "evidence/portable-apartment-$v" --browser "$BROWSER" --variant "$v"
+          done
+          printf '\n' >> "$base/hillside/source/assignments.tsv"
+          if python3 "$base/hillside/START_HILLSIDE.py" > evidence/hillside-tamper.log 2>&1; then exit 1; fi
+          grep 'HCL1 archive digest mismatch: source/assignments.tsv' evidence/hillside-tamper.log
+          sha256sum evidence/STRATA-AGC4-plus-hillside.zip > evidence/portable-sha256.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-two-entrance-offline-${{ matrix.browser }}
+          path: evidence
+          if-no-files-found: warn
+          retention-days: 7
