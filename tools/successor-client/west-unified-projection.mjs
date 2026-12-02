@@ -63,7 +63,7 @@ export async function projectWestUnified(w,{input,states,generation,heavyToken,s
  }
  if(streets){
   const {projectWestPaving}=await import('./west-unified-paving.mjs');
-  for(const m of await projectWestPaving(streets,input,ground))mesh(m,{kind:'road',sourceHash:m.sourceHash,terrainHash:m.terrainHash,materialPage:0,domain:m.domain});
+  for(const m of await projectWestPaving(streets,input,ground,cut))mesh(m,{kind:'road',sourceHash:m.sourceHash,terrainHash:m.terrainHash,materialPage:0,domain:m.domain});
  }
  NEED(pages.length<=31&&total*4<=8*1024*1024,'AGW1 original GPU resident geometry/page cap');
  const verts=new Float32Array(total);let offset=0;for(const b of pieces){verts.set(b,offset);offset+=b.length}

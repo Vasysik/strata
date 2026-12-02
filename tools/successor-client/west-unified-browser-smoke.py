@@ -76,7 +76,14 @@ with sync_playwright() as pw:
    assert all(r['sourceHash']!=OLD_TILE for r in v['batches'])
   else:assert not cut
   n=sum(r['count']//3 for r in v['batches'] if r['kind']=='road');paving.append(n)
-  if a.require_paving:assert n>0,'no authentic road surface in this active working set'
+  if a.require_paving:
+   roads=[r for r in v['batches'] if r['kind']=='road']
+   north=[r for r in roads if r['sourceHash']=='f63791c830fad8a515213106ca675b0c1452844c6fc291a21da87f8e28ab6ddf']
+   old=[r for r in roads if r['sourceHash']=='dfa3e13c9388561d19c2650a3228babb823b96a39a7faf491ba6f841f7b55c1c']
+   assert sum(r['count']//3 for r in north)=={-11:62,-10:46,-9:89}[w]
+   assert sum(r['count']//3 for r in old)=={-11:153,-10:143,-9:143}[w]
+   assert len(north)+len(old)==len(roads)
+   assert sum(r['count']//3 for r in north if r['terrainHash']==CUT)==(43 if w==-9 else 0)
   dump(name+'-gpu.json',v)
   return v
  try:

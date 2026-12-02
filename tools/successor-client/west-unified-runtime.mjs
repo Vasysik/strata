@@ -1,6 +1,7 @@
 import {openAgc2City} from './successor-agc2-runtime.mjs';
 import {exactRead} from './successor-agc2-source.mjs';
 import {PILOT_CONTEXT,PILOT_WORLD} from './render/successor-prism-render.mjs';
+import {westPaving} from './west-paving-source.mjs';
 import {bindInterior} from './agc4-interior-layer.mjs';
 import {westCatalog,expectedWestGPU,verifyWestGPU} from './west-unified-projection.mjs';
 import {openWestUnified,unifiedPacket,verifyWestActive,AGW1_WASM} from './west-unified-source.mjs';
@@ -21,9 +22,9 @@ function doors(body,states){
 export async function makeWestUnifiedEntry({pageURL=location.href,fetchAsset=fetch}={}){
  const url=new URL(pageURL);
  const fetchExact=(n,cap,h)=>exactRead(new URL(n,url),cap,h,{fetchAsset});
- const [source,physics,engine]=await Promise.all([openWestUnified({url,fetchAsset}),
+ const [source,physics,engine,streets]=await Promise.all([openWestUnified({url,fetchAsset}),
    fetchExact('./successor-input/agw1.wasm',16*1024*1024,AGW1_WASM),
-   fetchExact('./render/strata_a02.wasm',16*1024*1024,'1a415ad2a8f9609faf2bd31c2708df1de2027a9e40f2f7a50554086da6b2c118')]);
+   fetchExact('./render/strata_a02.wasm',16*1024*1024,'1a415ad2a8f9609faf2bd31c2708df1de2027a9e40f2f7a50554086da6b2c118'),westPaving(url,fetchAsset)]);
  const scene=Object.freeze({stage:STAGE,contextId:PILOT_CONTEXT,sourceWorld:PILOT_WORLD,firstWindowParcels:23,canonicalWorld:false,E1:false});
  let entered=false;
  const tokenCache=new WeakMap(),targetCache=new WeakMap();
@@ -64,7 +65,7 @@ export async function makeWestUnifiedEntry({pageURL=location.href,fetchAsset=fet
      }
      heavyTarget=targetCache.get(input.heavy);
     }
-    return {body:{...input,heavyTarget},catalog:westCatalog(input),spec:{westUnified:{input,states,generation:revision,heavyToken}}};
+    return {body:{...input,heavyTarget},catalog:westCatalog(input),spec:{westUnified:{input,states,generation:revision,heavyToken,streets}}};
    },
    expectedGpu:expectedWestGPU,verifyGpu:verifyWestGPU,
   };

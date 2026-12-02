@@ -9,6 +9,8 @@ from stage_agc2_renderer import patch_agc2
 from stage_ensemble_player import stage_projection
 from stage_interior_renderer import patch_fixed_interior_renderer
 PINS={
+ 'street-rational.json':'dfa3e13c9388561d19c2650a3228babb823b96a39a7faf491ba6f841f7b55c1c',
+ 'agw1-north-paving.json':'f63791c830fad8a515213106ca675b0c1452844c6fc291a21da87f8e28ab6ddf',
  'hillside-cut.json':'c38937d4a1d9ff13729516badc50741e17c996ac2c27adc1bf7ba189f9fec1a9',
  'hillside-lower.json':'0074a670f99608d7c573d84bfd111ac56f38efa3b56f1fc6f7932646d8d56c5b',
  'hillside-upper.json':'fd67d131a374737b7cedca580d34b020f99eb3fe58496a94b8d6cc41a7f76305',
@@ -26,7 +28,7 @@ def build(a):
     out=a.output;stage(a.legacy,out)
     patch_a02(out);patch_agc2(out);stage_projection(out);patch_fixed_interior_renderer(out)
     here=Path(__file__).parent
-    for n in ('west-unified-source.mjs','west-unified-runtime.mjs','west-unified-projection.mjs','west-unified-transaction.mjs',
+    for n in ('west-paving-source.mjs','west-unified-paving.mjs','west-unified-source.mjs','west-unified-runtime.mjs','west-unified-projection.mjs','west-unified-transaction.mjs',
              'historic-entry-source.mjs','historic-entry-projection.mjs','hillside-source.mjs','hillside-projection.mjs',
              'successor-agc2-runtime.mjs','successor-agc2-source.mjs','successor-ensemble-source.mjs'):
         shutil.copyfile(here/n,out/n)
