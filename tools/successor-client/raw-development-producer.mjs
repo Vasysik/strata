@@ -47,7 +47,7 @@ export function openRawDevelopmentProducer(pins,{baseURL=location.href,fetchAsse
   try{value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
   catch{throw new RawProducerBlocked('SUCCESSOR_RAW_ABI_INVALID','Ошибочный формат пакета генератора.');}
   const {nonAxisAligned}=inspectRaw(value,parcel,nature);
-  return Object.freeze({value,nonAxisAligned});
+  return Object.freeze({value,nonAxisAligned,rawBytes:bytes.slice()});
  }
  return Object.freeze({load,parcels:Object.freeze([...expected.keys()])});
 }
