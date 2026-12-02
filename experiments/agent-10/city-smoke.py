@@ -50,6 +50,15 @@ def main():
     assert all(math.dist(x["feet"],y["feet"])<=100+20*(y["tick"]-x["tick"]) for x,y in zip(trace["samples"],trace["samples"][1:])),"Discontinuous actual player"
     stream=page.evaluate("STRATA_S1_STREAM()");assert stream["commits"]>=2 and not stream["error"] and len(stream["proofs"])==stream["commits"]
     dump("stream-evidence.json",stream);dump("gpu-end.json",page.evaluate("STRATA_S1_GPU_AUDIT()"));dump("route-trace.json",trace);capture("street-end")
+    if build.get("transportArtifact"):
+     assert stream["horizon"] and not stream["horizon"]["failures"],stream["horizon"]
+     page.wait_for_function("STRATA_CITY_PERFORMANCE().horizon.settled",timeout=120000)
+     horizon=page.evaluate("STRATA_CITY_HORIZON()")
+     assert horizon["resident"]>0 and horizon["meshBytes"]+horizon["textureBytes"]<=40000000
+     assert any(v["kind"]==4 for r in horizon["resources"] for v in r["ranges"]), "No actual far exterior"
+     assert any(v["kind"]=="road" for r in horizon["resources"] for v in r["ranges"]), "No actual transport ranges"
+     assert any(p["transport"] for p in stream["proofs"]), "No actual near transport readback"
+     dump("horizon-audit.json",horizon);dump("performance.json",page.evaluate("STRATA_CITY_PERFORMANCE()"));capture("horizon")
     page.keyboard.press("n")
     with page.expect_download() as dl:page.locator("#export").click()
     dl.value.save_as(str(out/"signed-notebook.json"))
