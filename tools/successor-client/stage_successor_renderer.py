@@ -31,6 +31,7 @@ def patch_a02(site):
   (Array.isArray(c.rawHashes)&&c.rawHashes.every(h=>typeof h==="string"&&/^[a-f0-9]{64}$/.test(h))&&new Set(c.rawHashes).size===c.rawHashes.length?JSON.stringify([...c.rawHashes].sort()):false);
  return plans(a)!==null&&plans(a)===plans(b)&&tiles(a)===tiles(b)&&raws(a)!==false&&raws(a)===raws(b);''')
     ren=one(ren, 'updating=false, disposed=false;', 'updating=false, disposed=false;\nif(options.startPaused===true)stopped=true;')
+    ren=one(ren, 'state.frames++;state.drawCalls=visible.length;', 'state.frames++;state.drawCalls=visible.length;\n  if(manifest?.domain==="DEV-PRISM-v1")state.visibleRawParcels=visible.filter(c=>c.kind==="successor-exterior").map(c=>c.parcel);')
     source=Path(__file__).with_name("successor-prism-render.mjs").read_bytes()
     records.write_text(rec)
     renderer.write_text(ren)
