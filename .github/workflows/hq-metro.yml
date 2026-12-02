@@ -1,5 +1,7 @@
 name: HQ actual metropolis producer integration
 on:
+  push:
+    branches: [work/hq-metro-nature-integration]
   pull_request:
     branches: [main]
     paths:
@@ -9,13 +11,13 @@ permissions:
   contents: read
 jobs:
   compose-producers:
-    if: github.event.pull_request.head.ref == 'work/hq-metro-nature-integration' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'push' || (github.event.pull_request.head.ref == 'work/hq-metro-nature-integration' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -53,6 +55,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: hq-metro-actual-producer-${{ github.event.pull_request.head.sha }}
+          name: hq-metro-actual-producer-${{ github.event.pull_request.head.sha || github.sha }}
           path: export/
           if-no-files-found: warn
