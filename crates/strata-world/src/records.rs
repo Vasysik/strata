@@ -1308,12 +1308,20 @@ impl Checked for Portal {
 }
 impl Checked for BuildingPlan {
     fn check(&self, m: &Manifest) -> Result<()> {
+        self.check_geometry(m, self.typology == 1)
+    }
+}
+
+impl BuildingPlan {
+    // Shared structural validation; only the schema-specific caller decides
+    // which classification codes are legal. C1 remains typology 1 only.
+    fn check_geometry(&self, m: &Manifest, classification_allowed: bool) -> Result<()> {
         for v in [&self.id, &self.parcel, &self.history] {
             id(v)?;
         }
         global(self.origin, m)?;
         local_bounds(self.bounds, self.origin, m)?;
-        require(self.typology == 1, RecordError::UnknownKind)?;
+        require(classification_allowed, RecordError::UnknownKind)?;
         require((1..=256).contains(&self.floors), RecordError::OutOfBounds)?;
         require(
             self.components.len() <= 65_536
@@ -1489,3 +1497,6 @@ impl TerrainTile {
         out
     }
 }
+
+/// Explicit non-release city context and versioned architecture record codec.
+pub mod development;
