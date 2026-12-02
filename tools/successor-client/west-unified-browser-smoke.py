@@ -63,8 +63,14 @@ with sync_playwright() as pw:
    move(0,x);move(2,z)
   elif abs(dx)>=abs(dz):move(2,z);move(0,x)
   else:move(0,x);move(2,z)
+  for _ in range(3):
+   s=snap()
+   if math.hypot(s['feet'][0]-x,s['feet'][2]-z)<=14:break
+   # Physics naturally drifts across sloped triangles. Correct with the same real keyboard,
+   # not a wider tolerance, new witness, or pose injection.
+   move(0,x);move(2,z)
   s=snap()
-  assert s['engine']['recoveries']=='0' and math.hypot(s['feet'][0]-x,s['feet'][2]-z)<=14
+  assert s['engine']['recoveries']=='0' and math.hypot(s['feet'][0]-x,s['feet'][2]-z)<=14,(x,z,s['feet'])
   return s
  def audit(w,name):
   v=page.evaluate('STRATA_S1_GPU_AUDIT()')

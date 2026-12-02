@@ -186,3 +186,5 @@ jobs:
           path: evidence
           if-no-files-found: warn
           retention-days: 7
+
+# Recenter ordinary keys on a sloped surface before exact signed waypoint checks.
