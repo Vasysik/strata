@@ -1,0 +1,59 @@
+name: A01 city stream runtime diagnostic
+on:
+  push:
+    branches: ['work/a01-city-stream-runtime']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  runtime:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46761327919
+          name: s1-staged-cfcbc1d6abbf69a235b3e5fcbf4a90d222970c80
+          path: ${{ runner.temp }}/actual
+      - name: Strict workspace and actual 004 record streaming
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir evidence
+          printf '%s\n' "$(git rev-parse HEAD)" > evidence/source.txt
+          uname -m | tee evidence/host.txt
+          rustc -Vv >> evidence/host.txt
+          sha256sum Cargo.lock | tee evidence/lock.sha256
+          echo '24580e0f43f039ba10cd194e3dc51977fd8848ad919b9cab0abbdc40d18cfeef  Cargo.lock' | sha256sum -c
+          cargo metadata --locked --format-version 1 > evidence/metadata.json
+          cargo fmt --all -- --check 2>&1 | tee evidence/fmt.log
+          cargo clippy --locked --workspace --all-targets -- -D warnings 2>&1 | tee evidence/clippy.log
+          cargo test --locked --workspace 2>&1 | tee evidence/test.log
+          cargo build --locked --workspace
+          cargo build --locked --release --target wasm32-unknown-unknown -p strata-web
+          python3 experiments/agent-01/scripts/oracle.py > evidence/oracle.txt
+          cargo run --locked --quiet -p strata-world --bin vectors > evidence/native.txt
+          cmp evidence/oracle.txt evidence/native.txt
+          node experiments/agent-01/scripts/wasm-parity.mjs target/wasm32-unknown-unknown/release/strata_web.wasm evidence/native.txt experiments/agent-01/fixtures/vectors.txt
+          node experiments/agent-01/scripts/stream-actual.mjs target/wasm32-unknown-unknown/release/strata_web.wasm "$RUNNER_TEMP/actual" | tee evidence/stream.json
+          cp target/wasm32-unknown-unknown/release/strata_web.wasm evidence/
+          cp crates/strata-web/www/world-stream.mjs evidence/
+          git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a01-stream-runtime-${{ matrix.runner }}
+          path: evidence/
