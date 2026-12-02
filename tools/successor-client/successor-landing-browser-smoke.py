@@ -37,7 +37,7 @@ with sync_playwright() as pw:
         palette=page.evaluate("STRATA_S1_GPU_AUDIT()")
         save("actual-a02-readback.json",palette)
         assert SOURCE in palette["sourceCatalog"]["rawHashes"] and palette["sourceCatalog"]==palette["nearSourceCatalog"]
-        assert not any(b["kind"].startswith("successor-interior") for b in palette["batches"])
+        assert not any(str(b["kind"]).startswith("successor-interior") for b in palette["batches"])
         page.locator("[data-tab=settings]").click();page.locator("#dragLook").check()
         page.locator("#settings-form button[type=submit], #settings-form button:not([type])").last.click()
         page.locator("#play").click()
