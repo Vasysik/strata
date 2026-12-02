@@ -47,6 +47,9 @@ jobs:
           github-token: ${{ github.token }}
           path: alpha
       - name: Stage actual game with streaming
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
         run: |
           set -euxo pipefail
           a=experiments/agent-02
@@ -54,13 +57,14 @@ jobs:
           python "$a/integrate_stream.py" "$a" alpha/site "$a/target/wasm32-unknown-unknown/release/strata_a02.wasm"
           python -m pip install playwright==1.55.0 pillow==11.1.0
           python -m playwright install --with-deps chromium firefox
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
           mkdir -p evidence
           python -m http.server 8080 --bind 127.0.0.1 --directory alpha/site > evidence/http.log 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for i in {1..20}; do curl -fsS http://127.0.0.1:8080/ >/dev/null && break; sleep 1; done
           python "$a/stream_game_smoke.py" http://127.0.0.1:8080/ evidence/chromium chromium
-          python "$a/stream_game_smoke.py" http://127.0.0.1:8080/ evidence/firefox firefox
+          xvfb-run -a -s "-screen 0 1600x1000x24" python "$a/stream_game_smoke.py" http://127.0.0.1:8080/ evidence/firefox firefox
       - uses: actions/upload-artifact@v4
         if: always()
         with:

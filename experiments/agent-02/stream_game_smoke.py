@@ -4,11 +4,19 @@ from playwright.sync_api import sync_playwright
 base,out,engine=sys.argv[1],Path(sys.argv[2]),sys.argv[3]
 out.mkdir(parents=True,exist_ok=True)
 with sync_playwright() as pw:
- browser=getattr(pw,engine).launch(args=["--enable-unsafe-swiftshader"] if engine=="chromium" else [])
+ # Use the same software WebGL2-capable Firefox runner as reviewed A05 #34.
+ kwargs={"args":["--enable-unsafe-swiftshader"]} if engine=="chromium" else {"headless":False,"firefox_user_prefs":{"webgl.force-enabled":True}}
+ browser=getattr(pw,engine).launch(**kwargs)
  page=browser.new_page(viewport={"width":1280,"height":720})
- errors=[];page.on("pageerror",lambda e: errors.append(str(e)))
+ errors=[];console=[];page.on("pageerror",lambda e: errors.append(str(e)));page.on("console",lambda m:console.append([m.type,m.text]))
  page.goto(base+"?qa=1")
- page.wait_for_function("() => globalThis.STRATA_S1_QA?.().ready && globalThis.STRATA_STREAM_QA",timeout=90000)
+ try:
+  page.wait_for_function("() => globalThis.STRATA_S1_QA?.().ready && globalThis.STRATA_STREAM_QA",timeout=90000)
+ except Exception:
+  diag=page.evaluate("() => ({error:document.getElementById('error')?.textContent,status:document.getElementById('status')?.textContent,webgl2:!!document.createElement('canvas').getContext('webgl2'),qa:globalThis.STRATA_S1_QA?.()})")
+  (out/"boot-failure.json").write_text(json.dumps(dict(browser=browser.version,diagnostic=diag,errors=errors,console=console),indent=2))
+  page.screenshot(path=str(out/"boot-failure.png"))
+  raise
  def snapshot():return page.evaluate("() => STRATA_S1_QA()")
  def stream():return page.evaluate("() => STRATA_STREAM_QA.stats()")
  def audit():return page.evaluate("() => STRATA_STREAM_QA.fullAudit()")
@@ -20,7 +28,7 @@ with sync_playwright() as pw:
  page.keyboard.down("w")
  try:page.wait_for_function("() => {const s=STRATA_S1_QA();return s.playing&&Array.isArray(s.feet)&&s.view&&s.tick>0;}",timeout=15000)
  finally:page.keyboard.up("w")
- start=snapshot();first=stream();full=audit();near=collision()
+ start=snapshot();first=stream();full=audit();near=collision();started_at=time.monotonic()
  assert first["activeTiles"]>=40 and first["activeTiles"]<=53 and first["missing"]==0 and first["committed"]>=1,first
  assert len(full["sourceCatalog"]["tileHashes"])==first["activeTiles"] and len(near["sourceCatalog"]["tileHashes"])==4
  assert len(near["batches"])==6 and near["meshBytes"]==1354080
@@ -41,7 +49,7 @@ with sync_playwright() as pw:
    for k in reversed(keys):page.keyboard.up(k)
  else:raise AssertionError(("actual player failed to cross terrain chunk",snapshot(),stream()))
  page.wait_for_function("() => STRATA_STREAM_QA.stats().committed>=2 && !STRATA_STREAM_QA.stats().loading",timeout=30000)
- end=snapshot();last=stream();after=audit();near_after=collision()
+ end=snapshot();elapsed=time.monotonic()-started_at;last=stream();after=audit();near_after=collision()
  assert last["error"] is None and last["failed"]==0 and last["cacheEntries"]<=96 and last["activeRecords"]<=64
  assert last["center"]!=first["center"] and last["cacheHits"]>0
  assert set(full["sourceCatalog"]["tileHashes"])!=set(after["sourceCatalog"]["tileHashes"])
@@ -51,7 +59,7 @@ with sync_playwright() as pw:
  if snapshot()["playing"]:page.keyboard.press("Escape")
  page.wait_for_function("() => !STRATA_S1_QA().playing")
  transaction=page.evaluate("() => STRATA_STREAM_QA.transactionProbe()")
- evidence=dict(scope="actual 004 A10 game with streamed visual terrain, no expansion of physics, software GPU",browser=browser.version,start=start,end=end,streamStart=first,streamEnd=last,fullStart=full,fullEnd=after,collisionStart=near,collisionEnd=near_after,transaction=transaction,errors=errors)
+ evidence=dict(scope="actual 004 A10 game with streamed visual terrain, no expansion of physics, software GPU",browser=browser.version,start=start,end=end,streamStart=first,streamEnd=last,fullStart=full,fullEnd=after,collisionStart=near,collisionEnd=near_after,transaction=transaction,performance=dict(scope='CI software renderer; not hardware benchmark',elapsedSeconds=elapsed,renderedFrames=end['engine']['frames']-start['engine']['frames'],observedFramesPerSecond=(end['engine']['frames']-start['engine']['frames'])/elapsed),errors=errors,console=console)
  (out/"report.json").write_text(json.dumps(evidence,indent=2))
  assert not errors,errors
  browser.close()
