@@ -391,9 +391,9 @@ impl<'a> DevelopmentGeometry<'a> {
         require(mesh.source_hash == self.source_hash, RecordError::MissingDependency)?;
         for span in &mesh.spans {
             let component = self.component(span.component)?;
-            let lo = component.bounds.min.translate(self.plan.plan.origin, m)
+            let lo = self.plan.plan.origin.translate(component.bounds.min, m)
                 .map_err(|_| RecordError::OutOfBounds)?;
-            let hi = component.bounds.max.translate(self.plan.plan.origin, m)
+            let hi = self.plan.plan.origin.translate(component.bounds.max, m)
                 .map_err(|_| RecordError::OutOfBounds)?;
             for &index in &mesh.indices[span.first_index as usize..(span.first_index + span.count) as usize] {
                 let v = &mesh.vertices[index as usize];
@@ -421,8 +421,8 @@ impl<'a> DevelopmentGeometry<'a> {
         let component = self.component(collider.component)?;
         let global_bounds = |b: Aabb, origin: Vec3| -> Result<Aabb> {
             Ok(Aabb {
-                min: b.min.translate(origin, m).map_err(|_| RecordError::OutOfBounds)?,
-                max: b.max.translate(origin, m).map_err(|_| RecordError::OutOfBounds)?,
+                min: origin.translate(b.min, m).map_err(|_| RecordError::OutOfBounds)?,
+                max: origin.translate(b.max, m).map_err(|_| RecordError::OutOfBounds)?,
             })
         };
         require(

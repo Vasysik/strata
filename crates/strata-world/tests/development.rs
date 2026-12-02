@@ -75,6 +75,8 @@ fn parameterized_geometry_and_lineage() {
         p.plan.typology = classification;
         assert!(p.encode(&context).is_ok());
     }
+    p.programs = vec![Program { purpose: Purpose::Heating, capacity: 1 }, Program { purpose: Purpose::Substation, capacity: 2 }];
+    assert!(p.encode(&context).is_ok());
     p.plan.typology = 7;
     assert_eq!(p.encode(&context), Err(RecordError::UnknownKind));
     p = original.clone();

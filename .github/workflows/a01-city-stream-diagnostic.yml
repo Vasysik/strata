@@ -67,7 +67,7 @@ jobs:
           node experiments/agent-01/scripts/wasm-parity.mjs target/wasm32-unknown-unknown/release/strata_web.wasm evidence/native.txt experiments/agent-01/fixtures/vectors.txt
           node experiments/agent-01/scripts/stream-actual.mjs target/wasm32-unknown-unknown/release/strata_web.wasm "$RUNNER_TEMP/actual" | tee evidence/stream.json
           python3 experiments/agent-01/scripts/development-oracle.py > evidence/development-oracle.txt
-          echo '6a4c47161cbabc74d01b7f102e35afb1eae43e08cd17f2aa8112893ef8137069  evidence/development-oracle.txt' | sha256sum -c
+          echo 'defc83fd4dff3dd8d4883fdc98a2445e7ec11cd5738a7f95abf70aa70a7efc4c  evidence/development-oracle.txt' | sha256sum -c
           cargo run --locked --quiet -p strata-world --bin dev_city -- vectors > evidence/development-native.txt
           cmp evidence/development-oracle.txt evidence/development-native.txt
           echo "1276994a06df00c6d13759be967fe0166a35b59cf91bb0a24bb75e7e999dcb3c  $RUNNER_TEMP/actual-building/building/building.c1" | sha256sum -c

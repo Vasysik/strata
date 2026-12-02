@@ -8,7 +8,7 @@ const [wasmPath, oraclePath, actualDir] = process.argv.slice(2);
 const wasm = new Uint8Array(readFileSync(wasmPath));
 const oracle = readFileSync(oraclePath,'utf8');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
-assert.equal(sha(oracle),'6a4c47161cbabc74d01b7f102e35afb1eae43e08cd17f2aa8112893ef8137069');
+assert.equal(sha(oracle),'defc83fd4dff3dd8d4883fdc98a2445e7ec11cd5738a7f95abf70aa70a7efc4c');
 const {instance}=await WebAssembly.instantiate(wasm);
 const e=instance.exports;
 const len=e.strata_dev_vector_len(),ptr=e.strata_dev_vector_ptr();
