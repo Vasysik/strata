@@ -1,0 +1,56 @@
+name: A04 actual World Preview 004
+on:
+  pull_request:
+    paths:
+      - 'experiments/agent-04/world-preview/**'
+      - '.github/workflows/a04-world-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch exact original history archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' \
+            'https://api.github.com/repos/Vasysik/strata/actions/artifacts/15547627902/zip' \
+            --output "$RUNNER_TEMP/history.zip"
+          echo "65795593acb2651c78384ebceceae6962204b95c201de03ae9c7b7b44e1ef051  $RUNNER_TEMP/history.zip" | sha256sum -c
+      - name: Build read-only package
+        run: |
+          python experiments/agent-04/world-preview/build.py "$RUNNER_TEMP/history.zip" "$RUNNER_TEMP/world-preview"
+          echo "5da6ce6f5a2ed1241a7e1df8b784eddeec90326eab8e410ea863115a35e6e393  $RUNNER_TEMP/world-preview/index.html" | sha256sum -c
+      - name: Install browser test dependencies
+        run: |
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps chromium firefox
+      - name: Execute both browsers
+        run: python experiments/agent-04/world-preview/test.py "$RUNNER_TEMP/world-preview"
+      - name: Final package hashes
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/world-preview"
+          git -C "$GITHUB_WORKSPACE" rev-parse HEAD > preview-source-sha.txt
+          find . -type f ! -name SHA256SUMS.preview -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.preview
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-world-preview-004-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/world-preview
+          if-no-files-found: error
+          retention-days: 14
