@@ -264,12 +264,7 @@ pub extern "C" fn render_project(kind: u32, horizontal: i64, vertical: i64) -> u
 
 /// Render-only planar terrain LOD. Existing C1 records and default ABI unchanged.
 #[no_mangle]
-pub extern "C" fn render_project_lod(
-    kind: u32,
-    horizontal: i64,
-    vertical: i64,
-    lod: u32,
-) -> usize {
+pub extern "C" fn render_project_lod(kind: u32, horizontal: i64, vertical: i64, lod: u32) -> usize {
     let result = INPUT.with(|input| {
         let lod = u8::try_from(lod).map_err(|_| Error::UnknownKind)?;
         project(
