@@ -7,7 +7,7 @@ import {clusterCatalog,expectedClusterGpu,verifyClusterGpuAudit} from './render/
 import {openClusterSource,verifyClusterWindow,agc2Packet,exactRead,CLUSTER_INDEX} from './successor-agc2-source.mjs';
 export const AGC2_STAGE='dev-city-successor-agc2';
 const ENGINE_SHA='1a415ad2a8f9609faf2bd31c2708df1de2027a9e40f2f7a50554086da6b2c118';
-const A07_SHA='d81ccd7c2674daa7176e4ae775a4f16f6f4e1a9f69ada999d7e8e6b461551853';
+const A07_SHA='91fdc0f9eccb15dd1e4a7d9450334560b0112255eb93dc5a4f4197550d39cef4';
 const SPAWN=[-101250,76800,48750],seq=['reserve','prepare','validate','commit','abort','rollback','seal','advance','read'];
 const need=(v,m)=>{if(!v)throw Error(m);};
 const same=(a,b)=>a.length===b.length&&a.every((v,i)=>Object.is(v,b[i]));
