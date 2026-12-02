@@ -3,13 +3,14 @@ import {decodeRegion,tileKey,span} from './region-cache.mjs';
 const el=(tag,text)=>{const e=document.createElement(tag);if(text)e.textContent=text;return e;};
 // Distinct source context: no current-world player marker, buildings or teleport.
 export function installSuccessorMap(host){
+ const original=[...host.children].map(node=>({node,hidden:node.hidden}));
  const control=el('button','Новый мир: природа');control.type='button';control.id='successor-map-open';
  const panel=el('div');panel.hidden=true;panel.id='successor-map-panel';
  const bar=el('div');bar.style.cssText='display:flex;flex-wrap:wrap;gap:6px;align-items:center';
- const explanation=el('p','Новый, отдельный кандидат мира. Рельеф и вода рассчитываются по координатам; цивилизация и 3D-исследование здесь пока не подключены.');explanation.className='sub';
+ const explanation=el('p','Новый, отдельный кандидат мира. Рельеф и вода рассчитываются по координатам; цивилизация и 3D-исследование здесь пока не подключены. Русла — расчётные линии стока, не физические водные меши.');explanation.className='sub';
  const canvas=el('canvas');canvas.width=960;canvas.height=520;canvas.id='successor-map-canvas';canvas.tabIndex=0;canvas.setAttribute('aria-label','Потоковая природная карта нового кандидата');canvas.style.cssText='width:100%;height:auto;max-height:62dvh;object-fit:contain;touch-action:none;cursor:grab;background:#151c18';
  const status=el('p');status.id='successor-map-status';status.setAttribute('role','status');
- const ctx=canvas.getContext('2d');let cx=0,cz=0,scale=canvas.width/1600000,level=0,client=null,tiles=new Map(),wanted=[],failures=new Map(),drag=null,paint=0;
+ const ctx=canvas.getContext('2d');let cx=0,cz=0,scale=canvas.width/800000,level=0,client=null,tiles=new Map(),wanted=[],failures=new Map(),drag=null,paint=0;
  let lastStats=null;
  function button(text,fn){const b=el('button',text);b.type='button';b.onclick=fn;bar.append(b);return b;}
  const project=(x,z)=>[(x-cx)*scale+canvas.width/2,(z-cz)*scale+canvas.height/2];
@@ -35,12 +36,12 @@ export function installSuccessorMap(host){
   const keys=new Set(wanted.map(q=>tileKey(q.rx,q.rz,q.level)));for(const k of tiles.keys())if(!keys.has(k))tiles.delete(k);for(const k of failures.keys())if(!keys.has(k))failures.delete(k);client.update(wanted);schedule();
  }
  function zoom(factor){scale=Math.max(canvas.width/(span(2)*2.8),Math.min(canvas.width/200000,scale*factor));refresh();}
- function close(){client?.close();client=null;tiles.clear();failures.clear();lastStats=null;panel.hidden=true;control.textContent='Новый мир: природа';if(paint)cancelAnimationFrame(paint);paint=0;}
- function open(){panel.hidden=false;control.textContent='Закрыть карту нового мира';const worker=new Worker(new URL('./region-worker.mjs',import.meta.url),{type:'module'});client=createRegionClient(worker,{onRegion(t,stats){try{const data=decodeRegion(t);tiles.set(t.key,{data,image:imageFor(data),min:Math.min(...data.heights),max:Math.max(...data.heights)});lastStats=stats;schedule();}catch(e){failures.set(t.key,String(e));schedule();}},onError(q,e){if(q)failures.set(q.key,e);else status.textContent='Ошибка генератора: '+e;schedule();}});zoom(1);}
+ function close(){for(const {node,hidden} of original)node.hidden=hidden;client?.close();client=null;tiles.clear();failures.clear();lastStats=null;panel.hidden=true;control.textContent='Новый мир: природа';if(paint)cancelAnimationFrame(paint);paint=0;}
+ function open(){for(const {node} of original)node.hidden=true;panel.hidden=false;control.textContent='Закрыть карту нового мира';const worker=new Worker(new URL('./region-worker.mjs',import.meta.url),{type:'module'});client=createRegionClient(worker,{onRegion(t,stats){try{const data=decodeRegion(t);tiles.set(t.key,{data,image:imageFor(data),min:Math.min(...data.heights),max:Math.max(...data.heights)});lastStats=stats;schedule();}catch(e){failures.set(t.key,String(e));schedule();}},onError(q,e){if(q)failures.set(q.key,e);else status.textContent='Ошибка генератора: '+e;schedule();}});zoom(1);}
  control.onclick=()=>{if(client)close();else open();};button('−',()=>zoom(.67));button('+',()=>zoom(1.5));button('К началу координат',()=>{cx=cz=0;refresh();});
  const input=el('input');input.type='text';input.placeholder='X, Z в км';input.setAttribute('aria-label','Координаты нового мира в километрах');input.style.width='160px';bar.append(input);button('Перейти на карте',()=>{const p=input.value.split(/[;,\s]+/).filter(Boolean).map(Number);if(p.length===2&&p.every(v=>Number.isFinite(v)&&Math.abs(v)<=100000)){cx=Math.round(p[0]*100000);cz=Math.round(p[1]*100000);refresh();}});
  canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY<0?1.25:.8);},{passive:false});canvas.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId);});canvas.addEventListener('pointermove',e=>{if(!drag)return;const ratio=canvas.width/canvas.getBoundingClientRect().width;cx-=(e.clientX-drag[0])*ratio/scale;cz-=(e.clientY-drag[1])*ratio/scale;drag=[e.clientX,e.clientY];refresh();});for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,()=>{drag=null;});
  canvas.addEventListener('keydown',e=>{const d=80/scale;if(e.key==='ArrowLeft')cx-=d;else if(e.key==='ArrowRight')cx+=d;else if(e.key==='ArrowUp')cz-=d;else if(e.key==='ArrowDown')cz+=d;else if(e.key==='+'||e.key==='=')zoom(1.5);else if(e.key==='-')zoom(.67);else return;e.preventDefault();refresh();});
- panel.append(explanation,bar,canvas,status);host.append(control,panel);
+ panel.append(explanation,bar,canvas,status);host.prepend(control);host.append(panel);
  const tab=host.closest('#tab-atlas'),dialog=host.closest('dialog');const observer=new MutationObserver(()=>{if(client&&(tab?.hidden||!dialog?.open))close();});if(tab)observer.observe(tab,{attributes:true,attributeFilter:['hidden']});if(dialog)observer.observe(dialog,{attributes:true,attributeFilter:['open']});
 }
