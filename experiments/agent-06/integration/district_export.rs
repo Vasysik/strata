@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 use strata_a03_c1::{basin, produce_query};
 use strata_core::{commitment, hex, Manifest};
-use strata_decay::{atlas, atmosphere, Exposure, MATERIALS, VISUAL_VERSION};
+use strata_decay::{atlas, atmosphere, tile_origin, Atlas, Exposure, Material, GUTTER, MATERIALS, STRIDE, TILE, VISUAL_VERSION, WIDTH};
 use strata_world::records::{visual_seed, BuildingPlan, HistoryGraph, TerrainRequest};
 
 const PROFILE_VERSION: u32 = 4;
@@ -54,6 +54,46 @@ fn years(params: &[u8], final_epoch: u32) -> Result<BTreeMap<u32, u32>, String> 
         return Err("missing or nonmonotone committed years".into());
     }
     Ok(result)
+}
+
+// Render profile 4 only: reduce fine-grain repetition while preserving
+// low-frequency stains, sharp panel seams, alpha and periodic tile gutters.
+// Operates on existing v3 sRGB art bytes, not on canonical geometry or state.
+fn style_atlas(a: &mut Atlas) {
+    let source = a.rgba.clone();
+    for row in 0..3 {
+        for material in MATERIALS {
+            let (ox, oy) = tile_origin(material, row).expect("fixed atlas layout");
+            for py in 0..STRIDE {
+                for px in 0..STRIDE {
+                    let x = (px + TILE - GUTTER) % TILE;
+                    let y = (py + TILE - GUTTER) % TILE;
+                    let i = ((oy - GUTTER + py) * WIDTH + ox - GUTTER + px) * 4;
+                    let j = ((oy + y) * WIDTH + ox + x) * 4;
+                    for ch in 0..3 {
+                        let original = u32::from(source[j + ch]);
+                        let mut weighted = 0u32;
+                        for (dy, wy) in [1u32, 2, 1].into_iter().enumerate() {
+                            for (dx, wx) in [1u32, 2, 1].into_iter().enumerate() {
+                                let u = (x + TILE + dx - 1) % TILE;
+                                let v = (y + TILE + dy - 1) % TILE;
+                                weighted += u32::from(source[((oy + v) * WIDTH + ox + u) * 4 + ch]) * wx * wy;
+                            }
+                        }
+                        let low = (weighted + 8) / 16;
+                        let value = match material {
+                            Material::Concrete => ((3 * low + original + 2) / 4).saturating_sub(8),
+                            Material::Asphalt => (3 * low + original + 2) / 4,
+                            Material::Steel | Material::Paint => (low + original + 1) / 2,
+                            Material::PanelJoint | Material::Glass => original,
+                        };
+                        a.rgba[i + ch] = value as u8;
+                    }
+                    a.rgba[i + 3] = 255;
+                }
+            }
+        }
+    }
 }
 
 fn bind(a: &[String]) -> Result<(), String> {
@@ -117,7 +157,8 @@ fn main() -> Result<(), String> {
             rows[i].abandoned = state.abandoned;
         }
         let seed = visual_seed(&m, id, PROFILE_VERSION, 0);
-        let a = atlas(seed, rows).map_err(|e| format!("{e:?}"))?;
+        let mut a = atlas(seed, rows).map_err(|e| format!("{e:?}"))?;
+        style_atlas(&mut a);
         let environment = atmosphere(rows[2]).map_err(|e| format!("{e:?}"))?;
         let lot = hex(&id);
         let dir = out.join(&lot);
@@ -141,4 +182,57 @@ fn main() -> Result<(), String> {
         fs::write(dir.join("profile.json"), data + "\n").map_err(io_err)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use strata_decay::{SCENARIOS, HEIGHT};
+    #[test]
+    fn bounded_calendar_and_ids() {
+        assert!(parse_id(&"a".repeat(64)).is_ok());
+        assert!(parse_id(&"A".repeat(64)).is_err());
+        assert!(parse_id("dead").is_err());
+        assert_eq!(years(b"epoch.0.year=0\nepoch.1.year=20\n", 1).unwrap()[&1], 20);
+        for bad in [b"epoch.0.year=0\n".as_slice(), b"epoch.0.year=20\nepoch.1.year=20\n", b"epoch.0.year=0\nepoch.0.year=1\nepoch.1.year=20\n"] {
+            assert!(years(bad, 1).is_err());
+        }
+    }
+    #[test]
+    fn style_preserves_periodic_gutters_and_reduces_fine_noise() {
+        let baseline = atlas(42, SCENARIOS).unwrap();
+        let mut a = atlas(42, SCENARIOS).unwrap();
+        style_atlas(&mut a);
+        assert_eq!(a.rgba.len(), WIDTH * HEIGHT * 4);
+        assert_eq!(a.roughness, baseline.roughness);
+        let mut before = 0u64;
+        let mut after = 0u64;
+        for row in 0..3 {
+            for m in MATERIALS {
+                let (ox, oy) = tile_origin(m, row).unwrap();
+                for py in 0..STRIDE {
+                    for px in 0..STRIDE {
+                        let i = ((oy-GUTTER+py)*WIDTH+ox-GUTTER+px)*4;
+                        let j = ((oy+(py+TILE-GUTTER)%TILE)*WIDTH+ox+(px+TILE-GUTTER)%TILE)*4;
+                        assert_eq!(&a.rgba[i..i+4],&a.rgba[j..j+4]);
+                        assert_eq!(a.rgba[i+3],255);
+                        if matches!(m,Material::PanelJoint|Material::Glass) {
+                            assert_eq!(&a.rgba[i..i+4],&baseline.rgba[i..i+4]);
+                        }
+                    }
+                }
+                if m==Material::Concrete {
+                    for y in 0..TILE {
+                        for x in 0..TILE {
+                            let i=((oy+y)*WIDTH+ox+x)*4;
+                            let j=((oy+y)*WIDTH+ox+(x+1)%TILE)*4;
+                            before+=u64::from(baseline.rgba[i].abs_diff(baseline.rgba[j]));
+                            after+=u64::from(a.rgba[i].abs_diff(a.rgba[j]));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(after*100 < before*85, "concrete fine variation not sufficiently reduced");
+    }
 }
