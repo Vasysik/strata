@@ -44,6 +44,19 @@ def finish(inp,raw,out):
             else:raise ValueError(p[0])
     def diagonal(p):return any(a[0]!=b[0] and a[1]!=b[1] for a,b in zip(p,p[1:]))
     assert diagonal(routes["road"]["points_cm"])
+    if "rail-candidate" in routes:
+        road=routes["road"]["points_cm"];rail=routes["rail-candidate"]["points_cm"]
+        assert not set(map(tuple,road)) & set(map(tuple,rail))
+        def cross(a,b,c):return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
+        def intersects(a,b,c,d):return cross(a,b,c)*cross(a,b,d)<0 and cross(c,d,a)*cross(c,d,b)<0
+        assert not any(intersects(a,b,c,d) for a,b in zip(road,road[1:]) for c,d in zip(rail,rail[1:]))
+        assert routes["west-transfer"]["points_cm"][0]==road[0] and routes["west-transfer"]["points_cm"][-1]==rail[0]
+        assert routes["east-transfer"]["points_cm"][0]==road[-1] and routes["east-transfer"]["points_cm"][-1]==rail[-1]
+        for name in ("west-transfer","east-transfer"):
+            path=routes[name]["points_cm"]
+            assert set(map(tuple,path)) & set(map(tuple,rail))=={tuple(path[-1])}
+            assert not any(intersects(a,b,c,d) for a,b in zip(path,path[1:]) for c,d in zip(rail,rail[1:]))
+        assert routes["rail-candidate"]["max_grade_permille"]<=35
     for t in towns:
         assert len(t["frames"])==7 and t["lots"]
         roads={}
@@ -65,7 +78,7 @@ def finish(inp,raw,out):
              "oriented_lots":sum(diagonal(l["corners_cm"]) for t in towns for l in t["lots"]),
              "parcel_dimensions":sorted({(l["width_cm"],l["depth_cm"]) for t in towns for l in t["lots"]}),
              "final_towns":[t["frames"][-1] for t in towns],
-             "hydrology_or_transport_engineering_accepted":False,"canonical_world":False}
+             "separate_rail_candidate": "rail-candidate" in routes,"hydrology_or_transport_engineering_accepted":False,"canonical_world":False}
     assert summary["diagonal_streets"]>0 and summary["oriented_lots"]>0 and len(summary["parcel_dimensions"])>1
     d.update({"schema":"strata-organic-planning-development-v1","canonical_world":False,"routes":routes,"towns":towns,"summary":summary,
               "limitations":"bounded two-town natural-input regression; rail alignment only, no clearance or curve receipt; sampled oriented lots need full engineering, polygon blocks and settlement merger still open; no new WorldId"})

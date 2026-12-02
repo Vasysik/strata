@@ -43,8 +43,10 @@ jobs:
           set +e
           cargo +1.85.1 fmt -p strata-history -- --check > "$out/fmt.log" 2>&1
           fmt=$?
+          cat "$out/fmt.log"
           rustup run 1.85.1 rustfmt --edition 2021 --check "$dir/main.rs" > "$out/adapter-fmt.log" 2>&1
           afmt=$?
+          cat "$out/adapter-fmt.log"
           set -e
           cargo +1.85.1 test --locked -p strata-history 2>&1 | tee "$out/tests.log"
           CARGO_PROFILE_RELEASE_LTO=false cargo +1.85.1 build --locked --release --target-dir "$RUNNER_TEMP/target" -p strata-history -p strata-terrain -p strata-core 2>&1 | tee "$out/build.log"

@@ -60,6 +60,12 @@ pub struct Route {
     pub length_cm: u64,
     pub max_grade_permille: u64,
 }
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RailProposal {
+    pub mainline: Route,
+    pub west_transfer: Route,
+    pub east_transfer: Route,
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 struct State(Point, u8);
 type Edge = (Point,Point);
@@ -116,6 +122,9 @@ impl<F: FnMut(Point)->Result<Ground,String>> Planner<F> {
     /// accepted rail polylines still require A03 curves/clearance/grade receipts.
     /// No wet crossing, tunnel or bridge is inferred from a missing receipt.
     pub fn route(&mut self,w:Window,start:Point,end:Point,mode:Mode,blocked:&BTreeSet<Point>)->Result<Option<Route>,String>{
+        self.route_avoiding(w,start,end,mode,blocked,&[])
+    }
+    fn route_avoiding(&mut self,w:Window,start:Point,end:Point,mode:Mode,blocked:&BTreeSet<Point>,reserved:&[Edge])->Result<Option<Route>,String>{
         w.validate()?;
         if !w.contains(start)||!w.contains(end)||start==end||blocked.contains(&start)||blocked.contains(&end){return Err("invalid endpoints".into())}
         let root=State(start,8);
@@ -129,7 +138,7 @@ impl<F: FnMut(Point)->Result<Ground,String>> Planner<F> {
             if state.0==end{break state}
             for (i,d) in DIR.iter().enumerate(){
                 let i=i as u8;let b=step(state.0,*d,w.step);
-                if !w.contains(b)||blocked.contains(&b){continue}
+                if !w.contains(b)||blocked.contains(&b)||reserved.iter().any(|&(c,d)|crosses(state.0,b,c,d)){continue}
                 if state.1!=8 && mode==Mode::Rail && turn(state.1,i)>1{continue}
                 let k=edge(state.0,b);
                 let c=if let Some(v)=edges.get(&k){*v}else{let v=self.cost(k.0,k.1,mode)?;edges.insert(k,v);v};
@@ -151,6 +160,47 @@ impl<F: FnMut(Point)->Result<Ground,String>> Planner<F> {
             total+=len;max_grade=max_grade.max(grade);
         }
         Ok(Some(Route{points,cost:dist[&goal],length_cm:total,max_grade_permille:max_grade}))
+    }
+    /// Search independent terminal nodes around the historical markets.
+    /// No shared trunk nodes or interior segment intersections are admitted.
+    /// Transfers are actual routed access proposals, not station geometry.
+    pub fn rail_proposal(&mut self,w:Window,trunk:&Route)->Result<Option<RailProposal>,String>{
+        w.validate()?;
+        if trunk.points.len()<2||trunk.points.iter().any(|&p|!w.contains(p)){return Err("invalid source trunk".into())}
+        let blocked=trunk.points.iter().copied().collect::<BTreeSet<_>>();
+        let reserved=trunk.points.windows(2).map(|p|edge(p[0],p[1])).collect::<Vec<_>>();
+        let start=trunk.points[0];let end=*trunk.points.last().unwrap();
+        let mut candidates=|origin:Point|->Result<Vec<Point>,String>{
+            let mut list=Vec::new();
+            for x in -2..=2{
+                for z in -2..=2{
+                    let p=step(origin,(x,z),w.step);
+                    if !w.contains(p)||blocked.contains(&p)||p.0.div_euclid(REGION)!=origin.0.div_euclid(REGION){continue}
+                    let g=self.ground(p)?;
+                    if g.dry()&&g.suitability>100{list.push((length(origin,p),1000-g.suitability,p))}
+                }
+            }
+            list.sort_unstable();
+            Ok(list.into_iter().take(6).map(|(_,_,p)|p).collect())
+        };
+        let west=candidates(start)?;let east=candidates(end)?;
+        let mut best:Option<(u64,RailProposal)>=None;
+        for a in west{
+            for &b in &east{
+                let Some(mainline)=self.route_avoiding(w,a,b,Mode::Rail,&blocked,&reserved)? else{continue};
+                let rail_edges=mainline.points.windows(2).map(|p|edge(p[0],p[1])).collect::<Vec<_>>();
+                let nodes=mainline.points.iter().copied().collect::<BTreeSet<_>>();
+                let mut west_blocked=nodes.clone();west_blocked.remove(&a);
+                let mut east_blocked=nodes;east_blocked.remove(&b);
+                let Some(west_transfer)=self.route_avoiding(w,start,a,Mode::Road,&west_blocked,&rail_edges)? else{continue};
+                let Some(east_transfer)=self.route_avoiding(w,end,b,Mode::Road,&east_blocked,&rail_edges)? else{continue};
+                let cost=mainline.cost+west_transfer.cost+east_transfer.cost;
+                if best.as_ref().is_none_or(|(old,_)|cost<*old){
+                    best=Some((cost,RailProposal{mainline,west_transfer,east_transfer}))
+                }
+            }
+        }
+        Ok(best.map(|(_,v)|v))
     }
 }
 
@@ -226,8 +276,10 @@ fn key(context:&Hash,town:u8,epoch:u32,label:&str,points:&[Point])->Hash{
     for p in points{b.extend_from_slice(&p.0.to_le_bytes());b.extend_from_slice(&p.1.to_le_bytes());}
     domain_hash(b"STRATA/organic-development/v1",&b)
 }
+struct LotRequest<'a>{context:&'a Hash,town:u8,purpose:Use,epoch:u32}
 impl<F:FnMut(Point)->Result<Ground,String>> Planner<F>{
-    fn lot(&mut self,context:&Hash,town:u8,s:&Street,side:i64,use_kind:Use,epoch:u32,roads:&[Street],lots:&[Lot])->Result<Option<Lot>,String>{
+    fn lot(&mut self,request:LotRequest<'_>,s:&Street,side:i64,roads:&[Street],lots:&[Lot])->Result<Option<Lot>,String>{
+        let LotRequest{context,town,purpose:use_kind,epoch}=request;
         let (width,depth,capacity)=match (use_kind,epoch){
             (Use::Housing,1)=>(1200,1000,12),(Use::Housing,2)=>(1600,1300,40),
             (Use::Housing,_)=>(1800,1500,108),(Use::Workshop,_)=>(1800,1800,32),
@@ -262,7 +314,7 @@ impl<F:FnMut(Point)->Result<Ground,String>> Planner<F>{
     pub fn district(&mut self,context:Hash,town:Town,w:Window,trade_bearing:Point)->Result<District,String>{
         w.validate()?;
         if !w.contains(town.anchor)||town.population_targets[0]!=0||town.population_targets.iter().any(|&v|v>20_000){return Err("invalid town demand/window".into())}
-        if trade_bearing==(0,0){return Err("zero trade bearing".into())}
+        if trade_bearing==(0,0)||trade_bearing.0.unsigned_abs()>1||trade_bearing.1.unsigned_abs()>1{return Err("invalid unit trade bearing".into())}
         let mut streets:Vec<Street>=Vec::new();let mut lots:Vec<Lot>=Vec::new();
         let mut nodes=BTreeMap::from([(town.anchor,None)]);
         let mut used=BTreeSet::new();
@@ -281,7 +333,7 @@ impl<F:FnMut(Point)->Result<Ground,String>> Planner<F>{
                         for s in &streets{
                             for side in [-1,1]{
                                 if sides.contains(&(s.id,side)){continue}
-                                if let Some(l)=self.lot(&context,town.id,s,side,purpose,epoch,&streets,&lots)?{
+                                if let Some(l)=self.lot(LotRequest{context:&context,town:town.id,purpose,epoch},s,side,&streets,&lots)?{
                                     sides.insert((s.id,side));lots.push(l);placed=true;break
                                 }
                             }
@@ -349,6 +401,7 @@ impl District {
     /// Pure projection, both adjacent regions see the same shared object ID.
     /// Only the bounded generated district is available, not infinite coverage.
     pub fn region_summary(&self,r:Point)->RegionSummary{
+        if r.0.unsigned_abs()>LIMIT as u64/REGION as u64+1||r.1.unsigned_abs()>LIMIT as u64/REGION as u64+1{return RegionSummary{region:r,street_ids:vec![],lot_ids:vec![]}}
         let bounds=[r.0*REGION,r.1*REGION,(r.0+1)*REGION,(r.1+1)*REGION];
         let mut street_ids=self.streets.iter().filter(|s|overlap(bounds,rect(&[s.a,s.b],s.width_cm/2))).map(|s|s.id).collect::<Vec<_>>();
         let mut lot_ids=self.lots.iter().filter(|l|overlap(bounds,rect(&l.corners,1))).map(|l|l.id).collect::<Vec<_>>();

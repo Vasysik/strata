@@ -32,12 +32,12 @@ fn main()->Result<(),String>{
     });
     let macro_window=Window{min:(-400000,0),max:(375000,375000),step:25000};
     let road=planner.route(macro_window,towns[0].anchor,towns[1].anchor,Mode::Road,&BTreeSet::new())?.ok_or("no actual interregional road")?;
-    let rail=planner.route(macro_window,towns[0].anchor,towns[1].anchor,Mode::Rail,&BTreeSet::new())?;
+    let rail=planner.rail_proposal(macro_window,&road)?;
     let points=|p:&[Point]|p.iter().map(|(x,z)|format!("{x},{z}")).collect::<Vec<_>>().join(";");
     let mut out=String::new();
     writeln!(out,"W\t{}\t{}",hex(&world),hex(&context)).unwrap();
     writeln!(out,"R\troad\t{}\t{}\t{}\t{}",road.cost,road.length_cm,road.max_grade_permille,points(&road.points)).unwrap();
-    if let Some(r)=rail{writeln!(out,"R\trail-candidate\t{}\t{}\t{}\t{}",r.cost,r.length_cm,r.max_grade_permille,points(&r.points)).unwrap()}else{writeln!(out,"X\trail\tno_grade_and_turn_feasible_route").unwrap()}
+    if let Some(r)=rail{for (name,v) in [("rail-candidate",r.mainline),("west-transfer",r.west_transfer),("east-transfer",r.east_transfer)]{writeln!(out,"R\t{name}\t{}\t{}\t{}\t{}",v.cost,v.length_cm,v.max_grade_permille,points(&v.points)).unwrap()}}else{writeln!(out,"X\trail\tno_separate_grade_turn_and_transfer_feasible_route").unwrap()}
     let mut districts=Vec::new();
     let reverse=match a[3].as_str(){"forward"=>false,"reverse"=>true,_=>return Err("order".into())};
     for i in if reverse{[1,0]}else{[0,1]}{
