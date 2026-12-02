@@ -6,7 +6,7 @@ const $=id=>document.getElementById(id),menu=$('menu'),canvas=$('view'),input=in
 const kind=['','Поселение','Промышленность','Магистраль','Улица','Участок','Строительство','Реконструкция','Закрытие','Упадок'];
 const causes=['','Пригодность территории','Спрос','Ресурсы','Доступность','Обслуживание','Истощение','Замещение'];
 const objectives=['Ожидание появления','Исследуйте улицу и найдите вход','Войдите на лестницу','Поднимитесь к комнате','Изучите историческую находку','Запишите наблюдение в блокнот','Вернитесь через проход','Спуститесь по лестнице','Выйдите наружу','Вернитесь на улицу','Маршрут завершён'];
-let runtime,bound,exploration,run=M.newRun(),playing=false,entered=false,last=0,locked=false,drag=null,sound=false,lastFoot=null,walk=0,storageBlocked=false,saving=false,notebook=null,bootReady=false,stored=[],cellSet=new Set(),lastSample=null,qaTrace=[],qaOverflow=false;
+let runtime,bound,exploration,run=M.newRun(),playing=false,entered=false,last=0,locked=false,drag=null,sound=false,lastFoot=null,walk=0,storageBlocked=false,saving=false,notebook=null,bootReady=false,stored=[],cellSet=new Set(),lastSample=null,qaTrace=[],qaOverflow=false,qaFrames={count:0,maxGapMs:0,stallFrames:0,lastAt:0,lastTick:-1,lastProgressAt:0};
 let settings={fov:60,quality:320,volume:.35,contrast:false,dragLook:false,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,subtitles:true,keys:['KeyW','KeyA','KeyS','KeyD']};
 function add(list,text){const li=document.createElement('li');li.textContent=text;list.append(li);}
 function status(text){$('status').textContent=text;}
@@ -25,7 +25,7 @@ function showHistory(){const list=$('history');list.replaceChildren();const foun
 function showSettings(){for(const k of ['fov','quality','volume'])$(k).value=settings[k];for(const k of ['contrast','reduced','subtitles','dragLook'])$(k).checked=settings[k];settings.keys.forEach((v,i)=>$('key'+i).value=v);}
 function tab(name){for(const x of menu.querySelectorAll('section'))x.hidden=x.id!=='tab-'+name;if(name==='atlas')showMap();if(name==='notebook')showNotes();if(name==='history')showHistory();if(name==='settings')showSettings();$('route-status').textContent='Исследуйте город в своём темпе. История открывается в посещённых зданиях.';}
 function safePause(name='home'){
- playing=false;input.clear();last=0;drag=null;try{runtime?.pause();}catch(e){error(e.message);}
+ playing=false;input.clear();last=0;drag=null;qaFrames.lastAt=0;try{runtime?.pause();}catch(e){error(e.message);}
  if(document.pointerLockElement===canvas)document.exitPointerLock();$('hud').hidden=true;$('touch').hidden=true;
  audio.updateS1(settings,true,null);if(!menu.open)menu.showModal();$('play').textContent=entered?'ПРОДОЛЖИТЬ':'ВОЙТИ В МИР';tab(name);
 }
@@ -78,8 +78,9 @@ $('note-form').onsubmit=async e=>{
 $('export').onclick=()=>{if(!bound||saving)return;const url=URL.createObjectURL(new Blob([JSON.stringify({world:bound.world,replicated:0,notes:stored},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='strata-s1-signed-notebook.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 function frame(now){
  if(playing){
+  if(qaEnabled){const gap=qaFrames.lastAt?now-qaFrames.lastAt:0;qaFrames.count++;qaFrames.maxGapMs=Math.max(qaFrames.maxGapMs,gap);if(gap>250)qaFrames.stallFrames++;qaFrames.lastAt=now;}
   try{const sample=input.sample(last?Math.round((now-last)*1e6):0);last=now;
-   const snapshot=runtime.advance(sample);lastSample={yaw:sample.yaw,pitch:sample.pitch};if(!snapshot){requestAnimationFrame(frame);return;}const previous=run.lastTick;run=M.observe(bound,run,snapshot);exploration.observe(snapshot);if(qaEnabled&&run.lastTick!==previous){if(qaTrace.length<120000)qaTrace.push({tick:run.lastTick,feet:[...run.feet],phase:run.phase,room:run.room,grounded:snapshot.grounded,crossings:snapshot.crossings.map(e=>({...e}))});else qaOverflow=true;}
+   const snapshot=runtime.advance(sample);lastSample={yaw:sample.yaw,pitch:sample.pitch};if(!snapshot){requestAnimationFrame(frame);return;}const previous=run.lastTick;run=M.observe(bound,run,snapshot);exploration.observe(snapshot);if(qaEnabled&&run.lastTick!==previous){qaFrames.lastTick=run.lastTick;qaFrames.lastProgressAt=now;if(qaTrace.length<120000)qaTrace.push({tick:run.lastTick,feet:[...run.feet],phase:run.phase,room:run.room,grounded:snapshot.grounded,crossings:snapshot.crossings.map(e=>({...e}))});else qaOverflow=true;}
    runtime.draw({snapshot,yaw:sample.yaw,pitch:sample.pitch,fov:settings.fov,reducedMotion:settings.reduced});
    runtime.observePresence?.();
    const k=cell(run.feet);if(cellSet.size<4096)cellSet.add(k);
@@ -110,5 +111,5 @@ async function boot(){
 }
 // Read-only evidence probe, enabled only for QA. It cannot change inputs, pose or route.
 const qaEnabled=new URLSearchParams(location.search).get('qa')==='1';
-if(qaEnabled){window.STRATA_S1_TRACE=()=>({overflow:qaOverflow,samples:qaTrace.map(s=>({...s,feet:[...s.feet],crossings:s.crossings.map(e=>({...e}))}))});window.STRATA_S1_QA=()=>({ready:bootReady&&!!bound&&!!notebook,playing,world:bound?.world??null,planHash:bound?.planHash??null,phase:run.phase,feet:run.feet?[...run.feet]:null,tick:run.lastTick,view:lastSample?{...lastSample}:null,room:run.room,engine:runtime?.evidence?.()??null,notes:stored.length,signed:stored.map(n=>({id:n.id,counter:n.counter,frameHex:n.frameHex,replicated:n.replicated})),replicated:0,discoveries:exploration?.discovered().map(b=>b.planHash)??[]});window.STRATA_S1_GPU_AUDIT=()=>runtime.auditGpu();window.STRATA_S1_STREAM=()=>runtime.streamEvidence?.()??null;}
+if(qaEnabled){window.STRATA_S1_TRACE=(limit=120000)=>{if(!Number.isInteger(limit)||limit<1||limit>120000)throw Error('trace read limit');return {overflow:qaOverflow,samples:qaTrace.slice(-limit).map(s=>({...s,feet:[...s.feet],crossings:s.crossings.map(e=>({...e}))}))};};window.STRATA_S1_QA=()=>({ready:bootReady&&!!bound&&!!notebook,playing,world:bound?.world??null,planHash:bound?.planHash??null,phase:run.phase,feet:run.feet?[...run.feet]:null,tick:run.lastTick,view:lastSample?{...lastSample}:null,room:run.room,engine:runtime?.evidence?.()??null,notes:stored.length,signed:stored.map(n=>({id:n.id,counter:n.counter,frameHex:n.frameHex,replicated:n.replicated})),replicated:0,discoveries:exploration?.discovered().map(b=>b.planHash)??[]});window.STRATA_S1_GPU_AUDIT=()=>runtime.auditGpu();window.STRATA_S1_STREAM=()=>runtime.streamEvidence?.()??null;window.STRATA_S1_HEARTBEAT=()=>({now:performance.now(),...qaFrames,stream:runtime.streamHeartbeat?.()??null,playing,visibility:document.visibilityState,focus:document.hasFocus()});}
 boot();

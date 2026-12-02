@@ -84,7 +84,7 @@ export async function openS1({canvas,scene}){
    explorationPlans(){return [structuredClone(physics)];},
    openNotebook(){return openWorldNotes({manifest,generator,parameters,physics,initialPosition:initial.pose.feet});},
    networkManifest(){return manifest.slice();},networkPose(){return pose?.pose?structuredClone(pose.pose):null;},
-   streamEvidence(){return streamed.stats();},
+   streamEvidence(){return streamed.stats();},streamHeartbeat(){return streamed.heartbeat();},
    async auditGpu(){return streamed.audit();},
    initialView(){return {yaw:camera.yawCd*Math.PI/18000,pitch:camera.pitchCd*Math.PI/18000};},
    advance(sample){

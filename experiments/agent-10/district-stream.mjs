@@ -18,7 +18,8 @@ export async function openDistrictStream({renderer,sim,renderScene,physics,manif
  const pinned=new Map(physics.tiles.map(t=>[key(t),t]));
  const pinnedRecords=new Map(renderScene.records.filter(r=>r.kind===10).map(r=>[recKey(r),r]));
  const plans=renderScene.records.filter(r=>r.kind!==10);
- let generation=0,center=null,working=null,busy=false,error=null,closed=false,liveAudit=baseAudit,proofs=[];
+ let generation=0,center=null,working=null,busy=false,error=null,closed=false,liveAudit=baseAudit,proofs=[],phase='idle',phaseAt=performance.now(),maxPrepareMs=0;
+ function mark(next){phase=next;phaseAt=performance.now();}
  function verify(a,tiles){
   const expected={worldId:physics.worldId,planHashes:[physics.plan.sourceHash],tileHashes:Object.fromEntries(tiles.map(t=>[key(t),t.sourceHash]))};
   need(a.backend==='WebGL2'&&equal(catalog(a.sourceCatalog),catalog(expected)),'Actual A02/A07 district source mismatch');
@@ -41,13 +42,13 @@ export async function openDistrictStream({renderer,sim,renderScene,physics,manif
  async function swap(feet,initial){
   let prepared,physicsPrepared=false,rendererCommitted=false;
   try{
-   const next=await build(feet);
+   mark('fetch');const next=await build(feet);
    if(closed)return null;
-   busy=true;
+   busy=true;mark('gpu-prepare');
    prepared=await renderer.prepareScene(next.render,{generation:next.revision,expectedCatalog:next.expectedCatalog});
-   const proof=verify(prepared.audit,next.physicsWindow.tiles);
+   maxPrepareMs=Math.max(maxPrepareMs,performance.now()-phaseAt);mark('verify');const proof=verify(prepared.audit,next.physicsWindow.tiles);
    if(closed)throw Error('Closed district');
-   let pose;
+   mark('commit');let pose;
    if(initial){
     // No gameplay has begun; validate actual physics against staged readback.
     pose=sim.loadDistrict(next.physicsWindow,proof);
@@ -70,12 +71,12 @@ export async function openDistrictStream({renderer,sim,renderScene,physics,manif
    if(physicsPrepared)try{sim.abortDistrict(prepared.generation);}catch{}
    if(prepared&&!rendererCommitted)try{renderer.abortScene(prepared.generation);}catch{}
    error=String(e);throw e;
-  }finally{busy=false;}
+  }finally{busy=false;mark(error?'failed':'idle');}
  }
  const first=await swap(physics.spawn,true);
  function update(feet){
   if(closed||error||working||chunk(feet)===center)return;
   working=swap(feet,false).catch(e=>{error=String(e);}).finally(()=>{working=null;});
  }
- return {first,update,blocked:()=>busy||!!error,check(){need(!error,error);},async audit(){await working;need(!error,error);const a=await renderer.auditGpu();need(equal(catalog(a.sourceCatalog),catalog(liveAudit.sourceCatalog)),'Live GPU catalog changed outside transaction');return a;},stats:()=>({commits:proofs.length,proofs:structuredClone(proofs),error,busy,center,provider:provider.stats(),physical:sim.streamStatus()}),close(){closed=true;loader.dispose();world.close();}};
+ return {first,update,blocked:()=>busy||!!error,check(){need(!error,error);},async audit(){await working;need(!error,error);const a=await renderer.auditGpu();need(equal(catalog(a.sourceCatalog),catalog(liveAudit.sourceCatalog)),'Live GPU catalog changed outside transaction');return a;},heartbeat:()=>({phase,phaseMs:performance.now()-phaseAt,maxPrepareMs,busy,error,center,commits:proofs.length,physical:sim.streamStatus()}),stats:()=>({commits:proofs.length,proofs:structuredClone(proofs),error,busy,center,provider:provider.stats(),physical:sim.streamStatus()}),close(){closed=true;loader.dispose();world.close();}};
 }

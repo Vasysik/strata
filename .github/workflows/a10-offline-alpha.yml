@@ -12,6 +12,28 @@ concurrency:
   group: a10-004-development-client-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
+  previous-evidence:
+    if: github.event.pull_request.head.ref == 'work/a10-exploration' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: a10-alpha-chromium-8258bd920b40f86436ad121f01822ec0689d59ed
+          run-id: 46784987201
+          github-token: ${{ github.token }}
+          path: old-chromium
+      - uses: actions/download-artifact@v4
+        with:
+          name: a10-alpha-firefox-8258bd920b40f86436ad121f01822ec0689d59ed
+          run-id: 46784987201
+          github-token: ${{ github.token }}
+          path: old-firefox
+      - run: python experiments/agent-10/analyze-previous-browser.py old-chromium old-firefox
   development-build:
     if: github.event.pull_request.head.ref == 'work/a10-exploration' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04

@@ -9,9 +9,9 @@ import threading
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
 
-def drive_route(page, checkpoints, snapshot, capture, evidence):
+def drive_route(page, checkpoints, snapshot, capture, evidence, out):
     """Feedback only from read-only observations, motion only through real keyboard events."""
     directions=[("w",0),("w+d",math.pi/4),("d",math.pi/2),("s+d",3*math.pi/4),
                 ("s",math.pi),("s+a",-3*math.pi/4),("a",-math.pi/2),("w+a",-math.pi/4)]
@@ -30,9 +30,9 @@ def drive_route(page, checkpoints, snapshot, capture, evidence):
             # Inspect real rAF-observed positions, not just the slower Playwright
             # polling instant. An input may cross a waypoint then coast past it.
             hit=page.evaluate("""q=>{
-              const t=STRATA_S1_TRACE();
+              const t=STRATA_S1_TRACE(512);
               if(t.overflow)throw Error('physical trace overflow');
-              return t.samples.slice(-512).find(s=>s.tick>=q.after && s.grounded &&
+              return t.samples.find(s=>s.tick>=q.after && s.grounded &&
                 Math.hypot(s.feet[0]-q.target[0],s.feet[2]-q.target[2])<=q.tolerance &&
                 Math.abs(s.feet[1]-q.target[1])<=q.vertical)??null;
             }""",arg={"after":reached_tick,"target":target,"tolerance":tolerance,"vertical":vertical})
@@ -57,6 +57,7 @@ def drive_route(page, checkpoints, snapshot, capture, evidence):
             # a key for a wall-clock pulse on a slow software GPU.
             if dist<=35: keys=["c",*keys]
             until=s["tick"]+max(1,min(12,int(dist/6)))
+            heartbeat=page.evaluate('STRATA_S1_HEARTBEAT()')
             for key in keys:page.keyboard.down(key)
             try:
                 page.wait_for_function("""q=>{
@@ -64,6 +65,19 @@ def drive_route(page, checkpoints, snapshot, capture, evidence):
                   if(!s.ready||!s.playing)return true;
                   return s.tick>=q.until || Math.hypot(s.feet[0]-q.target[0],s.feet[2]-q.target[2])<=q.tolerance;
                 }""",arg={"until":until,"target":target,"tolerance":tolerance},timeout=1500)
+            except PlaywrightTimeout:
+                # A short input pulse may be interrupted by a verified GPU
+                # transaction or a slow software-rendered frame. Always release
+                # keys; retry only while the same 45s waypoint/12s progress
+                # budgets still hold. A dead controller cannot pass.
+                after=snapshot()
+                observed=page.evaluate('STRATA_S1_HEARTBEAT()')
+                with (out/"slow-pulses.jsonl").open("a") as log:
+                    log.write(json.dumps({"target":target,"until":until,"before":s,"after":after,"heartbeatBefore":heartbeat,"heartbeatAfter":observed})+"\n")
+                assert after["ready"] and after["playing"], ("controller stopped",after)
+                assert after["engine"]["recoveries"]==after["engine"]["droppedEvents"]=="0"
+                if observed["stream"] and observed["stream"]["error"]:
+                    raise AssertionError(("stream failure",observed))
             finally:
                 for key in reversed(keys):page.keyboard.up(key)
         raise AssertionError(("waypoint timeout",target,snapshot()))
@@ -136,7 +150,7 @@ def run(root, actions_path, out, engine):
                 # a supported user path. Test it in a separate context below;
                 # the route itself remains physical keyboard-only.
                 if checkpoints is not None:
-                    drive_route(page,checkpoints,snapshot,lambda name:page.screenshot(path=str(out/f"{name}.png")),evidence)
+                    drive_route(page,checkpoints,snapshot,lambda name:page.screenshot(path=str(out/f"{name}.png")),evidence,out)
                 for a in actions or []:
                     kind = a["action"]
                     if kind == "walk":
@@ -272,6 +286,9 @@ def run(root, actions_path, out, engine):
                         (out/"last-state.json").write_text(json.dumps(snapshot(),indent=2))
                         page.screenshot(path=str(out/"last-state.png"))
                         (out/"partial-trace.json").write_text(json.dumps(page.evaluate("STRATA_S1_TRACE()")))
+                        (out/"heartbeat.json").write_text(json.dumps(page.evaluate("STRATA_S1_HEARTBEAT()"),indent=2))
+                        (out/"last-stream.json").write_text(json.dumps(page.evaluate("STRATA_S1_STREAM()"),indent=2))
+                        (out/"waypoints.json").write_text(json.dumps(evidence))
                     except Exception:
                         pass
                 try: (out/"ui-status.txt").write_text(page.locator("#menu").inner_text())
