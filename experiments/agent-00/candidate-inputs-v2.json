@@ -1,0 +1,124 @@
+{
+  "schema": "strata-a00-development-intake-v2",
+  "candidate": "dev-city-integration-002-inputs",
+  "official_world_id": null,
+  "source_world": "347321482b9cdf11462e106f343e8999c2f50c80b43db196adb5db752b96733b",
+  "city_sha256": "d7febb6aeb0c09bdc5192dfd6ba35c753b40d75b6cfd7bdbe361c2818e037a7c",
+  "context_id": "23a6d3a44ca451e1e46b65852574c137bed4176beb9a1d92b5285d999bce5a70",
+  "context_sha256": "d0d1c0dfb3c6edc171e2bd6546130110ed9ea1dbf295a3dbd7f36fe546dbfd3a",
+  "dev_manifest_sha256": "283e8d9ba5f33aaede2f53f34203a89c921c7d2adcdf19aae76422feca7ce7d1",
+  "artifacts": [
+    {
+      "role": "codec-x86",
+      "pr": 40,
+      "head": "6ca5d952ff516030e6efe0f88d2a5964eb4bdb3d",
+      "run": 46785209041,
+      "artifact": 15558908868,
+      "sha256": "5bb50574b12f94985c7fc4f0cc3e7b095f11a6d0c5ea12f09a6004651823ff88"
+    },
+    {
+      "role": "codec-arm",
+      "pr": 40,
+      "head": "6ca5d952ff516030e6efe0f88d2a5964eb4bdb3d",
+      "run": 46785209041,
+      "artifact": 15559535742,
+      "sha256": "1da69e87d39bfc3d71f71aa9e96b03065b82d44e640b16ad616a13a80cce499c"
+    },
+    {
+      "role": "city",
+      "pr": 41,
+      "head": "24702e128b99ccfa6bee864ada24fd5e921324f3",
+      "run": 46859096116,
+      "artifact": 15593211974,
+      "sha256": "8718b71d9c4ba61a8acf97e22dd858bfb4a4109fec8dfb07e64b84ac02e6850e"
+    },
+    {
+      "role": "engineering",
+      "pr": 37,
+      "head": "aadd648b211959c1148f0f3b0955870f3d98d33c",
+      "run": 46785063174,
+      "artifact": 15558679532,
+      "sha256": "80ce7dc1814d9e8b50a51c29c3af348044d0f752856f0b28165bf0e48be6deea"
+    },
+    {
+      "role": "support",
+      "pr": 37,
+      "head": "aadd648b211959c1148f0f3b0955870f3d98d33c",
+      "run": 46785063174,
+      "artifact": 15558808538,
+      "sha256": "ff644add642743efa757fd1a45de2e614e45401d0ebc04cb5eeb6e59146933a2"
+    },
+    {
+      "role": "terrain",
+      "pr": 37,
+      "head": "e3ae742a9b0fb60af4fa270429aa25c88fe28cf9",
+      "run": 46781327489,
+      "artifact": 15556991807,
+      "sha256": "ec820a1597d852de4be6ca26aa376c034f0cc35a7aab00d49cf2ea2d443f17d2"
+    },
+    {
+      "role": "materials",
+      "pr": 18,
+      "head": "9309ae6484638be3c68966c82b4cccc15cef6b8f",
+      "run": 46783002176,
+      "artifact": 15556729317,
+      "sha256": "7f873a8350cb6df380d9c71e5054bf45b1fd8eb7dc7c3d9fc0806620f1d3993b"
+    },
+    {
+      "role": "gpu",
+      "pr": 38,
+      "head": "2a9454dce2c9524713b254ee45e3f31e29013e8b",
+      "run": 46781706475,
+      "artifact": 15556799428,
+      "sha256": "e1244ae2f76619014e4c698495ba6600e55c20ef068b0e305c2465d85b2c74ed"
+    },
+    {
+      "role": "physics",
+      "pr": 43,
+      "head": "bde3edff4603b2811162d73a6c5457e349dfe683",
+      "run": 46781497850,
+      "artifact": 15556238166,
+      "sha256": "c5428dc32acfba88a80e97c74cf57f1bddf54c3e41d615cb3ebaef2038cac44e"
+    },
+    {
+      "role": "game",
+      "pr": 15,
+      "head": "8258bd920b40f86436ad121f01822ec0689d59ed",
+      "run": 46784987201,
+      "artifact": 15556899918,
+      "sha256": "bb6cd73ac95a19dc15bba918865eca10978f9382f275c8846cfef42f0b9a8311"
+    },
+    {
+      "role": "firefox",
+      "pr": 15,
+      "head": "8258bd920b40f86436ad121f01822ec0689d59ed",
+      "run": 46784987201,
+      "artifact": 15559680740,
+      "sha256": "714721423a8ed8f6222553e06aa70f9a9a50aa5e09884798a19d41fa2a675bc4"
+    },
+    {
+      "role": "arch",
+      "pr": 39,
+      "head": "c46d822a8043b4136d9e3dda1455a90eb2f2ecc3",
+      "run": 46860070223,
+      "artifact": 15591599822,
+      "sha256": "f87392f3143797d47b139d4be0f0379b442069841931e5e74890743430110a8c"
+    },
+    {
+      "role": "arch-evidence",
+      "pr": 39,
+      "head": "c46d822a8043b4136d9e3dda1455a90eb2f2ecc3",
+      "run": 46860070223,
+      "artifact": 15592363340,
+      "sha256": "2f0431c787eb1690439db6f962ed1cbe39b9cdaba9b42373b005817ddb4010bc"
+    },
+    {
+      "role": "transport",
+      "pr": 37,
+      "head": "2a9535cfbea10630acc973995097785f5e9dfd3c",
+      "run": 46860259070,
+      "artifact": 15593456144,
+      "sha256": "d996b5ab07e1d04f483adafe52036c6bd0e9f89c3f97595f7a8c1099637f36ad"
+    }
+  ]
+}
