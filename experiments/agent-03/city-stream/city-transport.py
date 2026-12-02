@@ -281,7 +281,11 @@ def main():
     junction_receipt={"shared_trunk_local_area_cm2":overlap//2,"unique_faces":len(roadmesh["faces"]),"local_street_owners":len(local),"trunk_segment_owners":len(mainline),"terminal_attachment_vertex_indices":[index[t["trunk_attachment_cm"][0],t["trunk_attachment_cm"][2]] for t in terminals],"lot_attachment_vertex_indices":{l["id"]:index[l["road_attachment_cm"][0],l["road_attachment_cm"][2]] for t in city["frames"][-1]["towns"] for l in t["lots"]}}
     require(len(junction_receipt["lot_attachment_vertex_indices"])==63,"lot attachments")
     rail_path=[[x,n.numerator(x,z),z] for x,z in path]
-    length_mm=sum(math.isqrt(dot(sub(b,a),sub(b,a))*100) for a,b in zip(path,path[1:]))
+    # Sum fixed micro-centimetre lengths, then round the whole path to mm.
+    # Per-segment floors lose up to one mm per segment; do not compare that
+    # biased sum with an independently rounded total.
+    length_micro_cm=sum(math.isqrt(dot(sub(b,a),sub(b,a))*10**12) for a,b in zip(path,path[1:]))
+    length_mm=(length_micro_cm+50000)//100000
     max_grade=0
     for a,b in zip(rail_path,rail_path[1:]):
         dx,dz=b[0]-a[0],b[2]-a[2]
