@@ -219,3 +219,5 @@ jobs:
           retention-days: 7
 
 # Recenter ordinary keys on a sloped surface before exact signed waypoint checks.
+
+# Archive root is the launcher and exact retained previous starts, not its unified subtree.

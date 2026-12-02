@@ -77,7 +77,7 @@ E — взаимодействие с дверью, если находишьс�
 проверкой, его нет в этом архиве. Исходная геометрия вычисляется при загрузке,
 на стыках активных участков возможны короткие паузы.
 ''',encoding='utf-8')
- out=Path(shutil.make_archive(str(root),'zip',root_dir=a.out,base_dir=root.name))
+ out=Path(shutil.make_archive(str(whole),'zip',root_dir=a.out,base_dir=whole.name))
  print(sha(out),out.stat().st_size,out)
 if __name__=='__main__':
  p=argparse.ArgumentParser(description=__doc__)
