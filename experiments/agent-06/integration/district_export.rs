@@ -153,8 +153,159 @@ fn bind(a: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+// Separate noncanonical city-development adapter. Inputs are validated against
+// the exact A04 export by city_pack.py; only source-world terrain is queried.
+fn city(a: &[String]) -> Result<(), String> {
+    if a.len() != 8 {
+        return Err("usage: district-export city MANIFEST GENERATOR PARAMS CITY_JSON LOT_TSV OUT EXPOSURE".into());
+    }
+    let m = Manifest::decode(&read(&a[1], 160)?).map_err(|e| format!("{e:?}"))?;
+    m.verify_generator(&read(&a[2], 64 << 20)?)
+        .map_err(|e| format!("{e:?}"))?;
+    let params = read(&a[3], 1 << 20)?;
+    m.verify_parameters(&params).map_err(|e| format!("{e:?}"))?;
+    let final_epoch = m.genesis().final_epoch;
+    let calendar = years(&params, final_epoch)?;
+    let source_world = hex(&m.world_id().bytes());
+    let city_sha = hex(&commitment(&read(&a[4], 64 << 20)?));
+    let input = read(&a[5], 1 << 20)?;
+    let text = std::str::from_utf8(&input).map_err(|e| e.to_string())?;
+    let lines: Vec<_> = text.lines().collect();
+    if lines.is_empty() || lines.len() > MAX_LOTS {
+        return Err("development window limit".into());
+    }
+    let exposure = a[7].parse::<u16>().map_err(|e| e.to_string())?;
+    if exposure > 1000 {
+        return Err("visual exposure".into());
+    }
+    let terrain = basin(&m).map_err(|e| format!("{e:?}"))?;
+    let out = Path::new(&a[6]);
+    fs::create_dir_all(out).map_err(io_err)?;
+    let mut seen = BTreeSet::new();
+    for line in lines {
+        let v: Vec<_> = line.split('\t').collect();
+        if v.len() != 15 {
+            return Err("bad development lot row".into());
+        }
+        let lot = parse_id(v[0])?;
+        let building = parse_id(v[1])?;
+        let _state = parse_id(v[2])?;
+        let _construction = parse_id(v[3])?;
+        if !seen.insert(lot) {
+            return Err("duplicate development lot".into());
+        }
+        let x = v[4].parse::<i64>().map_err(|e| e.to_string())?;
+        let z = v[5].parse::<i64>().map_err(|e| e.to_string())?;
+        let ep = |i: usize| v[i].parse::<u32>().map_err(|e| e.to_string());
+        let epochs = [ep(6)?, ep(7)?, ep(8)?];
+        if epochs[0] > epochs[1] || epochs[1] > epochs[2] || epochs[2] != final_epoch {
+            return Err("bad development lot epochs".into());
+        }
+        let q = produce_query(
+            &m,
+            &terrain,
+            TerrainRequest {
+                x,
+                z,
+                epoch: final_epoch,
+                layer: 0,
+            },
+            None,
+        )
+        .map_err(|e| format!("{e:?}"))?;
+        let mut rows = [Exposure {
+            age_years: 0,
+            moisture: q.sample.moisture,
+            exposure,
+            maintenance: 0,
+            abandoned: false,
+        }; 3];
+        let age = |epoch: u32| -> Result<u32, String> {
+            calendar
+                .get(&epoch)
+                .and_then(|year| year.checked_sub(calendar[&epochs[0]]))
+                .ok_or("development calendar".into())
+        };
+        for i in 0..3 {
+            rows[i].age_years = age(epochs[i])?.min(300) as u16;
+            rows[i].maintenance = v[9 + i].parse::<u16>().map_err(|e| e.to_string())?;
+            rows[i].abandoned = match v[12 + i] {
+                "0" => false,
+                "1" => true,
+                _ => return Err("development abandonment flag".into()),
+            };
+        }
+        // Never feed development IDs into canonical C1 visual_seed.
+        let mut seed_input = b"STRATA/a06-city-art/dev-v1\0".to_vec();
+        seed_input.extend_from_slice(&m.world_id().bytes());
+        seed_input.extend_from_slice(&building);
+        seed_input.extend_from_slice(&PROFILE_VERSION.to_le_bytes());
+        let hash = commitment(&seed_input);
+        let seed = u64::from_le_bytes(hash[..8].try_into().expect("fixed digest"));
+        let mut art = atlas(seed, rows).map_err(|e| format!("{e:?}"))?;
+        style_atlas(&mut art);
+        let env = atmosphere(rows[2]).map_err(|e| format!("{e:?}"))?;
+        let dir = out.join(v[0]);
+        fs::create_dir(&dir).map_err(io_err)?;
+        fs::write(dir.join("albedo.rgba"), &art.rgba).map_err(io_err)?;
+        fs::write(dir.join("roughness.r8"), &art.roughness).map_err(io_err)?;
+        let record = q.encode(&m).map_err(|e| format!("{e:?}"))?;
+        fs::write(dir.join("source-terrain-query.c1"), record).map_err(io_err)?;
+        let terrain_source = hex(&q.hash(&m).map_err(|e| format!("{e:?}"))?);
+        let history_rows = rows
+            .iter()
+            .map(|r| {
+                format!(
+                    "[{},{},{},{},{}]",
+                    r.age_years,
+                    r.moisture,
+                    r.exposure,
+                    r.maintenance,
+                    u8::from(r.abandoned)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let data = format!(
+            r#"{{"canonical_world":false,"source_world":"{}","source_city_sha256":"{}","parcel":"{}","building":"{}","history":"{}","build_event":"{}","terrain_source":"{}","center_cm":[{},{}],"birth_epoch":{},"age_years":{},"maintenance":{},"abandoned":{},"moisture":{},"soil":{},"biome":{},"terrain_quality":{},"profile_version":{},"atlas_version":{},"seed":"{}","history_rows":[{}],"environment":{{"vegetation":{},"cloud":{},"fog":{},"rain":{}}},"albedo_sha256":"{}","roughness_sha256":"{}"}}"#,
+            source_world,
+            city_sha,
+            v[0],
+            v[1],
+            v[2],
+            v[3],
+            terrain_source,
+            x,
+            z,
+            epochs[0],
+            age(final_epoch)?,
+            rows[2].maintenance,
+            rows[2].abandoned,
+            q.sample.moisture,
+            q.sample.soil,
+            q.sample.biome,
+            q.sample.quality,
+            PROFILE_VERSION,
+            VISUAL_VERSION,
+            seed,
+            history_rows,
+            env.vegetation,
+            env.cloud,
+            env.fog,
+            env.rain,
+            hex(&commitment(&art.rgba)),
+            hex(&commitment(&art.roughness))
+        );
+        fs::write(dir.join("profile.json"), data + "\n").map_err(io_err)?;
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), String> {
     let a: Vec<_> = std::env::args().skip(1).collect();
+    if a.first().is_some_and(|x| x == "city") {
+        return city(&a);
+    }
     if a.first().is_some_and(|x| x == "bind") {
         return bind(&a);
     }
