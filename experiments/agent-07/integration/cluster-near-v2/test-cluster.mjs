@@ -54,7 +54,7 @@ assert.equal(e.a07_cluster_seal(1),0);
 const first=pose();
 assert.equal(first[8],1);
 assert.equal(first[9],-11);
-assert(first[10]>0&&first[10]<=west.nominal&&first[10]<5759);
+assert.equal(first[10],3103,'west effective prism count differs from independent source window');
 const bearing=[40,10], len=Math.hypot(...bearing);
 const walk=n=>{
   for(let f=0;f<n;f++)
@@ -80,7 +80,7 @@ const replaced=pose();
 assert.deepEqual(replaced.slice(0,4),inOverlap.slice(0,4));
 assert.deepEqual(replaced.slice(5,8),inOverlap.slice(5,8));
 assert.equal(replaced[9],-10);
-assert(replaced[10]>0 && replaced[10]<=middle.nominal && replaced[10]<5759);
+assert.equal(replaced[10],3020,'middle effective prism count differs from independent source window');
 walk(180);
 const after=pose();
 assert(Math.hypot(replaced[0]-after[0],replaced[2]-after[2])>2,'new window cannot continue physical motion');
