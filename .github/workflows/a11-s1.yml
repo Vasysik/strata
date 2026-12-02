@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'tools/qa/s1_receipt_004.py'
+      - 'tools/qa/game_intake_004.py'
+      - 'tests/qa/game_browser_regression.py'
       - '.github/workflows/a11-s1.yml'
   workflow_dispatch:
 permissions:
@@ -63,4 +65,50 @@ jobs:
         with:
           name: s1-staged-${{ github.sha }}
           path: evidence/
+          if-no-files-found: warn
+
+  game-regression:
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.ref == 'work/a11-baseline-qa' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: A11 intake negative controls
+        run: python3 tools/qa/game_intake_004.py --self-test
+      - name: Download exact A10 release and two failed browser receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          mkdir -p "$RUNNER_TEMP/game-input"
+          for id in 15554383794 15553319700 15555024424; do
+            gh api "repos/Vasysik/strata/actions/artifacts/$id" > "$RUNNER_TEMP/game-input/$id.json"
+            gh api "repos/Vasysik/strata/actions/artifacts/$id/zip" > "$RUNNER_TEMP/game-input/$id.zip"
+          done
+      - name: Verify and extract only the exact existing game site
+        run: python3 tools/qa/game_intake_004.py "$RUNNER_TEMP/game-input" "$RUNNER_TEMP/game-site" game-evidence
+      - name: Install browser prerequisites
+        run: |
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps chromium firefox
+      - name: Independent real boot, GPU, input and reload checks
+        run: python3 tests/qa/game_browser_regression.py "$RUNNER_TEMP/game-site" game-evidence
+      - name: Full city and S1 acceptance remain unpassed
+        if: always()
+        run: |
+          echo "::error::004 is one-building regression only; historical strict A04 and A06 failures retained; no full route or city release."
+          exit 1
+      - name: Finalize A11 game evidence
+        if: always()
+        run: python3 tools/qa/finalize_evidence.py game-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a11-game-regression-${{ github.sha }}
+          path: game-evidence
           if-no-files-found: warn

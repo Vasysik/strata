@@ -46,3 +46,32 @@ A02 actual GPU audit, A10 composed package. A11 consumes immutable receipts
 and runs independent integration/security gates after they are available.
 No Pages publication, E1, acceptance or backlog closure. Revert these
 three A11 files to return to the historical diagnostic workflow.
+
+## Iteration 13 — HQ full game acceptance, 004 regression only
+HQ #21/#22/#15 explicitly rejects single-building completion. A10 owns
+release build; A04/A05 own actual multi-lot historical growth, A03 terrain,
+A02 renderer, A06 art, A07 physics, A09 persistence. A11 does not produce
+a competing city or game. New game-regression job in existing a11-s1.yml
+uses exact A10 site 15554383794 (e999197) and failed rerun 15553319700 /
+15555024424 (d71479e). The previous 004 receipt executor is unchanged.
+game_intake_004.py verifies three archive digests and complete 36+8 asset
+coverage, exact manifest/A07 WASM, actual A02/A05/A07 tile provenance,
+and counts one BuildingPlan, four chunks, 544 route points. It extracts
+only validated site files and reads old failure evidence. No game rebuild.
+Independent game_browser_regression.py uses real Chromium and Firefox,
+normal UI start, actual GPU readback, trusted keyboard/mouse actions,
+pause, reload identity, passive input event logging and DOM boot error.
+Only localhost is allowed; external requests and WebSockets fail checks.
+Original failed browser receipts are not superseded by input smoke.
+No full 544-point route or signed notebook persistence PASS from this
+runner; no 30-minute, hardware performance, city, full S1, E1 or deployment
+acceptance. Preserve A04 strict adapter fmt and A06 neutral color FAIL.
+Reproduction: python3 tools/qa/game_intake_004.py INPUTS SITE EVIDENCE;
+python3 tests/qa/game_browser_regression.py SITE EVIDENCE.
+For successor, A00/A01 must first approve the prospective multi-lot record
+contracts. A11 then independently measures per-epoch occupied area,
+infill vs outward expansion, road access, land-use/lineage, demand and
+population consistency, geometry/terrain provenance and multi-building
+continuous route, P8/P9 performance and persistence. No arbitrary density
+threshold or official successor WorldId established by this regression.
+Rollback: remove these two QA scripts and game-regression job/doc appendix.
