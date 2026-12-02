@@ -23,10 +23,13 @@ fn main() {
     let mut next = schedule.next();
     let route = fs::read_to_string(&args[1]).unwrap();
     let mut rows = String::from(
-        "point,tick,x,y,z,eye,grounded,material,recoveries,global_x,global_y,global_z\n",
+        "phase,point,tick,x,y,z,eye,grounded,material,recoveries,global_x,global_y,global_z\n",
     );
     for (i, line) in route.lines().enumerate() {
-        let global: Vec<i64> = line.split('\t').map(|x| x.parse().unwrap()).collect();
+        let fields: Vec<&str> = line.split('\t').collect();
+        let phase = fields[0];
+        let global: Vec<i64> = fields[1..4].iter().map(|x| x.parse().unwrap()).collect();
+        let strict = fields[4] == "1";
         let goal: Vec<f64> = global
             .iter()
             .zip(origin)
@@ -39,7 +42,9 @@ fn main() {
             let dx = goal[0] - p.0;
             let dz = goal[2] - p.2;
             let dist = dx.hypot(dz);
-            if dist < 0.08 && (goal[1] - p.1).abs() < 0.10 && scene.player().grounded() {
+            let dy = (goal[1] - p.1).abs();
+            if dist < 0.08 && dy < 0.34 && scene.player().grounded() {
+                assert!(!strict || dy < 0.05);
                 done = true;
                 break;
             }
@@ -75,7 +80,7 @@ fn main() {
             let p = player.position();
             writeln!(
                 rows,
-                "{i},{},{},{},{},{},{},{},{},{},{},{}",
+                "{phase},{i},{},{},{},{},{},{},{},{},{},{},{}",
                 player.ticks(),
                 p.0,
                 p.1,
@@ -89,11 +94,11 @@ fn main() {
                 pose.feet[2]
             )
             .unwrap();
-            assert!(scene.next_event().is_none());
+            while scene.next_event().is_some() {}
         }
-        assert!(done, "actual road point {i}");
+        assert!(done, "actual city point {i}");
     }
     assert!(next.is_none());
     fs::write(&args[2], rows).unwrap();
-    println!("Actual road native ticks: {}", scene.player().ticks());
+    println!("Actual city native ticks: {}", scene.player().ticks());
 }

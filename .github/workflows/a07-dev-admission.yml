@@ -41,6 +41,12 @@ jobs:
           run-id: 46785209041
           github-token: ${{ github.token }}
           path: codec
+      - uses: actions/download-artifact@v4
+        with:
+          name: a05-actual-city-geometry
+          run-id: 46860070223
+          github-token: ${{ github.token }}
+          path: geometry
       - name: Strict A01-linked native and WASM builds
         shell: bash
         run: |
@@ -64,17 +70,14 @@ jobs:
           cp "$p/target/wasm32-unknown-unknown/release/strata_a07_controller.wasm" evidence/runtime/
           cp "$q/target/wasm32-unknown-unknown/release/strata_a07_dev_admission.wasm" evidence/runtime/
           sha256sum evidence/runtime/* > evidence/runtime.sha256
-      - name: Actual original natural terrain, independent A01 context and physical road trace
-        shell: bash
+      - name: Actual 63-plan city, original terrain, native and WASM traversal
         run: |
           set -euxo pipefail
-          echo '362589982882933330c263ee1db92a2735351cecde33a98a8d35ef2e7049207d  codec/grammar.txt' | sha256sum -c
-          cargo +1.85.1 run --locked --manifest-path .a01-codec/Cargo.toml -p strata-world --bin dev_city -- context actual/genesis/manifest.bin city/city.json codec/grammar.txt evidence/context
           q=experiments/agent-07/integration/dev-admission
-          python3 "$q/prepare-road.py" actual city evidence/context evidence/road-input
-          node "$q/run-road.mjs" evidence/runtime/strata_a07_dev_admission.wasm evidence/runtime/strata_a07_controller.wasm evidence/road-input evidence/road
-          cargo +1.85.1 run --release --locked --manifest-path "$q/Cargo.toml" -- evidence/road evidence/road-input/route.tsv evidence/native.csv
-          python3 "$q/parity.py" evidence/road/route.csv evidence/native.csv | tee evidence/parity.json
+          python3 "$q/prepare-city.py" actual geometry evidence/input
+          node "$q/run-city.mjs" evidence geometry
+          cargo +1.85.1 run --release --locked --manifest-path "$q/Cargo.toml" -- evidence/city evidence/input/route.tsv evidence/native.csv
+          python3 "$q/parity.py" evidence/city/route.csv evidence/native.csv | tee evidence/parity.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

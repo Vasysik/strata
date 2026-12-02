@@ -49,7 +49,7 @@ async function publish(c,first=false) {
 await publish(center(route.spawn),true);
 const before=json(sim.snapshot()),c0=center(route.spawn);
 const w=window(c0,revision+1),cat=catalog(w);
-const tampered=w.tiles[0].bytes.slice();tampered[100]^=1;
+const tampered=Uint8Array.from(w.tiles[0].bytes);tampered[100]^=1;
 const bad=[
     ()=>sim.prepareDistrict({...w,revision},cat),
     ()=>sim.prepareDistrict(w,{...cat,contextId:route.sourceWorld}),

@@ -5,7 +5,7 @@ a,b=map(read,sys.argv[1:])
 assert len(a)==len(b)>0
 max_delta=0
 for x,y in zip(a,b):
-    for key in ["point","tick","grounded","material","recoveries","global_x","global_y","global_z"]:
+    for key in ["phase","point","tick","grounded","material","recoveries","global_x","global_y","global_z"]:
         assert x[key]==y[key],(key,x,y)
     assert x["recoveries"]=="0"
     delta=math.dist([float(x[k]) for k in ("x","y","z")],[float(y[k]) for k in ("x","y","z")])
