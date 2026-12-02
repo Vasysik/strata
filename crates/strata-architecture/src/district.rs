@@ -224,9 +224,11 @@ impl District {
                 return Err("approach not connected to road and entrance".into());
             }
             if lot.program != lot.brief.purpose
-                && !matches!((lot.program, lot.brief.purpose),
+                && !matches!(
+                    (lot.program, lot.brief.purpose),
                     (design::Purpose::Heating, design::Purpose::Workshop)
-                    | (design::Purpose::Substation, design::Purpose::Warehouse))
+                        | (design::Purpose::Substation, design::Purpose::Warehouse)
+                )
             {
                 return Err("historical use/brief mismatch".into());
             }
@@ -494,13 +496,22 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
         },
     }?;
     if l.program != design::Purpose::Housing {
-        let area: u64 = p.rooms.iter().filter(|r| r.kind != "circulation")
-            .map(|r| (r.bounds.max[0] - r.bounds.min[0]) as u64
-                * (r.bounds.max[1] - r.bounds.min[1]) as u64).sum();
+        let area: u64 = p
+            .rooms
+            .iter()
+            .filter(|r| r.kind != "circulation")
+            .map(|r| {
+                (r.bounds.max[0] - r.bounds.min[0]) as u64
+                    * (r.bounds.max[1] - r.bounds.min[1]) as u64
+            })
+            .sum();
         let needed = u64::from(l.brief.capacity)
-            .checked_mul(l.brief.min_unit_area_cm2).ok_or("program area overflow")?;
+            .checked_mul(l.brief.min_unit_area_cm2)
+            .ok_or("program area overflow")?;
         if area < needed {
-            return Err(format!("functional program area {area} below historical demand {needed}"));
+            return Err(format!(
+                "functional program area {area} below historical demand {needed}"
+            ));
         }
     }
     // Foundation only under building footprint, no flat parcel or excavation.
