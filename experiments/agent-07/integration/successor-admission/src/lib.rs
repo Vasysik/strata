@@ -217,3 +217,68 @@ pub fn diagnostic_receipt(raw: &[u8], pin: &SourcePin) -> Result<String> {
         hex(&pin.raw_sha256),hex(&pin.parcel),hex(&projected.decision),hex(&projected.assignment),
         projected.solids.len(),fractional))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn fixture() -> (Value, SourcePin) {
+        let pin=SourcePin{
+            context:[1;32],archive_sha256:[2;32],assignments_sha256:[3;32],
+            parcel:[4;32],nature_sha256:[5;32],raw_sha256:ZERO,
+        };
+        let mut d=json!({
+            "assignment_id": hex(&[6;32]), "parcel_id": hex(&pin.parcel),
+            "street_id": hex(&[7;32]), "source_nature_sha256": hex(&pin.nature_sha256),
+            "engineered_foundation_accepted": false,
+            "access":{"foot_access_accepted":false}
+        });
+        d["decision_id"]=json!(hex(&domain_hash(b"STRATA/a00-dev-exterior-decision/v1",&serde_json::to_vec(&d).unwrap())));
+        (json!({
+            "decision": d, "parcel_id": hex(&pin.parcel), "a05_admission":null,
+            "a07_admission":null, "draw_double_sided":true,
+            "raw_development_collision_solids":[{
+                "kind":"extruded-quad-xzy","role":"wall","xz_denominator":1_000_000,
+                "corners_xz_numerator_cm":[[100_000_001,0],[0,100_000_001],[-100_000_001,0],[0,-100_000_001]],
+                "y_range_cm":[0,210]
+            }]
+        }),pin)
+    }
+
+    fn encoded(value: &Value, mut pin: SourcePin) -> (Vec<u8>, SourcePin) {
+        let bytes=serde_json::to_vec(value).unwrap();
+        pin.raw_sha256=commitment(&bytes);
+        (bytes,pin)
+    }
+
+    #[test]
+    fn exact_pin_tamper_and_scope() {
+        let (value,pin)=fixture();
+        let (mut bytes,pin)=encoded(&value,pin);
+        let rec=decode(&bytes,&pin).unwrap();
+        assert_eq!(rec.solids[0].corners_xz_numerator_cm[0][0],100_000_001);
+        assert_eq!(rec.pin.archive_sha256,pin.archive_sha256);
+        let (_,_,fractional)=source_wall_probe(&rec,
+            Frame{origin:[0;3],horizontal_limit:1_000_000,vertical_limit:1_000_000}).unwrap();
+        assert_eq!(fractional,4);
+        bytes[0]^=1;
+        assert!(decode(&bytes,&pin).unwrap_err().contains("SHA-256"));
+        let (mut value,pin)=fixture();
+        value["raw_development_collision_solids"][0]["xz_denominator"]=json!(1_000);
+        let (bytes,pin)=encoded(&value,pin);
+        assert!(decode(&bytes,&pin).unwrap_err().contains("denominator"));
+    }
+
+    #[test]
+    fn repinned_wrong_decision_and_wrong_nature_rejected() {
+        let (mut value,pin)=fixture();
+        value["decision"]["assignment_id"]=json!(hex(&[9;32]));
+        let (bytes,pin)=encoded(&value,pin);
+        assert!(decode(&bytes,&pin).unwrap_err().contains("decision digest"));
+        let (value,pin)=fixture();
+        let (bytes,mut pin)=encoded(&value,pin);
+        pin.nature_sha256=[11;32];
+        assert!(decode(&bytes,&pin).unwrap_err().contains("source"));
+    }
+}
