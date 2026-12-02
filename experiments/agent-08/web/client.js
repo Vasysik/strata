@@ -1,5 +1,7 @@
 "use strict";
 const $=id=>document.getElementById(id);
+// Game atlas may also be named #map; only the legacy canvas activates lab input/render.
+const labMap=$("map") instanceof HTMLCanvasElement ? $("map") : null;
 const hex=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),x=>x.toString(16).padStart(2,"0")).join("");
 const valid=(s,n)=>typeof s==="string"&&s.length===n&&/^[0-9a-f]+$/.test(s);
 const MAX=8, LIMIT=1_000_000;
@@ -290,6 +292,8 @@ async function incoming(s,t){
 async function tick(s){
   if(run!==s)return;
   try{
+    // Never advertise synthetic origin before the first actual controller pose.
+    if(s.game&&!s.sample)return;
     if(performance.now()-s.lastLease>1000||!s.lastLease){
       const results=await Promise.allSettled(s.endpoints.map(e=>request(s,e,"/lease",s.game&&s.sample?s.sample.feet.filter((_,i)=>i!==1).map(x=>Math.floor(Number(x)/100)):pos)));
       if(run!==s)return;
@@ -350,14 +354,14 @@ setInterval(async()=>{
   }finally{collecting=false;}
 },1000);
 function move(x,z){pos=[Math.max(-LIMIT,Math.min(LIMIT,Math.round(x))),Math.max(-LIMIT,Math.min(LIMIT,Math.round(z)))];}
-if($("map"))document.addEventListener("keydown",e=>{
+if(labMap)document.addEventListener("keydown",e=>{
   if(["INPUT","TEXTAREA"].includes(e.target.tagName))return;
   const d={ArrowLeft:[-8,0],ArrowRight:[8,0],ArrowUp:[0,-8],ArrowDown:[0,8]}[e.key];if(d){e.preventDefault();move(pos[0]+d[0],pos[1]+d[1]);}
 });
-if($("map"))$("map").onclick=e=>{const r=e.target.getBoundingClientRect();move(pos[0]+(e.clientX-r.left)*640/r.width-320,pos[1]+(e.clientY-r.top)*320/r.height-160);};
+if(labMap)labMap.onclick=e=>{const r=e.target.getBoundingClientRect();move(pos[0]+(e.clientX-r.left)*640/r.width-320,pos[1]+(e.clientY-r.top)*320/r.height-160);};
 if($("start"))$("start").onclick=()=>void start();if($("stop"))$("stop").onclick=stop;
 function render(){
-  const s=run,c=$("map").getContext("2d");c.fillStyle="#333";c.fillRect(0,0,640,320);
+  const s=run,c=labMap.getContext("2d");c.fillStyle="#333";c.fillRect(0,0,640,320);
   c.strokeStyle="#555";for(let x=320-pos[0]%64;x<640;x+=64){c.beginPath();c.moveTo(x,0);c.lineTo(x,320);c.stroke();}
   for(let z=160-pos[1]%64;z<320;z+=64){c.beginPath();c.moveTo(0,z);c.lineTo(640,z);c.stroke();}
   function dot(x,z,color){c.fillStyle=color;c.fillRect(316+x-pos[0],156+z-pos[1],8,8);}
@@ -370,7 +374,7 @@ function render(){
   $("status").textContent=s?JSON.stringify({id:s.id,world:s.world,pos,bootstrap:Object.fromEntries(s.online),neighbors:s.desired.size,connections:s.peers.size,active,authenticated:[...s.peers.values()].filter(p=>p.hello).length,retries:s.retry.size,protocol:"C1 binary RTC / experimental HTTP discovery",proofProvider:s.auth.kind,metrics:s.stats,error:s.error},null,2):startupStatus;
   requestAnimationFrame(render);
 }
-if($("map"))render();
+if(labMap)render();
 
 // Browser integration boundary: no DOM requirement in game mode.
 // Offline play requires no call to connect. No secrets or peer IPs in snapshot.
