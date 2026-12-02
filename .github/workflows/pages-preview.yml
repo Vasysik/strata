@@ -49,7 +49,8 @@ jobs:
         run: |
           set -euxo pipefail
           gh api repos/Vasysik/strata/actions/artifacts/15610591340/zip > city-rc.zip
-          python3 tools/release-01/stage-release.py city-rc.zip site/city
+          gh api repos/Vasysik/strata/actions/artifacts/15611285551/zip > nature-rc.zip
+          python3 tools/release-01/stage-release.py city-rc.zip site/city nature-rc.zip
           node --check site/city/release-atlas.mjs
           node --check site/city/s1-app.mjs
           unzip -q city-rc.zip -d admission-original
