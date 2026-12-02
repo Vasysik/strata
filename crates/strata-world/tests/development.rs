@@ -130,3 +130,36 @@ fn unknown_codes_and_oversized_vectors() {
         Err(RecordError::UnknownKind)
     );
 }
+
+#[test]
+fn geometry_uses_actual_development_plan_not_an_alias() {
+    use strata_world::fixture_development::geometry;
+    use strata_world::records::{Collider, MeshBatch, MaterialId};
+    let (context, plan) = sample();
+    let (mut mesh, mut collider) = geometry(&context, &plan);
+    let g = DevelopmentGeometry::new(&context, &plan).unwrap();
+    let mesh_bytes = g.encode_mesh(&mesh).unwrap();
+    let collider_bytes = g.encode_collider(&collider).unwrap();
+    assert_eq!(g.decode_mesh(&mesh_bytes).unwrap(), mesh);
+    assert_eq!(g.decode_collider(&collider_bytes).unwrap(), collider);
+    assert_eq!(MeshBatch::decode(&mesh_bytes, context.manifest()), Err(RecordError::UnsupportedVersion));
+    assert_eq!(Collider::decode(&collider_bytes, context.manifest()), Err(RecordError::UnsupportedVersion));
+    mesh.source_hash = [1; 32];
+    assert_eq!(g.encode_mesh(&mesh), Err(RecordError::MissingDependency));
+    mesh.source_hash = g.source_hash();
+    mesh.spans[0].component = [5; 32];
+    assert_eq!(g.encode_mesh(&mesh), Err(RecordError::MissingDependency));
+    mesh.spans[0].component = plan.plan.components[0].id;
+    mesh.vertices[0].material = MaterialId::Paint;
+    assert_eq!(g.encode_mesh(&mesh), Err(RecordError::OutOfBounds));
+    mesh.vertices[0].material = MaterialId::Concrete;
+    mesh.vertices[0].x = 11;
+    assert_eq!(g.encode_mesh(&mesh), Err(RecordError::OutOfBounds));
+    collider.bounds.max.x += 1;
+    assert_eq!(g.encode_collider(&collider), Err(RecordError::OutOfBounds));
+    let mut altered = plan;
+    altered.state_event = [20; 32];
+    let new = DevelopmentGeometry::new(&context, &altered).unwrap();
+    assert!(new.decode_mesh(&mesh_bytes).is_err());
+    assert!(new.decode_collider(&collider_bytes).is_err());
+}

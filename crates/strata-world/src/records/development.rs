@@ -352,9 +352,139 @@ impl DevelopmentPlan {
     /// Development-only source digest. Never a C1 record hash.
     pub fn hash(&self, context: &DevelopmentContext) -> Result<Hash> {
         let bytes = self.encode(context)?;
-        let mut tagged = Vec::with_capacity(2 + bytes.len());
-        tagged.extend_from_slice(&Self::TYPE.to_le_bytes());
-        tagged.extend_from_slice(&bytes);
-        Ok(domain_hash(b"STRATA/record/DEV-CITY-v1", &tagged))
+        Ok(dev_hash(Self::TYPE, &bytes))
     }
+}
+
+/// Verified source-bound geometry for one development plan. The exact plan
+/// digest is computed once, never supplied by a mesh/collider producer.
+pub struct DevelopmentGeometry<'a> {
+    context: &'a DevelopmentContext,
+    plan: &'a DevelopmentPlan,
+    source_hash: Hash,
+}
+
+impl<'a> DevelopmentGeometry<'a> {
+    pub fn new(context: &'a DevelopmentContext, plan: &'a DevelopmentPlan) -> Result<Self> {
+        Ok(Self {
+            context,
+            plan,
+            source_hash: plan.hash(context)?,
+        })
+    }
+
+    pub fn source_hash(&self) -> Hash {
+        self.source_hash
+    }
+
+    fn component(&self, hash: Hash) -> Result<&Component> {
+        let c = &self.plan.plan.components;
+        let index = c
+            .binary_search_by_key(&hash, |v| v.id)
+            .map_err(|_| RecordError::MissingDependency)?;
+        Ok(&c[index])
+    }
+
+    fn check_mesh(&self, mesh: &MeshBatch) -> Result<()> {
+        let m = self.context.manifest();
+        mesh.check(m)?;
+        require(mesh.source_hash == self.source_hash, RecordError::MissingDependency)?;
+        for span in &mesh.spans {
+            let component = self.component(span.component)?;
+            let lo = component.bounds.min.translate(self.plan.plan.origin, m)
+                .map_err(|_| RecordError::OutOfBounds)?;
+            let hi = component.bounds.max.translate(self.plan.plan.origin, m)
+                .map_err(|_| RecordError::OutOfBounds)?;
+            for &index in &mesh.indices[span.first_index as usize..(span.first_index + span.count) as usize] {
+                let v = &mesh.vertices[index as usize];
+                let p = mesh.origin.translate(Vec3 {
+                    x: i64::from(v.x),
+                    y: i64::from(v.y),
+                    z: i64::from(v.z),
+                }, m).map_err(|_| RecordError::OutOfBounds)?;
+                require(
+                    v.material == component.material
+                        && (lo.x..=hi.x).contains(&p.x)
+                        && (lo.y..=hi.y).contains(&p.y)
+                        && (lo.z..=hi.z).contains(&p.z),
+                    RecordError::OutOfBounds,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    fn check_collider(&self, collider: &Collider) -> Result<()> {
+        let m = self.context.manifest();
+        collider.check(m)?;
+        require(collider.source_hash == self.source_hash, RecordError::MissingDependency)?;
+        let component = self.component(collider.component)?;
+        let global_bounds = |b: Aabb, origin: Vec3| -> Result<Aabb> {
+            Ok(Aabb {
+                min: b.min.translate(origin, m).map_err(|_| RecordError::OutOfBounds)?,
+                max: b.max.translate(origin, m).map_err(|_| RecordError::OutOfBounds)?,
+            })
+        };
+        require(
+            global_bounds(collider.bounds, collider.origin)?
+                == global_bounds(component.bounds, self.plan.plan.origin)?,
+            RecordError::OutOfBounds,
+        )
+    }
+
+    fn encode_body<T: Wire>(&self, record: &T) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        SCHEMA.put(&mut bytes)?;
+        self.context.context_id().put(&mut bytes)?;
+        record.put(&mut bytes)?;
+        require(bytes.len() <= MAX_RECORD_BYTES, RecordError::ResourceLimit)?;
+        Ok(bytes)
+    }
+
+    fn decode_body<T: Wire>(&self, bytes: &[u8]) -> Result<T> {
+        require(bytes.len() <= MAX_RECORD_BYTES, RecordError::ResourceLimit)?;
+        let mut r = Reader { rest: bytes };
+        require(u16::get(&mut r)? == SCHEMA, RecordError::UnsupportedVersion)?;
+        require(Hash::get(&mut r)? == self.context.context_id(), RecordError::WorldMismatch)?;
+        let value = T::get(&mut r)?;
+        require(r.rest.is_empty(), RecordError::BadLength)?;
+        Ok(value)
+    }
+
+    pub fn encode_mesh(&self, mesh: &MeshBatch) -> Result<Vec<u8>> {
+        self.check_mesh(mesh)?;
+        self.encode_body(mesh)
+    }
+
+    pub fn decode_mesh(&self, bytes: &[u8]) -> Result<MeshBatch> {
+        let mesh = self.decode_body(bytes)?;
+        self.check_mesh(&mesh)?;
+        Ok(mesh)
+    }
+
+    pub fn mesh_hash(&self, mesh: &MeshBatch) -> Result<Hash> {
+        Ok(dev_hash(MeshBatch::TYPE, &self.encode_mesh(mesh)?))
+    }
+
+    pub fn encode_collider(&self, collider: &Collider) -> Result<Vec<u8>> {
+        self.check_collider(collider)?;
+        self.encode_body(collider)
+    }
+
+    pub fn decode_collider(&self, bytes: &[u8]) -> Result<Collider> {
+        let collider = self.decode_body(bytes)?;
+        self.check_collider(&collider)?;
+        Ok(collider)
+    }
+
+    pub fn collider_hash(&self, collider: &Collider) -> Result<Hash> {
+        Ok(dev_hash(Collider::TYPE, &self.encode_collider(collider)?))
+    }
+}
+
+fn dev_hash(tag: u16, bytes: &[u8]) -> Hash {
+    let mut tagged = Vec::with_capacity(2 + bytes.len());
+    tagged.extend_from_slice(&tag.to_le_bytes());
+    tagged.extend_from_slice(bytes);
+    domain_hash(b"STRATA/record/DEV-CITY-v1", &tagged)
 }

@@ -1,7 +1,7 @@
 //! Browser validation for non-release development architecture records.
 //! All record parsing and semantic checks stay in strata-world.
 use std::sync::{Mutex, OnceLock};
-use strata_world::records::development::{DevelopmentContext, DevelopmentPlan, CONTEXT_LEN};
+use strata_world::records::development::{DevelopmentContext, DevelopmentGeometry, DevelopmentPlan, CONTEXT_LEN};
 
 const MAX_INPUT: usize = 8 * 1024 * 1024 + 32;
 
@@ -85,4 +85,37 @@ pub extern "C" fn strata_dev_vector_len() -> usize {
 #[unsafe(no_mangle)]
 pub extern "C" fn strata_dev_vector_ptr() -> *const u8 {
     vectors().as_ptr()
+}
+
+/// Input = expected geometry hash[32], plan length u32 LE, plan, record.
+#[unsafe(no_mangle)]
+pub extern "C" fn strata_dev_verify_geometry(kind: u32) -> u32 {
+    let mut s = STATE.lock().unwrap();
+    let input = std::mem::take(&mut s.input);
+    let Some(c) = &s.context else {
+        return 2;
+    };
+    if input.len() <= 36 {
+        return 1;
+    }
+    let len = u32::from_le_bytes(input[32..36].try_into().unwrap()) as usize;
+    if len == 0 || len >= input.len() - 36 {
+        return 1;
+    }
+    let Ok(plan) = DevelopmentPlan::decode(&input[36..36 + len], c) else {
+        return 3;
+    };
+    let Ok(g) = DevelopmentGeometry::new(c, &plan) else {
+        return 3;
+    };
+    let body = &input[36 + len..];
+    let hash = match kind {
+        6 => g.decode_mesh(body).and_then(|v| g.mesh_hash(&v)),
+        7 => g.decode_collider(body).and_then(|v| g.collider_hash(&v)),
+        _ => return 1,
+    };
+    match hash {
+        Ok(h) if h == input[..32] => 0,
+        _ => 3,
+    }
 }

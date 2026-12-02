@@ -24,6 +24,17 @@ export async function openDevelopmentArchitecture(wasm, { context, contextId }) 
   }
   submit(contextId, context, 232);
   if (e.strata_dev_open()) throw Error('Development context rejected');
+  function verifyGeometry(kind, expectedSourceHash, plan, record) {
+    const p = bytes(plan, MAX_PLAN), r = bytes(record, MAX_PLAN);
+    if (p.length + r.length + 4 > MAX_PLAN) throw Error('Development geometry capacity');
+    const data = new Uint8Array(4 + p.length + r.length);
+    new DataView(data.buffer).setUint32(0, p.length, true);
+    data.set(p, 4);
+    data.set(r, 4 + p.length);
+    submit(expectedSourceHash, data, MAX_PLAN);
+    if (e.strata_dev_verify_geometry(kind)) throw Error('Development geometry rejected');
+    return true;
+  }
   return Object.freeze({
     canonicalWorld: false,
     contextId,
@@ -32,6 +43,8 @@ export async function openDevelopmentArchitecture(wasm, { context, contextId }) 
       if (e.strata_dev_verify_plan()) throw Error('Development plan rejected');
       return true;
     },
+    verifyMesh(hash, plan, mesh) { return verifyGeometry(6, hash, plan, mesh); },
+    verifyCollider(hash, plan, collider) { return verifyGeometry(7, hash, plan, collider); },
     close() {
       if (!closed) e.strata_dev_close();
       closed = true;

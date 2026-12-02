@@ -71,3 +71,17 @@ catalog digest with bounded 8MiB plan input. Native record cap 64MiB. No JS
 canonical parser. A02/A07 must explicitly integrate v2 source verification before
 publishing shared GPU/collision sets; old APIs deliberately reject v2. A10
 namespaces development sessions/notes separately and keeps E1 disabled.
+
+## Development geometry type 6/7
+
+`DevelopmentGeometry::new(&ctx,&decoded_plan)` computes the actual v2 plan
+hash. `encode_mesh/decode_mesh/mesh_hash` and
+`encode_collider/decode_collider/collider_hash` use schema2 + context ID,
+existing type6/7 bodies, the same separate DEV hash domain with tags 6/7.
+Mesh spans must name an actual component, vertices must be within its global
+bounds and use its material; collider shape0 must equal the exact component
+global AABB even with different origin. All old structural limits apply.
+This proves source binding, not complete coverage, winding or physical route;
+A05/A02/A07 still own those gates. Terrain type10 stays original source C1.
+Browser verifyMesh(hash,planBytes,meshBytes) and verifyCollider likewise
+validate with exact supplied v2 plan; combined input <=8 MiB. No C1 alias.

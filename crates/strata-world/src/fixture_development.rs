@@ -1,7 +1,8 @@
 //! Independent-development golden inputs only, not a city or released world.
 use crate::fixture::dev_manifest;
 use crate::records::development::*;
-use crate::records::{BuildingPlan, Component, MaterialId, Portal, Room};
+use crate::records::{BuildingPlan, Collider, Component, MaterialId, MeshBatch, MeshSpan, MeshVertex, Portal, Room};
+use crate::ChunkKey;
 use crate::{ObjectKey, Stage};
 use std::fmt::Write as _;
 use strata_core::{commitment, hex};
@@ -116,5 +117,47 @@ pub fn vector_text() -> String {
         hex(&plan.hash(&context).unwrap())
     )
     .unwrap();
+    let (mesh, collider) = geometry(&context, &plan);
+    let g = DevelopmentGeometry::new(&context, &plan).unwrap();
+    writeln!(&mut out, "mesh={}", hex(&g.encode_mesh(&mesh).unwrap())).unwrap();
+    writeln!(&mut out, "mesh_hash={}", hex(&g.mesh_hash(&mesh).unwrap())).unwrap();
+    writeln!(&mut out, "collider={}", hex(&g.encode_collider(&collider).unwrap())).unwrap();
+    writeln!(&mut out, "collider_hash={}", hex(&g.collider_hash(&collider).unwrap())).unwrap();
     out
+}
+
+pub fn geometry(context: &DevelopmentContext, plan: &DevelopmentPlan) -> (MeshBatch, Collider) {
+    let source_hash = plan.hash(context).unwrap();
+    let component = &plan.plan.components[0];
+    let mesh = MeshBatch {
+        chunk: ChunkKey { cx: -1, cz: 0 },
+        source_hash,
+        origin: plan.plan.origin,
+        lod: 0,
+        vertices: [(0, 0, 0), (0, 300, 0), (0, 0, 800)]
+            .into_iter()
+            .map(|(x, y, z)| MeshVertex {
+                x,
+                y,
+                z,
+                material: component.material,
+            })
+            .collect(),
+        indices: vec![0, 1, 2],
+        spans: vec![MeshSpan {
+            first_index: 0,
+            count: 3,
+            component: component.id,
+        }],
+    };
+    let collider = Collider {
+        id: [19; 32],
+        component: component.id,
+        source_hash,
+        origin: plan.plan.origin,
+        shape: 0,
+        bounds: component.bounds,
+        vertices: vec![],
+    };
+    (mesh, collider)
 }

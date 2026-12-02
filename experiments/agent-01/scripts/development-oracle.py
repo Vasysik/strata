@@ -45,6 +45,16 @@ plan = (pack("<H", 2) + world + building + ident(11) + ident(12)
         + b"\1" + ident(15) + ident(16) + pack("<I", 2)
         + digest(b"fixture-brief-v1") + ident(17) + pack("<HHHQI", 4, 3, 2, 1234567890, 2)
         + pack("<HIHI", 1, 123, 5, 10))
+source_hash = domain(b"STRATA/record/DEV-CITY-v1", pack("<H", 4) + plan)
+mesh = (pack("<H", 2) + world + pack("<qq", -1, 0) + source_hash + vec(-100, 0, 200)
+        + pack("<BI", 0, 3) + pack("<iiiH", 0, 0, 0, 1)
+        + pack("<iiiH", 0, 300, 0, 1) + pack("<iiiH", 0, 0, 800, 1)
+        + pack("<IIII", 3, 0, 1, 2) + pack("<III", 1, 0, 3) + ident(7))
+collider = (pack("<H", 2) + world + ident(19) + ident(7) + source_hash + vec(-100, 0, 200)
+            + pack("<B", 0) + box((0, 0, 0), (10, 300, 800)) + pack("<I", 0))
 for key, data in [("context", context), ("manifest", dev), ("context_id", world), ("plan", plan),
-                  ("source_hash", domain(b"STRATA/record/DEV-CITY-v1", pack("<H", 4) + plan))]:
+                  ("source_hash", source_hash), ("mesh", mesh),
+                  ("mesh_hash", domain(b"STRATA/record/DEV-CITY-v1", pack("<H", 6) + mesh)),
+                  ("collider", collider),
+                  ("collider_hash", domain(b"STRATA/record/DEV-CITY-v1", pack("<H", 7) + collider))]:
     print(f"{key}={data.hex()}")
