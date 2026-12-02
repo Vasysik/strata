@@ -1,6 +1,7 @@
 import {openGeneratedArchitecture} from './generated-architecture.mjs';
 import {openArchitectureAssets} from './architecture-assets.mjs';
-import {pins} from './successor-entry-pins.mjs';
+import {pins,rawPins} from './successor-entry-pins.mjs';
+import {openRawDevelopmentProducer,assertRawNotPlayable} from './raw-development-producer.mjs';
 
 export const SUCCESSOR_STAGE='dev-city-successor';
 const OLD_TERRAIN='347321482b9cdf11462e106f343e8999c2f50c80b43db196adb5db752b96733b';
@@ -18,11 +19,12 @@ const equal=(a,b)=>a instanceof Uint8Array&&b instanceof Uint8Array&&
 const digest=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join('');
 
 export async function prepareSuccessorEntry({
- pageURL=location.href,fetchAsset=fetch,rootPins=pins,importSource=loadSource
+ pageURL=location.href,fetchAsset=fetch,rootPins=pins,rawProducerPins=rawPins,importSource=loadSource
 }={}){
  const here=new URL(pageURL);
  must(here.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(here.hostname),
   'SUCCESSOR_DEV_ONLY','Новый мир доступен только на локальном DEV-сервере.');
+ if(!rootPins&&rawProducerPins)await assertRawNotPlayable(openRawDevelopmentProducer(rawProducerPins,{baseURL:pageURL,fetchAsset}));
  must(rootPins?.schema==='strata-a10-successor-entry-pins-v1'&&id(rootPins.sceneSha256),
   'SUCCESSOR_PRODUCER_MISSING','Нет закреплённого пакета нового мира. Старый город не будет загружен.');
  const path=n=>new URL('./successor-input/'+n,import.meta.url);
