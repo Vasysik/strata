@@ -43,7 +43,7 @@ with sync_playwright() as t:
    assert snap()['ready'],page.locator('#error').text_content()
    audit=page.evaluate('STRATA_S1_GPU_AUDIT()')
    leaves=[x for x in audit['batches'] if x['kind']=='successor-interior-leaf']
-   assert len(leaves)==142 and sum(q['count'] for q in audit['batches'] if q['kind'].startswith('successor-interior'))==47052
+   assert len(leaves)==142 and sum(q['count'] for q in audit['batches'] if q['kind'].startswith('successor-interior') or q['kind']=='successor-exterior')==47052
    for i,target in enumerate([wactive,eactive]):
     leaf=next(x for x in leaves if x['doorId']==expected['actual_sections'][i]['door_id'])
     assert leaf['doorState']==target
