@@ -95,8 +95,8 @@ export function unifiedPacket(input,revision,states,entry=3){
  for(const extra of [input.heavy,input.historic,...input.fixed.map(h=>h.bytes),...(input.edited??[])].filter(Boolean))blob(extra);
  ensure(off===total,'AGW2 byte transport exact size');return out;
 }
-export function verifyWestActive(read,w,states){
+export function verifyWestActive(read,w,states,entry=3){
  const c=westWindow(w);
- for(const [f,n] of [[8,1],[9,w],[10,c.near],[11,3],[12,states.heavy],[13,c.heavy],[14,states.historic],
+ for(const [f,n] of [[8,1],[9,w],[10,c.near],[11,entry],[12,states.heavy],[13,c.heavy],[14,states.historic],
   [16,c.cut?1:0],[17,c.cut],[18,c.historic],[20,c.tiles],[24,c.b481],[25,c.h736]])ensure(read(f)===n,'AGW2 exact live counterpart not verified: field '+f);
 }
