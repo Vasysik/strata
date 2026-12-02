@@ -1,0 +1,2 @@
+import {parentPort} from 'node:worker_threads';import {readFile} from 'node:fs/promises';import {makeRegionCache} from './region-cache.mjs';import {openNatureRegions} from './nature-regions.mjs';
+const cache=await makeRegionCache(openNatureRegions,await readFile(new URL('nature_wasm.wasm',import.meta.url)));parentPort.on('message',m=>{try{const r=cache.get(m.rx,m.rz,m.level);parentPort.postMessage({id:m.id,region:r,stats:cache.stats()},[r.bytes.buffer,...(r.water?[r.water.buffer]:[])]);}catch(e){parentPort.postMessage({id:m.id,error:String(e)});}});
