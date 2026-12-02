@@ -1,0 +1,180 @@
+// AGC2 player uses the common STRATA entry, A02 renderer and actual A07 movement.
+import {createRenderer} from './render/renderer.js';
+import {projectScene} from './render/records.mjs';
+import {cameraFromA07} from './render/camera.mjs';
+import {PILOT_CONTEXT,PILOT_WORLD,PILOT_TERRAIN_BODY} from './render/successor-prism-render.mjs';
+import {clusterCatalog,expectedClusterGpu,verifyClusterGpuAudit} from './render/successor-agc2-render.mjs';
+import {openClusterSource,verifyClusterWindow,agc2Packet,exactRead,CLUSTER_INDEX} from './successor-agc2-source.mjs';
+export const AGC2_STAGE='dev-city-successor-agc2';
+const ENGINE_SHA='1a415ad2a8f9609faf2bd31c2708df1de2027a9e40f2f7a50554086da6b2c118';
+const A07_SHA='d81ccd7c2674daa7176e4ae775a4f16f6f4e1a9f69ada999d7e8e6b461551853';
+const SPAWN=[-101250,76800,48750],seq=['reserve','prepare','validate','commit','abort','rollback','seal','advance','read'];
+const need=(v,m)=>{if(!v)throw Error(m);};
+const same=(a,b)=>a.length===b.length&&a.every((v,i)=>Object.is(v,b[i]));
+const yaw=a=>(Math.round(a*18000/Math.PI)+18000+36000)%36000-18000;
+const pitch=a=>Math.max(-9000,Math.min(9000,Math.round(a*18000/Math.PI)));
+
+export async function makeAgc2Entry({pins,pageURL=location.href,fetchAsset=fetch}){
+ const url=new URL(pageURL);
+ need(url.protocol==='http:'&&['127.0.0.1','localhost'].includes(url.hostname),'AGC2 local DEV only');
+ need(pins?.schema==='strata-a10-agc2-player-v1'&&pins.terrainSha256===PILOT_TERRAIN_BODY&&
+  pins.indexSha256===CLUSTER_INDEX&&pins.physicsSha256===A07_SHA,'A10 AGC2 source commitments missing');
+ const [source,physics,engine]=await Promise.all([
+  openClusterSource({baseURL:pageURL,fetchAsset}),
+  exactRead(new URL('./successor-input/agc2.wasm',url),16*1024*1024,A07_SHA,{fetchAsset}),
+  exactRead(new URL('./render/strata_a02.wasm',url),16*1024*1024,ENGINE_SHA,{fetchAsset})]);
+ const scene=Object.freeze({stage:AGC2_STAGE,contextId:PILOT_CONTEXT,sourceWorld:PILOT_WORLD,
+  canonicalWorld:false,E1:false,closedDevelopmentPresence:false});
+ let opened=false;
+ return Object.freeze({scene,showMap:()=>false,async openPrism({canvas}){
+  need(!opened,'AGC2 source already bound to player');opened=true;
+  return openAgc2City({canvas,source,physics,engine});
+ }});
+}
+
+async function openAgc2City({canvas,source,physics,engine}){
+ const [{instance:{exports:w}},{instance:{exports:a02}}]=await Promise.all([
+  WebAssembly.instantiate(physics,{}),WebAssembly.instantiate(engine,{})]);
+ const fn={};
+ for(const n of seq){fn[n]=w['a07_cluster_'+n];need(typeof fn[n]==='function','AGC2 missing WASM export '+n);}
+ need(w.memory instanceof WebAssembly.Memory,'AGC2 memory expected');
+ let active=null,renderer=null,lastRevision=0,lastYaw=0,lastPitch=0,lastCrouch=false,paused=true,
+  disposed=false,working=null,latest=null,fatal=null,requested=null;
+ const lifetime=new AbortController(),transfers=[];
+ const call=(n,...a)=>{const s=fn[n](...a);need(s===0,'A07 '+n+' failed ('+s+')');};
+ const feet=()=>[0,1,2].map(n=>fn.read(n));
+ const pose=()=>[...feet(),fn.read(3),fn.read(5),fn.read(6)];
+ const camera=()=>{const p=feet(),eye=[p[0],p[1]+(lastCrouch?1.12:1.63),p[2]];
+  return cameraFromA07(PILOT_CONTEXT,[0,0,0],{eye},lastYaw,lastPitch);};
+ const noLoss=()=>{need(fn.read(8)===1&&fn.read(6)===0,'AGC2 lost verified physical pose');};
+ function preparePhysics(window){
+  const packet=agc2Packet(window.body,window.revision);
+  const ptr=fn.reserve(packet.length);
+  need(ptr>0&&ptr+packet.length<=w.memory.buffer.byteLength,'AGC2 exact memory reservation');
+  new Uint8Array(w.memory.buffer,ptr,packet.length).set(packet);
+  call('prepare');
+ }
+ async function build(west){
+  const input=await source.window(west,{signal:lifetime.signal});
+  lifetime.signal.throwIfAborted();
+  const body=await verifyClusterWindow(input),revision=++lastRevision,catalog=clusterCatalog(body),spec={successorCluster:input};
+  const expected=await expectedClusterGpu(await projectScene(a02,spec));
+  return {west,body,revision,catalog,spec,expected};
+ }
+ function read(){
+  noLoss();need(fn.read(4)===active.revision&&fn.read(9)===active.west,'AGC2 paired revision mismatch');
+  const p=feet().map(v=>Math.round(v*100)),tick=fn.read(5);
+  need(p.every(Number.isSafeInteger)&&Number.isSafeInteger(tick),'AGC2 finite physical sample');
+  return {world:PILOT_CONTEXT,contextId:PILOT_CONTEXT,feet:p,tick,room:null,planHash:null,crossings:[],
+   grounded:fn.read(3)===1,material:0,acoustic:{wind:.62,rain:0,hum:0,pan:0,stepHz:null,stepDecayMs:null,rt60Ms:0}};
+ }
+ function candidateFor(x){
+  if(active.west===-11&&x>-1007)return -10;
+  if(active.west===-10&&x<-993)return -11;
+  if(active.west===-10&&x>-906)return -9;
+  if(active.west===-9&&x<-893)return -10;
+  return null;
+ }
+ function inTransferRange(from,to,x){
+  if(from===-11&&to===-10)return x>=-992&&x<=-970.35;
+  if(from===-10&&to===-11)return x<=-996&&x>=-999.65;
+  if(from===-10&&to===-9)return x>=-889&&x<=-880.35;
+  if(from===-9&&to===-10)return x<=-895&&x>=-899.65;
+  return false;
+ }
+ function queue(west){
+  if(disposed||working||latest||west===null)return;
+  requested=west;
+  working=(async()=>{
+   const next=await build(west);
+   lifetime.signal.throwIfAborted();
+   const prep=await renderer.prepareScene(next.spec,{generation:next.revision,expectedCatalog:next.catalog,
+    expectedNearCatalog:next.catalog,signal:lifetime.signal});
+   try{
+    verifyClusterGpuAudit(prep.audit,next.expected,next.catalog);
+    lifetime.signal.throwIfAborted();
+    latest=next;
+   }catch(e){try{renderer.abortScene(next.revision);}catch{}throw e;}
+  })().catch(e=>{if(!disposed)fatal=e;}).finally(()=>{working=null;requested=null;});
+ }
+ function tryTransfer(x){
+  const wanted=candidateFor(x);
+  if(latest&&latest.west!==wanted){renderer.abortScene(latest.revision);latest=null;}
+  if(!latest){queue(wanted);return;}
+  if(!inTransferRange(active.west,latest.west,x))return;
+  const next=latest,prior=active,before=pose();
+  let physicsPrepared=false,physicsUnsealed=false,gpuUnsealed=false,physicsSealed=false;
+  renderer.pause(true);
+  try{
+   preparePhysics(next);physicsPrepared=true;
+   call('validate',next.revision);
+   call('commit',next.revision);physicsPrepared=false;physicsUnsealed=true;
+   need(same(pose(),before)&&fn.read(4)===prior.revision,'AGC2 provisional state escaped old scope');
+   renderer.commitSceneRetainingPrevious(next.revision);gpuUnsealed=true;
+   // No await or draw between these seals; the old GPU survives until actual physics seal.
+   call('seal',next.revision);physicsSealed=true;physicsUnsealed=false;
+   const after=pose();need(same(before,after)&&fn.read(4)===next.revision&&fn.read(9)===next.west,
+    'AGC2 seal changed the real pose');
+   renderer.sealRetainedScene(next.revision);gpuUnsealed=false;
+   active=next;
+   if(transfers.length===20)transfers.shift();
+   transfers.push({from:prior.west,to:next.west,revision:next.revision,exactPose:true,poseBefore:before,poseAfter:after});
+   latest=null;
+   if(!paused)renderer.pause(false);
+  }catch(e){
+   if(gpuUnsealed&&!physicsSealed)try{renderer.rollbackRetainedScene(next.revision);}catch{}
+   else if(!gpuUnsealed)try{renderer.abortScene(next.revision);}catch{}
+   if(physicsUnsealed)try{call('rollback',next.revision);}catch{}
+   else if(physicsPrepared)try{call('abort',next.revision);}catch{}
+   latest=null;fatal=e; // Never resume an unproved pairing after an error.
+   throw e;
+  }
+ }
+ let initial=null,pending=false,unsealed=false;
+ try{
+  initial=await build(-11);
+  preparePhysics(initial);pending=true;call('validate',initial.revision);
+  const engineURL=URL.createObjectURL(new Blob([engine],{type:'application/wasm'}));
+  try{
+   renderer=await createRenderer(canvas,{wasmUrl:engineURL,scene:initial.spec,startPaused:true,backend:'webgl',landscape:true,
+    camera:{worldId:PILOT_CONTEXT,eyeCm:[BigInt(SPAWN[0]),BigInt(SPAWN[1]+163),BigInt(SPAWN[2])],yawCd:0,pitchCd:0}});
+  }finally{URL.revokeObjectURL(engineURL);}
+  verifyClusterGpuAudit(await renderer.auditGpu(),initial.expected,initial.catalog);
+  call('commit',initial.revision);pending=false;unsealed=true;
+  call('seal',initial.revision);unsealed=false;active=initial;
+  read();renderer.setCamera(camera());
+  return {
+   metadata(){return {stage:AGC2_STAGE,contextId:PILOT_CONTEXT,sourceWorld:PILOT_WORLD,world:PILOT_CONTEXT,
+    canonicalWorld:false,manifestVerified:true,planCount:0,rawBuildingCount:initial.body.buildings.length,signedNotesAccepted:false};},
+   initialView(){return {yaw:0,pitch:0};},
+   createSuccessorExploration(){return {observe(){},history:()=>null,discovered:()=>[],canNote:()=>false,canDiscover:()=>false};},
+   advance(sample){
+    if(fatal)throw fatal;
+    need(!paused,'AGC2 paused movement');
+    lastYaw=yaw(sample.yaw);lastPitch=pitch(sample.pitch);lastCrouch=!!(sample.flags&2);
+    const flags=(sample.flags&7)|((sample.flags&8)?0:8);
+    const status=fn.advance(BigInt(sample.ns),sample.x,sample.z,flags);
+    need(status===0||(status===1&&fn.read(7)===1),'AGC2 rejected input without edge proof');
+    tryTransfer(feet()[0]);return read();
+   },
+   draw(){renderer.setCamera(camera());},
+   resume(){if(fatal)throw fatal;read();paused=false;renderer.pause(false);},
+   pause(){paused=true;renderer.pause(true);},
+   setQuality(width){renderer.setQuality(width);},
+   performance(){return {...renderer.getStats(),cluster:this.streamEvidence()};},
+   evidence(){const r=renderer.getStats();return {backend:r.backend,frames:r.frames,triangles:r.triangles,
+    gpuMeshBytes:r.gpuMeshBytes,gpuAtlasBytes:r.gpuAtlasBytes,sourceHashes:r.sourceHashes,visibleRawParcels:r.visibleRawParcels??[],
+    recoveries:String(fn.read(6)),droppedEvents:'0',blocked:fn.read(7)===1,gpuAuditRevision:fn.read(4),
+    grounded:fn.read(3)===1,yawCd:lastYaw,eyeCm:camera().eyeCm.map(String),windowWest:active.west,parcels:active.body.buildings.length};},
+   streamEvidence(){return {windowWest:active.west,revision:active.revision,requested,prepared:latest?.west??null,
+    transfers:structuredClone(transfers),source:source.stats(),effectivePrisms:fn.read(10)};},
+   auditGpu:async()=>{const window=active;const a=await renderer.auditGpu();
+    need(window===active,'AGC2 window changed during audit');verifyClusterGpuAudit(a,window.expected,window.catalog);return a;},
+   dispose(){disposed=true;lifetime.abort();renderer.dispose();}
+  };
+ }catch(e){
+  if(unsealed)try{call('rollback',initial.revision);}catch{}
+  else if(pending)try{call('abort',initial.revision);}catch{}
+  renderer?.dispose();throw e;
+ }
+}
