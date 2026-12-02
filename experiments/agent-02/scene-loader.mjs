@@ -20,12 +20,12 @@ export async function loadScene(url, signal) {
         return b;
     };
     const meta=JSON.parse(new TextDecoder().decode(await get(base.href,2_000_000)));
-    if(!["strata-a02-s1-scene-v1","strata-a02-dev-city-scene-v1"].includes(meta.schema)||!Array.isArray(meta.records)||meta.records.length<1||meta.records.length>64)throw Error("Scene manifest schema");
+    if(!["strata-a02-s1-scene-v1","strata-a02-dev-city-scene-v1"].includes(meta.schema)||!Array.isArray(meta.records)||meta.records.length<1||meta.records.length>(meta.development?96:64))throw Error("Scene manifest schema");
     const dev=meta.schema==="strata-a02-dev-city-scene-v1";
     if(dev!==!!meta.development)throw Error("Explicit development scene schema required");
     const manifest=await get(meta.manifest,160);
-    let used=0;const records=[];
-    const record=async path=>{const b=await get(path,8_000_000-used);used+=b.length;return b;};
+    let used=0;const records=[],maxScene=dev?12_000_000:8_000_000;
+    const record=async path=>{const b=await get(path,Math.min(8_000_000,maxScene-used));used+=b.length;return b;};
     for(const entry of meta.records){
         const bytes=await record(entry.path);
         const source=entry.source?{...entry.source,bytes:await record(entry.source.path)}:undefined;

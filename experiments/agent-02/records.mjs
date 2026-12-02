@@ -3,6 +3,7 @@
 const enc = new TextEncoder();
 const MAX = 8_000_000;
 export const MAX_MATERIAL_PAGES=32;
+export const DEV_SCENE_BYTES=12_000_000, DEV_SCENE_RANGES=96;
 const HEX = /^[0-9a-f]{64}$/;
 export function unhex(s) {
     if (typeof s !== "string" || !HEX.test(s)) throw Error("Invalid 32-byte ID");
@@ -115,7 +116,8 @@ async function atlasPage(a,manifest,plans,terrainOnly){
     return {albedo,roughness,row,albedoSha256:a.albedoSha256,roughnessSha256:a.roughnessSha256};
 }
 export async function projectScene(w, spec) {
-    if(!spec||!Array.isArray(spec.records)||spec.records.length<1||spec.records.length>64)throw Error("Invalid scene records");
+    if(!spec||!Array.isArray(spec.records)||spec.records.length<1||spec.records.length>(spec.development?DEV_SCENE_RANGES:64))throw Error("Invalid scene records");
+    const maxScene=spec.development?DEV_SCENE_BYTES:MAX,maxRanges=spec.development?DEV_SCENE_RANGES:64;
     const sourceManifest=bytes(spec.manifest,160);
     let codec;
     try{
@@ -147,12 +149,12 @@ export async function projectScene(w, spec) {
         const b=bytes(entry.bytes),hash=unhex(entry.sourceHash),dev=entry.schema===2;
         const near=entry.near!==false,lod=entry.renderLod??0;
         if(![0,1].includes(lod)||(lod!==0&&(entry.kind!==10||near)))throw Error("Invalid render-only LOD");
-        inputBytes+=b.length;if(inputBytes>MAX)throw Error("Scene input budget");
+        inputBytes+=b.length;if(inputBytes>maxScene)throw Error("Scene input budget");
         let result;
         if(dev){
             if(!codec)throw Error("Development mesh in C1 scene");
             const s=bytes(entry.source?.bytes);
-            inputBytes+=s.length;if(inputBytes>MAX)throw Error("Scene input budget");
+            inputBytes+=s.length;if(inputBytes>maxScene)throw Error("Scene input budget");
             planBytes.set(entry.sourceHash,s);
             result=await projectDevelopmentMesh(w,codec,manifest,entry);
         }else{
@@ -162,7 +164,7 @@ export async function projectScene(w, spec) {
             checkPrefix(b,world);
             if(entry.kind===6){
                 const s=bytes(entry.source?.bytes);
-                inputBytes+=s.length;if(inputBytes>MAX)throw Error("Scene input budget");
+                inputBytes+=s.length;if(inputBytes>maxScene)throw Error("Scene input budget");
                 await sourceRecord(entry.source.kind,s,entry.sourceHash,world);
                 if(b.length<107||hex(b.subarray(50,82))!==entry.sourceHash)throw Error("MeshBatch source_hash mismatch");
             }else await sourceRecord(entry.kind,b,entry.sourceHash,world);
@@ -184,7 +186,7 @@ export async function projectScene(w, spec) {
             const id=dev?"DEV-CITY-v1:"+entry.meshHash:entry.sourceHash+":"+origin.join(",");
             if(seen.has(id))throw Error("Duplicate source/chunk");
             seen.add(id);
-            if(chunks.length>=64||(floats+data.length)*4>MAX)throw Error("Scene GPU mesh budget");
+            if(chunks.length>=maxRanges||(floats+data.length)*4>maxScene)throw Error("Scene GPU mesh budget");
             const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
             for(let i=0;i<data.length;i+=7)for(let k=0;k<3;k++){
                 min[k]=Math.min(min[k],data[i+k]);max[k]=Math.max(max[k],data[i+k]);
@@ -197,11 +199,11 @@ export async function projectScene(w, spec) {
         if(!codec)throw Error("Road receipt requires explicit development context");
         const {projectRoadSurface}=await import("./road-surface.mjs");
         const raw=bytes(spec.roadSurface.bytes,2_000_000);
-        inputBytes+=raw.length;if(inputBytes>MAX)throw Error("Scene input budget");
+        inputBytes+=raw.length;if(inputBytes>maxScene)throw Error("Scene input budget");
         if(spec.roadSurface.contextId!==manifest.contextId||spec.roadSurface.sourceWorldId!==manifest.terrainWorldId||!HEX.test(spec.roadSurface.sha256)||await sha(raw)!==spec.roadSurface.sha256)throw Error("Road source receipt");
         const road=projectRoadSurface(raw,terrainRecords);
         for(const c of road){
-            if(chunks.length>=64||(floats+c.data.length)*4>MAX)throw Error("Scene GPU mesh budget");
+            if(chunks.length>=maxRanges||(floats+c.data.length)*4>maxScene)throw Error("Scene GPU mesh budget");
             chunks.push({slot:chunks.length,first:floats/7,count:c.data.length/7,origin:c.origin,min:c.min,max:c.max,kind:"road",domain:"A03-road-surface-v1",sourceHash:spec.roadSurface.sha256,terrainHash:c.terrainHash,near:false,materialPage:0});
             parts.push(c.data);floats+=c.data.length;
         }
@@ -213,7 +215,7 @@ export async function projectScene(w, spec) {
         for(const c of colliders){
             const plan=planBytes.get(c.sourceHash),raw=bytes(c.bytes);
             inputBytes+=raw.length;
-            if(inputBytes>MAX||!plan||c.kind!==7||c.schema!==2||!HEX.test(c.colliderHash)||seenColliders.has(c.colliderHash))throw Error("Development collider source/budget");
+            if(inputBytes>maxScene||!plan||c.kind!==7||c.schema!==2||!HEX.test(c.colliderHash)||seenColliders.has(c.colliderHash))throw Error("Development collider source/budget");
             codec.verifyCollider(c.colliderHash,plan,raw);seenColliders.add(c.colliderHash);
         }
     }
