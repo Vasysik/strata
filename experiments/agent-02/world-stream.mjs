@@ -138,5 +138,5 @@ export async function createWorldStream({renderer,scene,index,fetchTile,radius=3
   return promise;
  }
  async function auditCollision(){return collisionSubset(await renderer.auditGpu());}
- return {update,auditCollision,stats,async idle(){await running;return stats();},async dispose(){stopped=true;controller?.abort();if(pending){pending.resolve(null);pending=null;}await running;cache.clear();metrics.cacheBytes=0;}};
+ return {update,auditCollision,stats,reserveGeneration(){need(!running&&!pending&&!stopped,"stream busy");return ++generation;},async idle(){await running;return stats();},async dispose(){stopped=true;controller?.abort();if(pending){pending.resolve(null);pending=null;}await running;cache.clear();metrics.cacheBytes=0;}};
 }

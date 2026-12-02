@@ -15,6 +15,11 @@ with sync_playwright() as pw:
  def collision():return page.evaluate("() => STRATA_STREAM_QA.collisionAudit()")
  page.locator("#play").click()
  page.wait_for_function("() => STRATA_S1_QA().playing && STRATA_S1_QA().engine.frames>2")
+ # A10 returns feet=null until the first authoritative A07 pose. Use real
+ # keyboard input and await that pose, never construct a synthetic snapshot.
+ page.keyboard.down("w")
+ try:page.wait_for_function("() => {const s=STRATA_S1_QA();return s.playing&&Array.isArray(s.feet)&&s.view&&s.tick>0;}",timeout=15000)
+ finally:page.keyboard.up("w")
  start=snapshot();first=stream();full=audit();near=collision()
  assert first["activeTiles"]>=40 and first["activeTiles"]<=53 and first["missing"]==0 and first["committed"]>=1,first
  assert len(full["sourceCatalog"]["tileHashes"])==first["activeTiles"] and len(near["sourceCatalog"]["tileHashes"])==4
@@ -43,7 +48,8 @@ with sync_playwright() as pw:
  assert near["batches"]==near_after["batches"] and near["sourceCatalog"]==near_after["sourceCatalog"]
  assert after["meshBytes"]<=8000000 and end["engine"]["recoveries"]=="0" and end["engine"]["droppedEvents"]=="0"
  page.screenshot(path=str(out/"crossed-chunk.png"))
- page.locator("#play").click() if snapshot()["playing"] else None
+ if snapshot()["playing"]:page.keyboard.press("Escape")
+ page.wait_for_function("() => !STRATA_S1_QA().playing")
  transaction=page.evaluate("() => STRATA_STREAM_QA.transactionProbe()")
  evidence=dict(scope="actual 004 A10 game with streamed visual terrain, no expansion of physics, software GPU",browser=browser.version,start=start,end=end,streamStart=first,streamEnd=last,fullStart=full,fullEnd=after,collisionStart=near,collisionEnd=near_after,transaction=transaction,errors=errors)
  (out/"report.json").write_text(json.dumps(evidence,indent=2))
