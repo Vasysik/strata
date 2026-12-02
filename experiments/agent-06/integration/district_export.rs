@@ -6,7 +6,7 @@ use std::path::Path;
 use strata_a03_c1::{basin, produce_query};
 use strata_core::{commitment, hex, Manifest};
 use strata_decay::{atlas, atmosphere, Exposure, MATERIALS, VISUAL_VERSION};
-use strata_world::records::{visual_seed, HistoryGraph, TerrainRequest};
+use strata_world::records::{visual_seed, BuildingPlan, HistoryGraph, TerrainRequest};
 
 const PROFILE_VERSION: u32 = 4;
 const MAX_LOTS: usize = 64;
@@ -56,8 +56,20 @@ fn years(params: &[u8], final_epoch: u32) -> Result<BTreeMap<u32, u32>, String> 
     Ok(result)
 }
 
+fn bind(a: &[String]) -> Result<(), String> {
+    if a.len() != 5 { return Err("usage: district-export bind MANIFEST GENERATOR PARAMS PLAN".into()); }
+    let m = Manifest::decode(&read(&a[1], 160)?).map_err(|e| format!("{e:?}"))?;
+    m.verify_generator(&read(&a[2], 64 << 20)?).map_err(|e| format!("{e:?}"))?;
+    m.verify_parameters(&read(&a[3], 1 << 20)?).map_err(|e| format!("{e:?}"))?;
+    let p = BuildingPlan::decode(&read(&a[4], 64 << 20)?, &m).map_err(|e| format!("{e:?}"))?;
+    let rooms = p.rooms.iter().map(|r| format!(r#"{{"id":"{}","bounds_cm":[{},{},{},{},{},{}]}}"#, hex(&r.id), r.bounds.min.x, r.bounds.min.y, r.bounds.min.z, r.bounds.max.x, r.bounds.max.y, r.bounds.max.z)).collect::<Vec<_>>().join(",");
+    println!(r#"{{"world":"{}","building":"{}","parcel":"{}","history":"{}","source_hash":"{}","rooms":[{}]}}"#, hex(&m.world_id().bytes()), hex(&p.id), hex(&p.parcel), hex(&p.history), hex(&p.hash(&m).map_err(|e| format!("{e:?}"))?), rooms);
+    Ok(())
+}
+
 fn main() -> Result<(), String> {
     let a: Vec<_> = std::env::args().skip(1).collect();
+    if a.first().is_some_and(|x| x == "bind") { return bind(&a); }
     if !(7..=6 + MAX_LOTS).contains(&a.len()) {
         return Err("usage: district-export MANIFEST GENERATOR PARAMS GRAPH EXPOSURE OUT LOT_ID...".into());
     }
