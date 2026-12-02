@@ -1,7 +1,8 @@
 """Instrument the exact #44 decision point in disposable build sources.
 
 Copy organic.rs to organic.original.rs in the disposable history src before
-replacing organic.rs with this command's output. No producer tree is edited
+replacing organic.rs with this command's output; analogously retain
+hq_metro.original.rs alongside the instrumented hq_metro.rs. No producer tree is edited
 by this tool. Instrumented builds preserve the prior #47 planning digest;
 event hashes are explicitly development-only lot-assignment receipts.
 """
@@ -104,6 +105,8 @@ def instrument_organic(data):
 
 def instrument_metro(source):
     source = exactly(source, CONTEXT, CONTEXT.replace("organic.rs", "organic.original.rs"))
+    own = '    bytes.extend_from_slice(include_bytes!("hq_metro.rs"));'
+    source = exactly(source, own, own.replace("hq_metro.rs", "hq_metro.original.rs"))
     source = exactly(source, METRICS,
         '    let mut assignment_tsv = format!("H\\t{}\\tLOT_ASSIGNMENT_DEV1\\n", hex(&ctx));\n' + METRICS)
     target = "        let id=d.town.id;"
@@ -113,7 +116,7 @@ def instrument_metro(source):
                 assignment_tsv,
                 "A\\t{}\\t{}\\t{}\\t{}\\t{}\\t{}\\t{}\\t{}\\t{}\\t{}\\t{}\\t{}\\t{}\\t{}\\t{}",
                 hex(&e.id), hex(&e.subject), hex(&e.street),
-                e.street_parent.as_ref().map(hex).unwrap_or_default(),
+                e.street_parent.as_ref().map(|hash| hex(hash)).unwrap_or_default(),
                 e.district, e.epoch, e.purpose.name(), e.population_target,
                 e.purpose_target, e.capacity_before, e.capacity_added,
                 e.frontage_side, e.grade_min_cm, e.grade_max_cm, e.street_width_cm,
