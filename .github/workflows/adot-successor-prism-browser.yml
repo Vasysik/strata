@@ -86,13 +86,18 @@ jobs:
       - name: Compile exact A07 and generate source-bound C1 carrier
         run: |
           set -euo pipefail
-          export CARGO_HOME="$GITHUB_WORKSPACE/.prism-cargo"
-          export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/a07-target"
+          common=/tmp/strata-prism-repro-v1
+          test ! -e "$common"
+          mkdir "$common"
+          cp -a controller "$common/source"
+          export CARGO_HOME="$common/cargo" CARGO_TARGET_DIR="$common/target" CARGO_INCREMENTAL=0
           (
-            cd controller
+            cd "$common/source"
             export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=/canonical/cargo --remap-path-prefix=$(pwd)=/canonical/strata"
             cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown --manifest-path experiments/agent-07/integration/successor-admission/Cargo.toml
           )
+          mkdir -p a07-target/wasm32-unknown-unknown/release
+          cp "$common/target/wasm32-unknown-unknown/release/strata_a07_successor_admission.wasm" a07-target/wasm32-unknown-unknown/release/
           cp a07-target/wasm32-unknown-unknown/release/strata_a07_successor_admission.wasm evidence/a07-runner-build.wasm
           sha256sum a07-target/wasm32-unknown-unknown/release/strata_a07_successor_admission.wasm | tee evidence/a07-built-sha256.txt
           (cd controller && git rev-parse HEAD && rustc +1.85.1 -vV) > evidence/a07-build-provenance.txt
