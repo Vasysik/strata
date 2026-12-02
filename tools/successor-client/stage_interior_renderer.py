@@ -18,15 +18,13 @@ def patch_fixed_interior_renderer(out):
     p=out/"render/records.mjs"
     src=one(p.read_text(),"export async function projectScene(w, spec) {","""export async function projectScene(w, spec) {
     if(spec?.successorInterior){
-        const {token,basement,visualMeshes}=spec.successorInterior;
-        if(basement!==undefined)throw Error("No unsupported basement replacement");
-        const {appendFixedInterior}=await import("../interior-projection.mjs");
-        const {authoredInteriorPage}=await import("../interior-materials.mjs");
+        const setup=spec.successorInterior;
+        if(setup.basement!==undefined)throw Error("No unsupported basement replacement");
+        const {projectInterior}=await import("../agc4-interior-layer.mjs");
         const base=await projectScene(w,{successorEnsemble:spec.successorEnsemble});
-        const layer=await appendFixedInterior({base,token,visualMeshes,materialPage:authoredInteriorPage});
-        return layer.projection;
+        return projectInterior(base,setup);
     }""")
     p.write_text(src)
     here=Path(__file__).parent
-    for f in ("authored-interior-source.mjs","interior-admission.mjs","interior-projection.mjs","interior-materials.mjs"):
+    for f in ("authored-interior-source.mjs","interior-admission.mjs","interior-projection.mjs","interior-materials.mjs","agc4-interior-layer.mjs"):
         shutil.copyfile(here/f,out/f)

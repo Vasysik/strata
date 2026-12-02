@@ -66,5 +66,6 @@ export async function expectedEnsembleGpu(projection){
  for(const [i,c] of projection.chunks.entries())if(c.kind==='road'){
   Object.assign(base.batches[i],{domain:c.domain,terrainHash:c.terrainHash,materialPage:0});
  }
+ for(const [i,c] of projection.chunks.entries())if(c.kind.startsWith?.('successor-interior'))Object.assign(base.batches[i],{doorId:c.doorId,doorState:c.doorState,interiorRevision:c.interiorRevision,stageId:c.stageId,sourceOverlaySha256:c.sourceOverlaySha256,materialPage:c.materialPage});
  return base;
 }

@@ -18,18 +18,27 @@ export async function makeEnsembleEntry({pins,pageURL=location.href,fetchAsset=f
  const url=new URL(pageURL),approach=url.searchParams.get('approach')??'core';
  need(url.protocol==='http:'&&['127.0.0.1','localhost'].includes(url.hostname),'AGC3 local DEV only');
  need(Object.hasOwn(ENTRY,approach),'AGC3 unknown immutable starting approach');
- const entry=ENTRY[approach];
+ const entry=ENTRY[approach], live=!!pins.agc4WasmSha256;
  need(pins?.schema==='strata-a10-agc3-ensemble-local-v1'&&pins.terrainSha256===PILOT_TERRAIN_BODY&&
   pins.indexSha256===ENSEMBLE_INDEX&&pins.receiptSha256===ENSEMBLE_RECEIPT&&/^[a-f0-9]{64}$/.test(pins.physicsSha256),
   'AGC3 cannot start without exact City source and independent A07 release digest');
  need(pins.streetSha256===STREET_SHA,"Missing separate road-render-only content pin");
  const [source,physics,engine,streetBytes]=await Promise.all([
   openEnsembleSource({pins,baseURL:pageURL,fetchAsset}),
-  exactRead(new URL('./successor-input/agc3.wasm',url),16*1024*1024,pins.physicsSha256,{fetchAsset}),
+  exactRead(new URL(live?'./successor-input/agc4.wasm':'./successor-input/agc3.wasm',url),16*1024*1024,live?pins.agc4WasmSha256:pins.physicsSha256,{fetchAsset}),
   exactRead(new URL('./render/strata_a02.wasm',url),16*1024*1024,ENGINE_SHA,{fetchAsset}),
   exactRead(new URL('./successor-input/street-rational.json',url),32000,STREET_SHA,{fetchAsset})]);
+ let inter=null, cues=null;
+ if(live){
+  if(url.searchParams.has('fixedDoors')&&(url.searchParams.get('qa')!=='1'||!['open','closed'].includes(url.searchParams.get('fixedDoors'))))throw Error('Fixed door override for QA only');
+  const m=await import('./agc4-interior-layer.mjs'),variant=url.searchParams.get('fixedDoors')==='closed'?2:1;
+  const raw=await exactRead(new URL('./successor-input/authored-interiors.json',url),512*1024,m.AUTHORED_INTERIOR_SHA,{fetchAsset});
+  inter={...m,token:await m.bindInterior(raw,variant)};
+  const t=await import('./agc4-trace.mjs');
+  cues=await t.prepareCues(url,fetchAsset,variant,pins.agc4WasmSha256);
+ }
  let trace=null;
- if(pins.landingTraceSha256!==undefined){
+ if(!live&&pins.landingTraceSha256!==undefined){
   need(pins.landingTraceSha256===LANDING_SHA&&pins.physicsSha256===LANDING_WASM,'No independent supported-landing trace pairing');
   trace=await loadLandingTrace(pageURL,fetchAsset);
  }
@@ -56,12 +65,15 @@ export async function makeEnsembleEntry({pins,pageURL=location.href,fetchAsset=f
     return false;
    },
    ...(trace?{createExploration:observe=>createLandingExploration(trace,observe),physicsAuthoritySha256:pins.physicsSha256}:{}),
-   stage:ENSEMBLE_STAGE,prefix:'a07_ensemble_',startWest:entry.west,spawnCm:entry.spawnCm,initialYaw:entry.yaw,
-   async buildInput(input){
+   ...(cues?{createExploration:cues,physicsAuthoritySha256:pins.agc4WasmSha256}:{}),
+   stage:ENSEMBLE_STAGE,prefix:inter?'a07_interior_':'a07_ensemble_',startWest:entry.west,spawnCm:entry.spawnCm,initialYaw:entry.yaw,
+   async buildInput(input,{revision}){
     const body=await verifyEnsembleWindow(input,pins);
-    return {body,catalog:ensembleCatalog(body),spec:{successorEnsemble:{input,pins,streetBytes}}};
+    const spec={successorEnsemble:{input,pins,streetBytes}};if(inter?.tower(body))spec.successorInterior={token:inter.token,west:input.west,generation:revision};
+    return {body,catalog:ensembleCatalog(body),spec};
    },
-   packet:(body,rev)=>ensemblePacket(body,rev,pins,entry.code),expectedGpu:expectedEnsembleGpu,verifyGpu:verifyEnsembleGpuAudit
+   packet:(body,rev)=>{const p=ensemblePacket(body,rev,pins,entry.code);return inter?inter.packet4(p,inter.token,body):p;},
+   ...(inter?{assertActive:(read,body)=>inter.active4(read,inter.token,body)}:{}),expectedGpu:expectedEnsembleGpu,verifyGpu:verifyEnsembleGpuAudit
   };
   return openAgc2City({canvas,source,physics,engine,profile});
  }});

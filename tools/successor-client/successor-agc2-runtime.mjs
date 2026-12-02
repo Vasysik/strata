@@ -47,7 +47,7 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
  const verifiedAudits=new WeakMap();
  function auditAccepted(window,audit){
   verifyGpu(audit,window.expected,window.catalog);
-  if(profile?.createExploration)verifiedAudits.set(window,{revision:window.revision,rawHashes:Object.freeze([...audit.sourceCatalog.rawHashes])});
+  if(profile?.createExploration)verifiedAudits.set(window,{revision:window.revision,rawHashes:Object.freeze([...audit.sourceCatalog.rawHashes]),overlays:[...new Set(audit.batches.flatMap(b=>b.sourceOverlaySha256?[b.sourceOverlaySha256]:[]))]});
  }
  const [{instance:{exports:w}},{instance:{exports:a02}}]=await Promise.all([
   WebAssembly.instantiate(physics,{}),WebAssembly.instantiate(engine,{})]);
@@ -73,7 +73,7 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
  async function build(west){
   const input=await source.window(west,{signal:lifetime.signal});
   lifetime.signal.throwIfAborted();
-  const {body,catalog,spec}=await buildInput(input),revision=++lastRevision;
+  const revision=++lastRevision,{body,catalog,spec}=await buildInput(input,{revision});
   const expected=await expectGpu(await projectScene(a02,spec));
   return {west,body,revision,catalog,spec,expected};
  }
@@ -133,7 +133,7 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
    call('seal',next.revision);physicsSealed=true;physicsUnsealed=false;
    const after=pose();need(same(before,after)&&fn.read(4)===next.revision&&fn.read(9)===next.west,
     'AGC2 seal changed the real pose');
-   renderer.sealRetainedScene(next.revision);gpuUnsealed=false;
+   profile?.assertActive?.(fn.read,next.body);renderer.sealRetainedScene(next.revision);gpuUnsealed=false;
    active=next;
    if(transfers.length===20)transfers.shift();
    transfers.push({from:prior.west,to:next.west,revision:next.revision,exactPose:true,poseBefore:before,poseAfter:after});
@@ -159,7 +159,7 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
   }finally{URL.revokeObjectURL(engineURL);}
   auditAccepted(initial,await renderer.auditGpu());
   call('commit',initial.revision);pending=false;unsealed=true;
-  call('seal',initial.revision);unsealed=false;active=initial;
+  call('seal',initial.revision);unsealed=false;profile?.assertActive?.(fn.read,initial.body);active=initial;
   read();renderer.setCamera(camera());
   return {
    metadata(){return {stage,contextId:PILOT_CONTEXT,sourceWorld:PILOT_WORLD,world:PILOT_CONTEXT,
@@ -172,7 +172,7 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
      if(!audit||fn.read(4)!==audit.revision||fn.read(9)!==active.west||fn.read(8)!==1)return null;
      return {feet:feet().map(v=>Math.round(v*100)),grounded:fn.read(3)===1,recoveries:fn.read(6),
       gpuRevision:audit.revision,physicsRevision:fn.read(4),windowWest:active.west,physicsWasmSha:profile.physicsAuthoritySha256,
-      auditedRawHashes:audit.rawHashes,contactRawHashes:active.body.buildings.map(p=>p.sourceHash)};
+      auditedRawHashes:audit.rawHashes,auditedOverlays:audit.overlays,...(profile.assertActive?{variant:fn.read(12),near:fn.read(13)}:{}),contactRawHashes:active.body.buildings.map(p=>p.sourceHash)};
     });
     return {observe(){},history:()=>null,discovered:()=>[],canNote:()=>false,canDiscover:()=>false};
    },
@@ -193,7 +193,7 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
    evidence(){const r=renderer.getStats();return {backend:r.backend,frames:r.frames,triangles:r.triangles,
     gpuMeshBytes:r.gpuMeshBytes,gpuAtlasBytes:r.gpuAtlasBytes,sourceHashes:r.sourceHashes,visibleRawParcels:r.visibleRawParcels??[],
     recoveries:String(fn.read(6)),droppedEvents:'0',blocked:fn.read(7)===1,gpuAuditRevision:fn.read(4),
-    grounded:fn.read(3)===1,yawCd:lastYaw,eyeCm:camera().eyeCm.map(String),windowWest:active.west,parcels:active.body.buildings.length};},
+    grounded:fn.read(3)===1,yawCd:lastYaw,eyeCm:camera().eyeCm.map(String),windowWest:active.west,parcels:active.body.buildings.length,...(profile?.assertActive?{overlayVariant:fn.read(12),interiorNearPrisms:fn.read(13)}:{})};},
    streamEvidence(){return {windowWest:active.west,revision:active.revision,requested,prepared:latest?.west??null,
     transfers:structuredClone(transfers),source:source.stats(),effectivePrisms:fn.read(10)};},
    auditGpu:async()=>{const window=active;const a=await renderer.auditGpu();
