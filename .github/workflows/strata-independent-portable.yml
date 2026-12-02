@@ -1,0 +1,65 @@
+name: STRATA independent portable acceptance
+on:
+  push:
+    branches: [work/adot-qa-agw2-portable-gate]
+    paths: ['qa/portable-gate/**','.github/workflows/strata-independent-portable.yml']
+permissions: {contents: read, actions: read}
+jobs:
+  exact:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest,ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch Actions artifact and select only the independently pinned ZIP
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          artifact=$(python -c "import json; print(int(json.load(open('qa/portable-gate/target.json'))['artifactId']))")
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > upstream.zip
+          python - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          from zipfile import ZipFile
+          t=json.loads(Path('qa/portable-gate/target.json').read_text())
+          p=Path('upstream.zip')
+          assert hashlib.sha256(p.read_bytes()).hexdigest()==t['artifactSha256']
+          with ZipFile(p) as z:
+              assert z.namelist().count(t['member'])==1
+              b=z.read(t['member'])
+          assert hashlib.sha256(b).hexdigest()==t['zipSha256']
+          Path('candidate.zip').write_bytes(b)
+          PY
+      - name: Install test dependencies
+        run: python -m pip install playwright==1.55.0 Pillow==11.3.0
+      - if: runner.os == 'Windows'
+        run: python -m playwright install chromium
+      - if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - name: Fresh public launcher + input + every geometry endpoint + negative controls
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json,subprocess,sys
+          from pathlib import Path
+          t=json.loads(Path('qa/portable-gate/target.json').read_text())
+          subprocess.run([sys.executable,'qa/portable-gate/gate.py','candidate.zip',t['zipSha256'],t['track'],'evidence'],check=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-independent-portable-${{ matrix.os }}-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: warn

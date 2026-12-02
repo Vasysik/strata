@@ -1,0 +1,12 @@
+# Independent STRATA portable acceptance
+
+This branch tests an existing delivered ZIP, never a build directory. It does not build, repack, merge, or deploy. The target initially identifies the known corrected **AGW1 baseline**, not an AGW2 candidate. For each admitted AGW2 candidate, the release owner supplies the exact Actions archive ID and SHA-256, inner ZIP member name and SHA-256. Update only `target.json` on this QA branch to rerun both OSes. Do not copy new expected digests from an unseen candidate: compare with the separately accepted source/physics handoff. A different roster is a deliberate contract change requiring independent review.
+
+After installing Python 3.12, Playwright 1.55, Pillow 11.3 and Playwright's Chromium, run:
+```
+python qa/portable-gate/gate.py path/to/delivered.zip independently-confirmed-64-hex-digest agw2 evidence
+```
+
+Actual Windows starts `py -3 START.py`, Ubuntu starts `python START.py`, in a fresh extracted Cyrillic path with spaces. The first printed URL is the unmodified public («Единый западный район») URL; four legacy links must still be printed. No QA switch, alternate scenario, pose readback, setup server, or WASM renderer substitution. Cold Chromium (software WebGL2) enters via the visible button, waits for the playable objective, sends ordinary W, and compares scene pixels to an idle control while rejecting external traffic, failed resource loads, page errors and the wrong WASM. This tests a visible response to input, not meters of physical displacement, good performance, or a full route. Native-GPU tests, Firefox and accessible interior coverage are separate upstream gates.
+
+Then all 37 parcel endpoints are fetched against the independently hash-pinned roster, plus every generated overlay (7 for AGW1, 9 for AGW2), the registry and exact WASM. A second check runs the shipped street exporter and tests the actual normalizer with one LF, one CRLF, repeated newline, and bare CR. On Windows the real exporter must produce CRLF. Finally the shared city source is withheld on this disposable extraction: startup must fail with its filename, no public link and a nonzero exit. Scripts never change the delivered ZIP. `result.json`, before/after/idle screenshots, HTTP evidence and console/negative diagnostics are retained even on failure. Windows and Ubuntu must pass on the same ZIP; Windows-corrected AGW1 cannot be relabeled as AGW2.
