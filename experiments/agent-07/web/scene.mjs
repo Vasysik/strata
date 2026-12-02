@@ -147,6 +147,18 @@ export async function createScenePhysics(source = new URL("./strata_a07_controll
         return snapshot();
     }
     return {
+        // Internal local DTO handoff; callers use openDevelopmentPhysics.
+        // Never accept a raw producer packet directly at this boundary.
+        loadDevelopmentProjection(packet) {
+            upload(packet);
+            check(w.a07_development_stage(0),"load development");
+            return snapshot();
+        },
+        prepareDevelopmentProjection(packet) {
+            upload(packet);
+            check(w.a07_development_stage(1),"prepare development");
+            return {revision:w.a07_district_prepared_revision()};
+        },
         loadDistrict(s,renderer) { return district(s,renderer,false); },
         replaceDistrict(s,renderer) { return district(s,renderer,true); },
         prepareDistrict(s,renderer) {

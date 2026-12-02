@@ -246,6 +246,24 @@ pub fn decode_district(bytes: &[u8]) -> Result<DistrictInput, Error> {
     })
 }
 
+/// Distinct local transport for verified development projections. The embedded
+/// v2 DTO retains the original source WorldId on each natural tile.
+pub fn decode_development(bytes: &[u8]) -> Result<(Id, DistrictInput), Error> {
+    if bytes.len() > MAX_BYTES {
+        return Err(Error::ResourceLimit);
+    }
+    let mut r = Reader(bytes);
+    if r.bytes::<4>()? != *b"AD07" || r.u16()? != 1 {
+        return Err(Error::UnknownKind);
+    }
+    let source_world = r.id()?;
+    let input = decode_district(r.0)?;
+    if source_world == [0; 32] || source_world == input.world {
+        return Err(Error::SourceMismatch);
+    }
+    Ok((source_world, input))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

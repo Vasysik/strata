@@ -22,6 +22,7 @@ pub(super) struct Coverage {
     revision: u32,
     epoch: u32,
     spawn: Cm,
+    terrain_world: Id,
     chunks: BTreeMap<[i64; 2], Id>,
     plans: BTreeMap<Id, (V, V)>,
 }
@@ -90,8 +91,8 @@ impl Coverage {
 }
 
 impl DistrictInput {
-    fn geometry(mut self) -> Result<Geometry, Error> {
-        if self.world == ZERO || self.world != self.render_world {
+    fn geometry(mut self, terrain_world: Id) -> Result<Geometry, Error> {
+        if self.world == ZERO || self.world != self.render_world || terrain_world == ZERO {
             return Err(Error::SourceMismatch);
         }
         if self.revision == 0
@@ -108,13 +109,15 @@ impl DistrictInput {
             revision: self.revision,
             epoch: self.final_epoch,
             spawn: self.spawn,
+            terrain_world,
             chunks: BTreeMap::new(),
             plans: BTreeMap::new(),
         };
         let mut tiles = BTreeMap::new();
         for entry in &self.tiles {
             let t = &entry.tile;
-            if entry.world != self.world
+            if entry.world != terrain_world
+                || (terrain_world != self.world && t.layer != 0)
                 || t.epoch != self.final_epoch
                 || t.layer > 1
                 || t.source_hash == ZERO
@@ -195,6 +198,20 @@ impl DistrictInput {
     }
 
     pub fn build(self) -> Result<Scene, Error> {
+        let terrain_world = self.world;
+        self.build_with_source(terrain_world)
+    }
+
+    /// Local development projection only, after A01 has verified raw records.
+    /// Original natural TerrainTile identity is retained, not relabeled.
+    pub fn build_development(self, terrain_world: Id) -> Result<Scene, Error> {
+        if terrain_world == self.world {
+            return Err(Error::SourceMismatch);
+        }
+        self.build_with_source(terrain_world)
+    }
+
+    fn build_with_source(self, terrain_world: Id) -> Result<Scene, Error> {
         let world_id = self.world;
         let frame = self.frame;
         let anchor = frame.local(self.spawn, [0; 3])?;
@@ -202,7 +219,7 @@ impl DistrictInput {
             world,
             zones,
             coverage,
-        } = self.geometry()?;
+        } = self.geometry(terrain_world)?;
         let player = Controller::spawn_near(&world, anchor).ok_or(Error::Bounds)?;
         if !coverage.covers(frame, anchor, player.position(), HALO)
             || (player.position() - anchor).len() > 0.5
@@ -249,6 +266,26 @@ impl Scene {
     /// Build and validate inactive geometry without moving the player.
     /// A successfully staged revision cannot be replayed after abort.
     pub fn prepare_district(&mut self, input: DistrictInput) -> Result<PreparedDistrict, Error> {
+        let terrain_world = input.world;
+        self.prepare_with_source(input, terrain_world)
+    }
+
+    pub fn prepare_development(
+        &mut self,
+        input: DistrictInput,
+        terrain_world: Id,
+    ) -> Result<PreparedDistrict, Error> {
+        if terrain_world == input.world {
+            return Err(Error::SourceMismatch);
+        }
+        self.prepare_with_source(input, terrain_world)
+    }
+
+    fn prepare_with_source(
+        &mut self,
+        input: DistrictInput,
+        terrain_world: Id,
+    ) -> Result<PreparedDistrict, Error> {
         if input.revision <= self.district_latest_revision {
             return Err(Error::SourceMismatch);
         }
@@ -257,7 +294,7 @@ impl Scene {
         let prepared = PreparedDistrict {
             world_id,
             frame,
-            geometry: input.geometry()?,
+            geometry: input.geometry(terrain_world)?,
         };
         self.validate_prepared(&prepared)?;
         self.district_latest_revision = prepared.revision();
@@ -272,6 +309,7 @@ impl Scene {
             || prepared.frame.origin != self.frame.origin
             || prepared.frame.horizontal_limit != self.frame.horizontal_limit
             || prepared.frame.vertical_limit != self.frame.vertical_limit
+            || coverage.terrain_world != old.terrain_world
             || coverage.epoch != old.epoch
             || coverage.spawn != old.spawn
             || coverage.revision <= old.revision

@@ -1,0 +1,21 @@
+[package]
+name = "strata-a07-dev-admission"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+strata-a07-controller = { path = "../.." }
+strata-core = { path = "../../../../.a01-codec/crates/strata-core" }
+strata-math = { path = "../../../../.a01-codec/crates/strata-math" }
+strata-world = { path = "../../../../.a01-codec/crates/strata-world" }
+
+[workspace]
+
+[profile.release]
+lto = true
+codegen-units = 1

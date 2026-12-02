@@ -121,6 +121,45 @@ pub extern "C" fn a07_district_prepare() -> u32 {
     })
 }
 
+/// Only for the output of the separate A01-linked development admission module.
+#[no_mangle]
+pub extern "C" fn a07_development_stage(mode: u32) -> u32 {
+    STATE.with(|state| {
+        let mut s = state.borrow_mut();
+        let bytes = std::mem::take(&mut s.upload);
+        if s.pending.is_some() {
+            return 6;
+        }
+        let (source, input) = match bridge::decode_development(&bytes) {
+            Ok(value) => value,
+            Err(error) => return code(error),
+        };
+        match mode {
+            0 => match input.build_development(source) {
+                Ok(scene) => {
+                    s.scene = Some(scene);
+                    s.event = None;
+                    0
+                }
+                Err(error) => code(error),
+            },
+            1 => {
+                let Some(scene) = &mut s.scene else {
+                    return 1;
+                };
+                match scene.prepare_development(input, source) {
+                    Ok(prepared) => {
+                        s.pending = Some(prepared);
+                        0
+                    }
+                    Err(error) => code(error),
+                }
+            }
+            _ => 2,
+        }
+    })
+}
+
 #[no_mangle]
 pub extern "C" fn a07_district_prepared_revision() -> u32 {
     STATE.with(|state| {
