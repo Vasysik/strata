@@ -1,7 +1,7 @@
 // Playwright-only observer. Never calls game advance, renderer audit or a GPU fence.
 (()=>{
 const clock=()=>performance.now(),raf=requestAnimationFrame.bind(window);
-const frames=[],resources=[],tasks=[],webgl=[],keys=[],windows=[],phases=[],observed=[];
+const frames=[],resources=[],tasks=[],webgl=[],keys=[],windows=[],phases=[],observed=[],spans=[];
 let previous=null, phase="boot", sample=0, pending=null, lastState=null, lastPoll=-1;
 const meta={timeOrigin:performance.timeOrigin,visibility:[],cpuWebGlCalls:true,
   longTaskSupported:PerformanceObserver.supportedEntryTypes.includes("longtask")};
@@ -9,7 +9,12 @@ try{performance.setResourceTimingBufferSize(2048);}catch{}
 function qa(){try{return window.STRATA_S1_QA?.()??null;}catch{return null;}}
 function stream(){try{return window.STRATA_S1_STREAM?.()??null;}catch{return null;}}
 function mark(name){phase=name;phases.push({name,at:clock()});}
-window.__AGC3_PERF_PROBE=Object.freeze({mark,read:()=>({meta,frames,resources,tasks,webgl,keys,windows,phases,observed})});
+function begin(name,detail={}){return {name,detail,phase,start:clock()};}
+function end(span){const finish=clock();spans.push({...span,end:finish,duration:finish-span.start});}
+function time(name,fn,detail={}){const span=begin(name,detail);try{return fn();}finally{end(span);}}
+async function wait(name,fn,detail={}){const span=begin(name,detail);try{return await fn();}finally{end(span);}}
+window.__AGC3_PERF_PROBE=Object.freeze({mark,begin,end,time,wait,
+  read:()=>({meta,frames,resources,tasks,webgl,keys,windows,phases,observed,spans})});
 document.addEventListener('visibilitychange',()=>meta.visibility.push({at:clock(),value:document.visibilityState}));
 window.addEventListener('keydown',ev=>{
  if(ev.code!=='KeyW'||ev.repeat||!ev.isTrusted)return;
