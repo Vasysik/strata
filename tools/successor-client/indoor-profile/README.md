@@ -65,3 +65,9 @@ two matching JS entry digests in that copy of `START_UNIFIED.py` to
 `3391ff155e6dabfdc5bfa7b6149c80343b028679af5fad128db6a9220034bded`,
 respectively. Do not remove manifest validation or copy this over a shipped
 package. Run the same probe, report software/graphics backend separately.
+
+Separate ordinary-paved-street guard regression also passed. W→M and M→E
+sealed on original north road at x -984.420 and -904.990m with exact pose/tick,
+zero recoveries, all three matching GPU audits and closed 08da nonce retained;
+reached the original hillside approach. This no-E indoor fix does not remove
+the cold outdoor stage/prepare cost. See `street-guard.json`.
