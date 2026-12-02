@@ -138,7 +138,14 @@ def prepare(args):
     # Only A01-decoded event records may be displayed as historical evidence.
     canonical_ids={e["id"] for e in canonical_events}
     need(projection["history"] in canonical_ids,"missing selected canonical history")
-    need(len(canonical_ids)==len(canonical_events),"duplicate canonical history event")
+    # Adjacent regional graphs may contain identical shared predecessor events.
+    # Each was independently decoded; allow only byte-equivalent projected fields.
+    unique={}
+    for event in canonical_events:
+        need(event["id"] not in unique or unique[event["id"]]==event,"conflicting canonical history event copies")
+        unique[event["id"]]=event
+    if args.history_extra:
+        need(canonical_ids==set(by_id),"actual regional HistoryGraph coverage mismatch")
     history["events"]=[e for e in history["events"] if e["id"] in canonical_ids]
     meta=document(args.materials/"material-atlas.json")
     acoustic=document(args.materials/"acoustics.json")
