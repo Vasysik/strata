@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
+from agc3_perf_instrument import route_profile
 
 STATIONS=[[-101250,48750],[-97250,49750],[-94750,49250],[-88750,43750]]
 EXPECT=[[-11,-10],[-10,-9],[-9,-10],[-10,-11]]
@@ -65,7 +66,34 @@ def analyse(probe, source):
         else:
             stalling.append({"phase":item["phase"],"feet":item["feet"],"start":item["at"],"end":item["at"],"blocked":bool(item["blocked"])})
     stalling.sort(key=lambda x:x["end"]-x["start"], reverse=True)
-    return {"visibleWalkRafGaps":percent([r["delta"] for r in frames]),"byPhase":phase,
+    direct=probe.get("spans",[])
+    groups={}
+    for span in direct:
+        groups.setdefault(span["name"],[]).append(span["duration"])
+    scopes=[]
+    for a in direct:
+        if a["name"]!="window.atomicPublication":
+            continue
+        children=[x for x in direct if a["start"]<=x["start"] and x["end"]<=a["end"]
+                  and x["name"]!="window.atomicPublication"]
+        scopes.append({**a,"components":[{"name":x["name"],"duration":x["duration"]} for x in children]})
+    for item in big:
+        a,b=item["start"],item["end"]
+        item["directTimingOverlap"]=[{"name":x["name"],"duration":x["duration"],"detail":x["detail"]}
+            for x in direct if overlaps(a,b,x["start"],x["end"])]
+    spans_with_gl=[]
+    for s in direct:
+        if s["name"]!="window.rendererPrepareAndReadback":
+            continue
+        own=[g for g in probe["webgl"] if overlaps(s["start"],s["end"],g["start"],g["start"]+g["duration"])]
+        upload=sum(g["duration"] for g in own if g["name"] in ("bufferData","bufferSubData"))
+        readback=sum(g["duration"] for g in own if g["name"] in ("getBufferSubData","readPixels"))
+        spans_with_gl.append({"west":s["detail"].get("west"),"rendererWallMs":s["duration"],
+            "instrumentedUploadCpuMs":upload,"instrumentedReadbackCpuMs":readback,
+            "longestInstrumentedCallMs":max((g["duration"] for g in own),default=0)})
+    return {"directCallStats":{k:percent(v) for k,v in sorted(groups.items())},
+            "atomicPublicationSpans":scopes,"rendererPrepareMeasuredGl":spans_with_gl,
+            "visibleWalkRafGaps":percent([r["delta"] for r in frames]),"byPhase":phase,
             "longestIntervals":big,"inputToFirstObservedMotion":percent(keys),
             "inputCensored":len(probe["keys"])-len(keys),"windowSamplesApprox125ms":soft,
             "parcelResponseWall":percent([x["responseEnd"]-x["start"] for x in resources]),
@@ -93,6 +121,8 @@ def run(args):
         context=browser.new_context(viewport={"width":1280,"height":800})
         context.add_init_script(path=str(Path(__file__).with_name("agc3-perf-probe.js")))
         page=context.new_page()
+        instrumented={}
+        route_profile(page,instrumented)
         errors=[];bad=[];stations=[];failed=None
         page.on("pageerror",lambda e:errors.append(str(e)))
         page.on("response",lambda r:bad.append([r.status,r.url]) if r.status>=400 else None)
@@ -156,6 +186,7 @@ def run(args):
             assert [[r["from"],r["to"]] for r in transfer["transfers"]]==EXPECT,transfer
             assert all(r["exactPose"] and r["poseBefore"]==r["poseAfter"] for r in transfer["transfers"]),transfer
             assert not errors and not bad,(errors,bad)
+            assert instrumented.get('originalSha256'),'exact source instrumentation was not applied'
         except Exception as e:
             import traceback
             failed=traceback.format_exc()
@@ -167,7 +198,11 @@ def run(args):
             try:info["cpuModel"]=next(x.split(":",1)[1].strip() for x in Path("/proc/cpuinfo").read_text().splitlines() if x.startswith("model name"))
             except Exception:pass
             info.update({"browser":args.browser,"browserVersion":browser.version,"softwareWebGL":True,"viewport":[1280,800]})
-            result={"status":"FAIL" if failed else "PASS","runner":info,"stations":stations,"failure":failed,
+            if not failed:
+                keys=[x["name"] for x in probe["spans"]]
+                if keys.count("a07.prepare")!=5 or keys.count("window.atomicPublication")!=4:
+                    failed=f"missing direct timing: prepares={keys.count('a07.prepare')}, seals={keys.count('window.atomicPublication')}"
+            result={"status":"FAIL" if failed else "PASS","runner":info,"instrumentation":instrumented,"stations":stations,"failure":failed,
                     "pageErrors":errors,"badResponses":bad,"analysis":analyse(probe,src)}
             save("probe",probe);save("summary",result)
             context.close();browser.close()
