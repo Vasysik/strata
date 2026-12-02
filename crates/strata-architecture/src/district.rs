@@ -493,7 +493,8 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
         &l.approach_max_y1000_cm,
     )?;
     let center = l.design.width_cm * i32::from(l.design.sections) / 2;
-    p.nodes.insert("101/outside".into(), [center, -400, steps[0].2]);
+    p.nodes
+        .insert("101/outside".into(), [center, -400, steps[0].2]);
     for (name, point) in &mut p.nodes {
         if name != "101/outside" && point[1] < 0 && name.ends_with("approach") {
             point[2] = step_height(&steps, point[1]);
