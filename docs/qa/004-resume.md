@@ -75,3 +75,30 @@ population consistency, geometry/terrain provenance and multi-building
 continuous route, P8/P9 performance and persistence. No arbitrary density
 threshold or official successor WorldId established by this regression.
 Rollback: remove these two QA scripts and game-regression job/doc appendix.
+
+### Iteration 13b — actual successor plan; independent GPU comparator correction
+A11 downloaded 15557085799 and independently verified 15/15 checksums.
+Chromium 140 default headless passes boot, keyboard 309cm, pause and reload
+identity, but locked trusted input had movementX/Y=0. Firefox 141 default
+headless failed explicit WebGL2 unavailable, independent fresh context also
+unavailable (AllowWebgl2:false). This is environment/input evidence, not proof
+all real Firefox installs or gameplay camera are broken. Full browser gate red.
+A11's first comparison incorrectly treated nested A02 sourceCatalog as a flat
+tile map. The original run remains recorded; corrected independent helper
+reconstructs six GPU ranges and material counts from exact 220-file native
+archive 15550447795 and validates nested world/plan/tiles, bytes and A06 atlas.
+Local actual prior browser audit 15553319700 matches all six ranges, 1354080
+bytes, both atlas hashes and exact catalog. Live audit raw retained even on fail.
+Actual A04 successor artifact 15557270735 at 47acf416 has 15/15 SHA256SUMS,
+forward/reverse identical, 3 Rust tests/build/clippy pass, both fmt FAIL.
+Independent city_development_audit.py locally passed 3 tests and actual export
+checks. 208 events, 7 epochs, 63 final lots, 17 blocks, 50 streets, 24 chunks,
+1605 peak ->320 population, 59 abandoned, 3 replacements, 5 true prior-epoch
+infill lots. 0/63 final approaches equal a sampled street vertex: requires exact
+attachment or reviewed interpolation and A03 grade evidence. Producer infill
+includes same-epoch filling, unlike QA cross-epoch measure. 19 rail intersections
+not engineered. Fixed 24m footprints/capacities are provisional; demand
+counterfactuals/household-driven design, actual A05 multi-building geometry,
+A02/A07 shared streaming and A10 full route/persistence not accepted. No
+official new WorldId, no acceptance checkbox or publication. City audit green
+means data-only checks pass, not strict producer or release acceptance.

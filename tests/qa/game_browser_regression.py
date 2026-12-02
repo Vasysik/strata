@@ -9,6 +9,9 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools' / 'qa'))
+from game_gpu_004 import verify_gpu
 
 OBSERVE = """() => ({
     state: (() => {try{return window.STRATA_S1_QA?.()??null}catch(e){return {observerError:String(e)}}})(),
@@ -93,10 +96,9 @@ def run(pw, engine, root, base, build, out):
 
     def gpu():
         result = page.evaluate("STRATA_S1_GPU_AUDIT()")
-        need(result["backend"] == "WebGL2" and result["sourceCatalog"] == build["sourceCatalog"],
-             "actual GPU source catalog mismatch")
         (out / "gpu-audit.json").write_text(json.dumps(result, indent=2))
-        return {"backend": result["backend"], "sourceCatalog": result["sourceCatalog"]}
+        expected = json.loads((out.parent / "gpu-native-expected.json").read_text())
+        return verify_gpu(result, expected, build)
 
     def start_play():
         page.locator("#play").click()

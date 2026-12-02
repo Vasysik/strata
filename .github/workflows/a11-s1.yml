@@ -5,6 +5,8 @@ on:
     paths:
       - 'tools/qa/s1_receipt_004.py'
       - 'tools/qa/game_intake_004.py'
+      - 'tools/qa/game_gpu_004.py'
+      - 'tools/qa/city_development_audit.py'
       - 'tests/qa/game_browser_regression.py'
       - '.github/workflows/a11-s1.yml'
   workflow_dispatch:
@@ -79,14 +81,16 @@ jobs:
         with:
           python-version: '3.12'
       - name: A11 intake negative controls
-        run: python3 tools/qa/game_intake_004.py --self-test
+        run: |
+          python3 tools/qa/game_intake_004.py --self-test
+          python3 tools/qa/game_gpu_004.py
       - name: Download exact A10 release and two failed browser receipts
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euxo pipefail
           mkdir -p "$RUNNER_TEMP/game-input"
-          for id in 15554383794 15553319700 15555024424; do
+          for id in 15554383794 15553319700 15555024424 15550447795; do
             gh api "repos/Vasysik/strata/actions/artifacts/$id" > "$RUNNER_TEMP/game-input/$id.json"
             gh api "repos/Vasysik/strata/actions/artifacts/$id/zip" > "$RUNNER_TEMP/game-input/$id.zip"
           done
@@ -111,4 +115,32 @@ jobs:
         with:
           name: a11-game-regression-${{ github.sha }}
           path: game-evidence
+          if-no-files-found: warn
+
+  city-development-audit:
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.ref == 'work/a11-baseline-qa' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 tools/qa/city_development_audit.py --self-test
+      - name: Download exact existing A04 development export
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/Vasysik/strata/actions/artifacts/15557270735/zip > "$RUNNER_TEMP/city-dev.zip"
+      - name: Independently verify chronology, parcels, access and index
+        run: python3 tools/qa/city_development_audit.py "$RUNNER_TEMP/city-dev.zip" city-evidence/city-audit.json
+      - name: Finalize city development evidence
+        if: always()
+        run: python3 tools/qa/finalize_evidence.py city-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a11-city-development-${{ github.sha }}
+          path: city-evidence
           if-no-files-found: warn

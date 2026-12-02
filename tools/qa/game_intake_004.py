@@ -8,6 +8,7 @@ import unittest
 import zipfile
 from pathlib import Path, PurePosixPath
 from s1_receipt_004 import WORLD, decode, require, sha
+from game_gpu_004 import native_expected, verify_gpu
 
 PLAN = "5196d6ca2249ca3218e3f59906842aea7898468a5e82b8b429c072c299a0b5b1"
 BUILD = "e999197905f8b03193042ae8600257567bc104c4"
@@ -149,12 +150,19 @@ def run(root, site, out):
     with open_verified(root, 15554383794) as z:
         result = read_site(z, site_entries(z), site)
         result["original_chromium"] = failure_evidence(z, "browser-chromium/")
+    expected = native_expected(root / "15550447795.zip")
+    (out / "gpu-native-expected.json").write_text(json.dumps(expected, indent=2, sort_keys=True) + "\n")
     result["failed_rerun"] = {}
     for browser, aid in (("chromium", 15553319700), ("firefox", 15555024424)):
         with open_verified(root, aid) as z:
             failure = failure_evidence(z)
             require(not failure["result_present"], "unexpected historical success receipt")
             result["failed_rerun"][browser] = failure
+            if browser == "chromium":
+                raw = z.read("gpu-audit-start.json")
+                result["historical_gpu_readback"] = verify_gpu(decode(raw), expected, result["build"])
+                result["historical_gpu_readback"]["audit_sha256"] = sha(raw)
+                (out / "historical-gpu-audit.json").write_bytes(raw)
     result.update({"artifact": 15554383794, "regression_world_only": True,
                    "city_acceptance": "FAIL: one BuildingPlan; no multi-lot chronological district",
                    "history_adapter_fmt": "FAIL retained", "a06_visual_quality": "FAIL retained",
