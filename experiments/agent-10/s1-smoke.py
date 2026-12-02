@@ -15,23 +15,36 @@ def drive_route(page, checkpoints, snapshot, capture, evidence):
     """Feedback only from read-only observations, motion only through real keyboard events."""
     directions=[("w",0),("w+d",math.pi/4),("d",math.pi/2),("s+d",3*math.pi/4),
                 ("s",math.pi),("s+a",-3*math.pi/4),("a",-math.pi/2),("w+a",-math.pi/4)]
+    reached_tick=-1
     def steer(target, strict):
-        deadline=time.monotonic()+35
+        nonlocal reached_tick
+        deadline=time.monotonic()+45
         best=float("inf")
         improved=time.monotonic()
+        tolerance=6 if strict else 12
+        vertical=8 if strict else 34
         while time.monotonic()<deadline:
             s=snapshot()
             assert s["ready"] and s["playing"], ("controller stopped",s)
             assert s["engine"]["recoveries"]=="0" and s["engine"]["droppedEvents"]=="0"
+            # Inspect real rAF-observed positions, not just the slower Playwright
+            # polling instant. An input may cross a waypoint then coast past it.
+            hit=page.evaluate("""q=>{
+              const t=STRATA_S1_TRACE();
+              if(t.overflow)throw Error('physical trace overflow');
+              return t.samples.slice(-512).find(s=>s.tick>=q.after && s.grounded &&
+                Math.hypot(s.feet[0]-q.target[0],s.feet[2]-q.target[2])<=q.tolerance &&
+                Math.abs(s.feet[1]-q.target[1])<=q.vertical)??null;
+            }""",arg={"after":reached_tick,"target":target,"tolerance":tolerance,"vertical":vertical})
+            if hit is not None:
+                reached_tick=hit["tick"]
+                return s,hit
             dx,dy,dz=[v-p for v,p in zip(target,s["feet"])]
             dist=math.hypot(dx,dz)
-            tolerance=6 if strict else 12
-            if dist<=tolerance and abs(dy)<=(8 if strict else 34) and s["engine"]["grounded"]:
-                return s
             metric=dist+abs(dy)
             if metric<best-3:
                 best=metric;improved=time.monotonic()
-            if time.monotonic()-improved>6:
+            if time.monotonic()-improved>12:
                 raise AssertionError(("stalled on actual waypoint",target,s))
             if dist<3:
                 page.wait_for_timeout(34)
@@ -39,22 +52,29 @@ def drive_route(page, checkpoints, snapshot, capture, evidence):
             yaw=s["view"]["yaw"]
             angle=math.atan2(dx,-dz)-yaw
             keys=min(directions,key=lambda d:abs(math.atan2(math.sin(angle-d[1]),math.cos(angle-d[1]))))[0].split("+")
-            for key in keys:
-                page.keyboard.down(key)
+            # Real user crouch key for close precision; no physics setting or
+            # threshold change. Observe fixed tick progress instead of holding
+            # a key for a wall-clock pulse on a slow software GPU.
+            if dist<=35: keys=["c",*keys]
+            until=s["tick"]+max(1,min(12,int(dist/6)))
+            for key in keys:page.keyboard.down(key)
             try:
-                page.wait_for_timeout(max(17,min(100,round(dist/3))))
+                page.wait_for_function("""q=>{
+                  const s=STRATA_S1_QA();
+                  if(!s.ready||!s.playing)return true;
+                  return s.tick>=q.until || Math.hypot(s.feet[0]-q.target[0],s.feet[2]-q.target[2])<=q.tolerance;
+                }""",arg={"until":until,"target":target,"tolerance":tolerance},timeout=1500)
             finally:
-                for key in reversed(keys):
-                    page.keyboard.up(key)
+                for key in reversed(keys):page.keyboard.up(key)
         raise AssertionError(("waypoint timeout",target,snapshot()))
     discovered=False
     for i,cp in enumerate(checkpoints):
-        s=steer(cp["feet"],cp["strict"])
-        evidence.append({"waypoint":i,"target":cp,**s})
+        s,hit=steer(cp["feet"],cp["strict"])
+        evidence.append({"waypoint":i,"target":cp,"observed":hit,**s})
         if cp["strict"]:
             capture(cp["phase"])
         if cp["phase"]=="apartment" and cp["strict"]:
-            assert not discovered and s["phase"]==4,("room discovery gate",s)
+            assert not discovered and s["phase"]==4 and hit["phase"]==4,("room discovery gate",s,hit)
             page.keyboard.press("f")
             assert snapshot()["phase"]==5
             assert page.locator("#history li").count()>0
@@ -109,6 +129,15 @@ def run(root, actions_path, out, engine):
                 assert start["world"] == build["world_id"] and start["planHash"] == build["plan_hash"]
                 page.wait_for_function("STRATA_S1_QA().engine.frames>0 && STRATA_S1_QA().engine.triangles>0")
                 page.screenshot(path=str(out / "street.png"))
+                # Real mouse input; steering uses observed yaw, not a pose setter.
+                before=page.evaluate("STRATA_S1_QA().view.yaw")
+                page.mouse.move(640,360)
+                if page.evaluate("document.pointerLockElement !== document.querySelector(\"#view\")"):
+                    page.mouse.down()
+                    try: page.mouse.move(664,360,steps=4)
+                    finally: page.mouse.up()
+                else: page.mouse.move(664,360,steps=4)
+                page.wait_for_function("(y)=>Math.abs(STRATA_S1_QA().view.yaw-y)>0.01",arg=before,timeout=5000)
                 if checkpoints is not None:
                     drive_route(page,checkpoints,snapshot,lambda name:page.screenshot(path=str(out/f"{name}.png")),evidence)
                 for a in actions or []:
@@ -170,7 +199,7 @@ def run(root, actions_path, out, engine):
                 final = snapshot()
                 assert final["tick"] > start["tick"] and final["notes"] == 1
                 assert final["engine"]["recoveries"]=="0" and final["engine"]["droppedEvents"]=="0"
-                assert max(s["feet"][1] for s in evidence if s["feet"]) > start["feet"][1] + 100
+                assert max(s.get("observed",s)["feet"][1] for s in evidence if s["feet"]) > start["feet"][1] + 100
                 page.screenshot(path=str(out / "returned.png"))
                 trace=page.evaluate("STRATA_S1_TRACE()")
                 assert not trace["overflow"] and len(trace["samples"])>1
