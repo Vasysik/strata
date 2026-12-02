@@ -192,6 +192,35 @@ fn shares_volume(a:&VerifiedRationalVerticalPrism,b:&VerifiedRationalVerticalPri
 }
 
 
+
+#[derive(Clone, Copy)]
+struct StrictBounds {lo:[i64;3],hi:[i64;3]}
+impl StrictBounds{
+ fn of(p:&VerifiedRationalVerticalPrism)->Self{
+   let [x0,z0,x1,z1]=extent(p.corners_xz_numerator_cm.into_iter());
+   Self{lo:[x0,p.y_range_cm[0],z0],hi:[x1,p.y_range_cm[1],z1]}
+ }
+ fn shares(self,other:Self)->bool{
+   (0..3).all(|a|self.lo[a]<other.hi[a]&&other.lo[a]<self.hi[a])
+ }
+}
+// Conservative strict broadphase before the unchanged exact i128 SAT.
+// Any positive volume intersection requires strict intersection on all
+// three coordinate axes. Bound sorting changes neither data nor admitted
+// pair semantics, and may examine pairs across ALL source records.
+fn has_overlap(prisms:&[VerifiedRationalVerticalPrism])->bool{
+ let bs:Vec<_>=prisms.iter().map(StrictBounds::of).collect();
+ let mut order:Vec<_>=(0..bs.len()).collect();
+ order.sort_unstable_by_key(|&i|(bs[i].lo[0],i));
+ for (start,&i) in order.iter().enumerate(){
+   for &j in &order[start+1..]{
+     if bs[j].lo[0]>=bs[i].hi[0]{break;}
+     if bs[i].shares(bs[j])&&shares_volume(&prisms[i],&prisms[j]){return true;}
+   }
+ }
+ false
+}
+
 const SAMPLE_DEN:i128=1_000_000_000;
 
 fn ground(tiles:&BTreeMap<[i64;2],TerrainTile>,p:[i64;2])->Result<i128> {
@@ -444,7 +473,6 @@ fn stage_bytes(raw:&[u8])->Result<(u32,Window,usize,usize,Arc<WindowWorld>,Arc<W
     if r.u32()? as usize != expected.len() {return Err("incomplete or additional parcel closure");}
     let mut seen=BTreeSet::<Id>::new();
     let mut decisions=BTreeSet::new();
-    let mut fronts=Vec::new();
     let mut prisms=vec![];
     let historic_id=parse_hex(HISTORIC)?;
     let mut historic_raw=None;
@@ -470,11 +498,10 @@ fn stage_bytes(raw:&[u8])->Result<(u32,Window,usize,usize,Arc<WindowWorld>,Arc<W
             if historic_raw.replace(bytes).is_some(){return Err("duplicate original historic shell");}
             continue;
         }
-        let start=prisms.len();
         prisms.extend(observed.solids.into_iter().filter(|p|
             window.intersects(extent(p.corners_xz_numerator_cm.into_iter()))
         ));
-        fronts.push((row.extent,start..prisms.len()));
+
         if prisms.len()>MAX_WINDOW_PRISMS {return Err("effective near collider limit");}
     }
     let tower_id=parse_hex(TOWER)?;
@@ -487,7 +514,7 @@ fn stage_bytes(raw:&[u8])->Result<(u32,Window,usize,usize,Arc<WindowWorld>,Arc<W
         let source=parse_hex(OVERLAY_RAW)?;
         if !decisions.insert(source){return Err("duplicate overlay projection identity");}
         let proof=append_overlay(overlay,context,source,tower,window,&mut prisms)?;
-        fronts.push((tower.extent,from..prisms.len()));
+
         (prisms.len()-from,proof)
     } else {(0,None)};
 
@@ -506,7 +533,7 @@ fn stage_bytes(raw:&[u8])->Result<(u32,Window,usize,usize,Arc<WindowWorld>,Arc<W
         let i=prisms.len();let current=p.ends[(window.historic-1) as usize].clone();
         prisms.push(current);
         historic_door=Some((i,p.ends,p.guard,p.anchor,p.centers));
-        fronts.push((extent(prisms[hstart..].iter().flat_map(|p|p.corners_xz_numerator_cm)),hstart..prisms.len()));
+
     }else if window.west!= -9{return Err("historic window lacks original source parcel and overlay");}
     let historic_count=prisms.len()-hstart;
     let mut cut_count=0;
@@ -517,9 +544,6 @@ fn stage_bytes(raw:&[u8])->Result<(u32,Window,usize,usize,Arc<WindowWorld>,Arc<W
         decisions.extend(p.iter().map(|v|v.source_decision));
         prisms.extend(p.into_iter().filter(|p|window.intersects(extent(p.corners_xz_numerator_cm.into_iter()))));
         cut_count=prisms.len()-st;
-        if cut_count>0{
-            fronts.push((extent(prisms[st..].iter().flat_map(|p|p.corners_xz_numerator_cm)),st..prisms.len()));
-        }
         strata_a07_controller::successor_cut::build_unified(FRAME,&all_tiles,&top,&bed)
             .map_err(|_|"exact combined original terrain replacement rejected")?
     }else{
@@ -528,21 +552,7 @@ fn stage_bytes(raw:&[u8])->Result<(u32,Window,usize,usize,Arc<WindowWorld>,Arc<W
     if prisms.len()>MAX_WINDOW_PRISMS {return Err("combined effective near collider limit");}
     if !r.0.is_empty() {return Err("trailing AGW1 data");}
     let count=prisms.len();
-    for (i,(a,ac)) in fronts.iter().enumerate() {
-        let aslice=&prisms[ac.clone()];
-        for (j,p) in aslice.iter().enumerate() {
-            if aslice[j+1..].iter().any(|q|shares_volume(p,q)) {
-                return Err("overlapping same-parcel prisms");
-            }
-        }
-        for (b,bc) in &fronts[i+1..] {
-            if a[0]>=b[2] || b[0]>=a[2] || a[1]>=b[3] || b[1]>=a[3] {continue;}
-            if aslice.iter().any(|p|prisms[bc.clone()].iter().any(|q|shares_volume(p,q))) {
-                return Err("overlapping cross-parcel prisms");
-            }
-        }
-    }
-
+    if has_overlap(&prisms){return Err("overlapping actual source prisms");}
     let mut doors:[Option<DoorRuntime>;2]=[None,None];
     let mut source_sweeps:Vec<(usize,VerifiedRationalVerticalPrism)>=vec![];
     let guard_world=|g:VerifiedRationalVerticalPrism|->Result<Arc<World>>{
@@ -736,5 +746,44 @@ impl EnsembleStage{
    21=>if idle{Self::guarded(a,2).into()}else{0.},22=>if idle{Self::guarded(a,1).into()}else{0.},
    23=>a.player.contact_material(&a.world).into(),_=>f64::NAN,
   }
+ }
+}
+
+#[cfg(test)]
+mod broadphase_tests{
+ use super::*;
+ fn prism(x:i64,z:i64,y:i64,q:i64,sh:i64,h:i64)->VerifiedRationalVerticalPrism{
+  VerifiedRationalVerticalPrism{context:[1;32],source_decision:[2;32],collider:[3;32],material:2,
+    corners_xz_numerator_cm:[[x,z],[x+q,z+sh],[x+q-sh,z+q+sh],[x-sh,z+q]],y_range_cm:[y,y+h]}
+ }
+ fn slow(p:&[VerifiedRationalVerticalPrism])->bool{
+   p.iter().enumerate().any(|(i,a)|p[i+1..].iter().any(|b|shares_volume(a,b)))
+ }
+ #[test]
+ fn strict_touch_is_not_overlap(){
+   let a=prism(0,0,0,100,0,100);
+   for b in [prism(100,0,0,100,0,100),prism(0,100,0,100,0,100),prism(0,0,100,100,0,100)]{
+     assert!(!has_overlap(&[a.clone(),b]));
+   }
+   for b in [prism(99,0,0,100,0,100),prism(0,99,0,100,0,100),prism(0,0,99,100,0,100)] {
+     assert!(has_overlap(&[a.clone(),b]));
+   }
+ }
+ #[test]
+ fn exact_narrowphase_rotated_and_mixed_intervals(){
+   let mut seed=121048u64;
+   let mut rnd=|n:i64|{seed=seed.wrapping_mul(6364136223846793005).wrapping_add(1);((seed>>32) as i64)%n};
+   for _ in 0..8_000{
+     let a=prism(rnd(801)-400,rnd(801)-400,rnd(800)-400,rnd(200)+1,rnd(220)-110,rnd(200)+1);
+     let b=prism(rnd(801)-400,rnd(801)-400,rnd(800)-400,rnd(200)+1,rnd(220)-110,rnd(200)+1);
+     let expected=shares_volume(&a,&b);
+     assert_eq!(has_overlap(&[a.clone(),b.clone()]),expected);
+     assert_eq!(has_overlap(&[b,a]),expected);
+   }
+   let width=132;let p=(0..200).map(|i|prism(i*width,(i%4)*80,0,90,17,20)).collect::<Vec<_>>();
+   assert_eq!(has_overlap(&p),slow(&p));
+   let a=prism(0,0,0,1,100,100);
+   let b=prism(2,0,0,1,100,100);
+   assert_eq!(has_overlap(&[a.clone(),b.clone()]),slow(&[a,b]));
  }
 }
