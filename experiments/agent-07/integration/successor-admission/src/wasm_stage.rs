@@ -28,12 +28,12 @@ pub extern "C" fn a07_successor_prepare()->u32 {
     STATE.with(|s| {
         let mut s=s.borrow_mut();
         let data=std::mem::take(&mut s.bytes);
-        u32::from(s.stage.prepare(&data).is_err())
+        s.stage.prepare(&data).is_err() as u32
     })
 }
 
 fn control(f:impl FnOnce(&mut PilotStage)->crate::Result<()>)->u32 {
-    STATE.with(|s| u32::from(f(&mut s.borrow_mut().stage).is_err()))
+    STATE.with(|s| f(&mut s.borrow_mut().stage).is_err() as u32)
 }
 
 #[no_mangle]
