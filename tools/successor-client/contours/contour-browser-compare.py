@@ -92,7 +92,8 @@ with sync_playwright() as pw:
   page.keyboard.down('w')
   try:
    page.wait_for_function('STRATA_S1_QA().feet?.[0]>-99115',timeout=14000)
-   page.wait_for_timeout(500);first=now();page.wait_for_timeout(500);contact=now()
+   page.wait_for_function("STRATA_S1_QA().feet[0]>=-99099 && STRATA_S1_QA().feet[0]<=-99091",timeout=10000)
+   first=now(); page.wait_for_function("(n)=>STRATA_S1_QA().tick>=n",arg=first['tick']+26,timeout=10000);contact=now()
   finally:page.keyboard.up('w')
   assert abs(first['feet'][0]-contact['feet'][0])<=1 and 26<=-99064.84-contact['feet'][0]<=34 and contact['tick']-first['tick']>=25
   assert contact['engine']['doorEligibility']==3
