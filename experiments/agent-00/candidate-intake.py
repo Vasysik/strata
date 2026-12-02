@@ -121,4 +121,8 @@ def run(lock_path, archive_dir, stage):
 
 
 if __name__ == '__main__':
-    sys.exit(run(*(Path(x) for x in sys.argv[1:])))
+    args = [Path(x) for x in sys.argv[1:]]
+    if json.loads(args[0].read_text())["schema"] == "strata-a00-development-intake-v2":
+        from runpy import run_path
+        sys.exit(run_path(str(Path(__file__).with_name("candidate-dev-intake.py")))["dev_intake"](*args))
+    sys.exit(run(*args))
