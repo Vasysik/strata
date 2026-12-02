@@ -33,7 +33,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p archives
-          for pair in '15558456533 city' '15558679532 engineering' '15558808538 selected' '15558908868 codec'; do
+          for pair in '15558456533 city' '15558679532 engineering' '15558808538 selected' '15558908868 codec' '15591599822 baseline'; do
             read -r id name <<< "$pair"
             gh api "repos/Vasysik/strata/actions/artifacts/$id/zip" > "archives/$name.zip"
           done
@@ -59,7 +59,25 @@ jobs:
           ./export-city inputs reverse-output reverse 2>&1 | tee evidence/reverse.log
           python3 experiments/agent-05/city/prepare.py verify inputs city-output
           python3 experiments/agent-05/city/prepare.py verify inputs reverse-output
+          for dir in city-output reverse-output; do
+            python3 experiments/agent-05/city/audit-functional.py archives/baseline.zip "$dir" | tee "evidence/$dir-functional.log"
+            cp experiments/agent-05/city/architecture-assets.mjs "$dir/"
+            python3 -c 'import hashlib,json,pathlib,sys; p=pathlib.Path(sys.argv[1]); (p/"SHA256SUMS.json").write_text(json.dumps({f.relative_to(p).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(p.rglob("*")) if f.is_file() and f.name!="SHA256SUMS.json"},sort_keys=True,separators=(",",":"))+"\n")' "$dir"
+          done
           diff -r city-output reverse-output
+      - name: Actual demand-driven asset acquisition with A01 WASM
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import zipfile,pathlib
+          p=pathlib.Path('codec-runtime');p.mkdir()
+          with zipfile.ZipFile('archives/codec.zip') as z:
+              for name in ['development.mjs','strata_web.wasm']:
+                  matches=[x for x in z.namelist() if x.rsplit('/',1)[-1]==name]
+                  assert len(matches)==1,(name,matches)
+                  (p/name).write_bytes(z.read(matches[0]))
+          PY
+          node experiments/agent-05/city/lazy-test.mjs city-output codec-runtime | tee evidence/lazy.json
       - name: Strict formatting and locked architecture
         run: |
           set -uo pipefail
