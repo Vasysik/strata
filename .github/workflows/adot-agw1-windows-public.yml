@@ -1,0 +1,48 @@
+name: STRATA exact extracted AGW1 Windows public start
+on:
+  push:
+    branches: [work/adot-a10-agw1-windows-public]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  extracted-public:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Read exact latest shipped archive
+        shell: bash
+        run: |
+          mkdir -p evidence
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15664577697/zip" > original-artifact.zip
+          echo "7c0ae4acce2d8da6828e8482cc5cecb54aac8f98be6155502fbab5a0d541943c  original-artifact.zip" | sha256sum --check
+          python -c "from zipfile import ZipFile; ZipFile('original-artifact.zip').extract('STRATA-AGW1-local-dev.zip')"
+          echo "2f6b00670b0fac77146004cccf41b9965cb890e7184b3d57c990930af311c61f  STRATA-AGW1-local-dev.zip" | sha256sum --check
+      - name: Install browser test runner
+        run: python -m pip install playwright==1.55.0
+      - if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - if: runner.os == 'Windows'
+        run: python -m playwright install chromium
+      - name: Actually launch shipped ordinary public START no qa in a Cyrillic spaced path
+        run: python tools/successor-client/agw1-public-start-proof.py STRATA-AGW1-local-dev.zip evidence/original original
+      - name: Actually launch CRLF-corrected candidate through the same Windows public entry
+        if: always()
+        run: python tools/successor-client/agw1-public-start-proof.py STRATA-AGW1-local-dev.zip evidence/corrected corrected
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-agw1-public-${{ matrix.os }}
+          path: evidence
+          if-no-files-found: warn
