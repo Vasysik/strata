@@ -71,3 +71,8 @@ sealed on original north road at x -984.420 and -904.990m with exact pose/tick,
 zero recoveries, all three matching GPU audits and closed 08da nonce retained;
 reached the original hillside approach. This no-E indoor fix does not remove
 the cold outdoor stage/prepare cost. See `street-guard.json`.
+
+The exact public URL without `qa=1` and without DevTools tracing also reproduced
+it independently: no-E approach max 749.9ms with 308 `readPixels` and zero
+physics prepare; upstairs max 750ms with 96 `readPixels` and one physics prepare;
+settled kitchen 16.8ms max with no readback. See `summary-public.json`.
