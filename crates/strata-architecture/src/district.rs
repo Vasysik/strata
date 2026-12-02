@@ -179,9 +179,9 @@ impl District {
                 || (active(&lot, epoch) && state.epoch > epoch)
                 || lot.birth_epoch > lot.construction_epoch
                 || lot.construction_epoch > m.genesis().final_epoch
-                || lot.retirement_epoch.is_some_and(|e| {
-                    e <= lot.construction_epoch || e > m.genesis().final_epoch
-                })
+                || lot
+                    .retirement_epoch
+                    .is_some_and(|e| e <= lot.construction_epoch || e > m.genesis().final_epoch)
                 || lot.maintenance > 1000
             {
                 return Err("missing or inconsistent construction lineage".into());
@@ -444,9 +444,19 @@ fn project(m: &Manifest, l: &Lot) -> Result<BuildingDraft, String> {
             id,
             super::slots::candidate_slot(Stage::Component, &s.id)?,
         )?;
-        if ["-facade", "-end", "core-front", "core-rear", "roof-", "parapet-",
-            "balcony-", "footing", "approach-slab"]
-            .iter().any(|name| s.id.contains(name))
+        if [
+            "-facade",
+            "-end",
+            "core-front",
+            "core-rear",
+            "roof-",
+            "parapet-",
+            "balcony-",
+            "footing",
+            "approach-slab",
+        ]
+        .iter()
+        .any(|name| s.id.contains(name))
         {
             exterior_components.insert(cid);
         }
@@ -743,5 +753,4 @@ mod tests {
         assert_ne!(base.plan.id, replacement.plan.id);
         assert_ne!(base.plan.history, replacement.plan.history);
     }
-
 }
