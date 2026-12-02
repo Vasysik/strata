@@ -27,3 +27,13 @@ node "$P/test-fixed-runtime.mjs" WASM dev-terrain.json ENSEMBLE-INDEX.json PARCE
 ```
 
 The actual Node WASM verifier checks independent fresh sessions for all-open and one closed, exact paired checkpoint prefix and close approach stopping, old full heavy/civic routes, overlap replacement preserving pose, rollback, and malformed/stale/hypothetical dynamic inputs. An AIP1 diagnostic or route PASS is not browser integration; CPU/GPU bind the same selected source state before paired publication.
+
+## Verified actual results
+
+Locked Rust 1.85.1 compiled natively and as wasm32. With canonical remapped build paths, actual WASM SHA-256 `e9436a06faaf336a905e6e62a2e5b5e4d6012ac7cba3f00e4c4d3a9020dc6eb4` independently accepted the 37-site source roster and exact overlay. Total active counts 3,132 west → 3,516 middle → 500 east; only 48 → 392 → 0 come from the overlay.
+
+- Whole-window runtime: 11 invalid packets/transitions rejected. Successful replacement retained physical pose, provisional values stayed hidden, rollback restored the prior window. The same actual supported heavy and civic movement controls remain 158 / 19 checkpoints and 2,671 / 862 ticks respectively, zero recovery.
+- Real ground → apartment 00A kitchen and washroom all open: unchanged 41.209 m, 1,218 ticks, 22 checkpoints, no recovery. Sole 00A entry closed: same observed checkpoint prefix; stops at checkpoint 13 after 30 stationary ticks on original floor, exactly 0.3001 m from the authored closed leaf.
+- Complementary actual street proof `83bbc116ba20e20c41f5fc0337516ff4e7bd100c` (`test-fixed-street.mjs`; argv as above but road path before overlay) ran on the same exact wasm: 148.044878 m / 4,371 ticks, unchanged naturally supported movement and seam poses, no recoveries. Real west → middle and middle → east comparisons happen at ticks 837 and 4,114. Mid → east commits invisibly, rolls back to the whole prior overlay, rejects the rolled-back revision, then seals the retirement without changing feet or tick state. This test sends no pavement colliders; the visible street remains a renderer concern.
+
+These are native build and exact Node WASM execution results, not a browser release or performance acceptance.
