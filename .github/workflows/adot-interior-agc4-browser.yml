@@ -184,7 +184,7 @@ jobs:
         run: |
           set -euo pipefail
           sc=client/tools/successor-client
-          python3 "$sc/serve_ensemble.py" agc3-player geometry source47.zip lot-output/lot-assignments.tsv agc3-index.json --street-producer street-source --port 0 > evidence/server.url 2> evidence/server.log &
+          python3 "$sc/serve_ensemble.py" agc3-player geometry source47.zip lot-output/lot-assignments.tsv agc3-index.json --street-producer street-source --interior-producer apartments --port 0 > evidence/server.url 2> evidence/server.log &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           for i in {1..150}; do test ! -s evidence/server.url || break; kill -0 "$pid"; sleep .1; done
@@ -195,10 +195,37 @@ jobs:
             xvfb-run -a -s '-screen 0 1600x1000x24' python3 "$sc/successor-agc4-browser-smoke.py" "$(head -1 evidence/server.url)" "evidence/$variant" --browser "$BROWSER" --variant "$variant" || status=1
           done
           exit "$status"
+      - name: Pack and re-run exact same-game routes from a clean extracted offline ZIP
+        env:
+          BROWSER: ${{ matrix.browser }}
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
+        run: |
+          set -euo pipefail
+          sc=client/tools/successor-client
+          python3 "$sc/pack_agc4.py" agc3-player geometry street-source apartments source47.zip lot-output/lot-assignments.tsv evidence evidence
+          mkdir extracted
+          unzip -q evidence/STRATA-AGC4-local-dev.zip -d extracted
+          package=extracted/STRATA-AGC4-local-dev
+          python3 "$package/START.py" --qa > evidence/package.url 2> evidence/package.log &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..120}; do test ! -s evidence/package.url || break; kill -0 "$pid"; sleep .1; done
+          test -s evidence/package.url
+          base="$(head -1 evidence/package.url)"
+          test "$(curl -s -o /dev/null -w '%{http_code}' "${base}source/source47.zip")" = 404
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: offhost.invalid' "$base")" = 403
+          for variant in open closed; do
+            xvfb-run -a -s '-screen 0 1600x1000x24' python3 "$sc/successor-agc4-browser-smoke.py" "$base" "evidence/package-$variant" --browser "$BROWSER" --variant "$variant"
+          done
+          kill "$pid"
+          printf '\n' >> "$package/source/assignments.tsv"
+          if python3 "$package/START.py" > evidence/tamper-check.log 2>&1; then exit 1; fi
+          grep 'Archive source digest mismatch: source/assignments.tsv' evidence/tamper-check.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: strata-landing-trace-${{ matrix.browser }}
+          name: strata-agc4-offline-${{ matrix.browser }}
           path: evidence
           if-no-files-found: warn
           retention-days: 7
