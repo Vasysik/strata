@@ -38,7 +38,7 @@ def instrument(raw):
             "    expectedNearCatalog:next.catalog,signal:lifetime.signal}),{west});")
     replace("verifyGpu(prep.audit,next.expected,next.catalog);",
             "perf.time('window.jsVerifyActualGpu',()=>verifyGpu(prep.audit,next.expected,next.catalog),{west});")
-    replace("let physicsPrepared=false,physicsUnsealed=false,gpuUnsealed=false,physicsSealed=false;\n   renderer.pause(true);",
+    replace("let physicsPrepared=false,physicsUnsealed=false,gpuUnsealed=false,physicsSealed=false;\n  renderer.pause(true);",
             "let physicsPrepared=false,physicsUnsealed=false,gpuUnsealed=false,physicsSealed=false;\n"
             "   const transferPerf=perf.begin('window.atomicPublication',{source:prior.west,target:next.west,revision:next.revision});\n"
             "   perf.time('renderer.pauseForSeal',()=>renderer.pause(true));")
@@ -49,7 +49,7 @@ def instrument(raw):
     replace("renderer.sealRetainedScene(next.revision);gpuUnsealed=false;",
             "perf.time('renderer.discardOldAfterSeal',()=>renderer.sealRetainedScene(next.revision));gpuUnsealed=false;")
     replace("if(!paused)renderer.pause(false);","if(!paused)perf.time('renderer.resumeAfterSeal',()=>renderer.pause(false));")
-    replace("latest=null;fatal=e; // Never resume an unproved pairing after an error.\n    throw e;\n   }",
+    replace("latest=null;fatal=e; // Never resume an unproved pairing after an error.\n   throw e;\n  }",
             "latest=null;fatal=e; // Never resume an unproved pairing after an error.\n"
             "    throw e;\n   }finally{perf.end(transferPerf);}")
     replace("preparePhysics(initial);pending=true;call('validate',initial.revision);",
