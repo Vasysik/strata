@@ -1,0 +1,30 @@
+<!doctype html><meta charset="utf-8"><title>STRATA isolated exterior worker parity harness</title>
+<!-- This only exercises the module Worker ABI; it is deliberately not a viewer or an alternative game. -->
+<p>STRATA exterior worker parity test</p>
+<script type="module">
+window.WorkerParity = async (parcels) => {
+  const w=new Worker('./exterior.worker.mjs',{type:'module'});
+  try{
+    const calls=parcels.map((parcel,request)=>({parcel,request}));
+    const result=await new Promise((resolve,reject)=>{
+      const rows=new Map(), deadline=setTimeout(()=>reject(Error('Exterior Worker timeout')),20000);
+      w.onerror=e=>{clearTimeout(deadline);reject(Error(e.message))};
+      w.onmessage=({data:r})=>{
+        if(!calls.some(x=>x.request===r.request)||rows.has(r.request)){
+          clearTimeout(deadline);reject(Error('Invalid or repeated Worker response'));return;
+        }
+        rows.set(r.request,r);
+        if(rows.size===calls.length){clearTimeout(deadline);resolve(calls.map(c=>rows.get(c.request)));}
+      };
+      for(const c of calls)w.postMessage(c);
+    });
+    return await Promise.all(result.map(async r=>{
+      if(!r.ok)return r;
+      const b=new Uint8Array(r.bytes),model=JSON.parse(new TextDecoder().decode(b));
+      return {request:r.request,parcel:r.parcel,visualOnly:r.visualOnly,vertexCount:model.positions_xzy_cm.length,
+        triangles:model.triangles_with_material.length,payloadBytes:b.length,
+        sha256:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),x=>x.toString(16).padStart(2,'0')).join('')};
+    }));
+  }finally{w.terminate();}
+};
+</script>

@@ -1,0 +1,124 @@
+name: STRATA native exterior worker exact parity
+on:
+  push:
+    branches:
+      - work/adot-native-exterior-worker
+    paths:
+      - .github/workflows/adot-native-exterior-worker.yml
+      - tools/successor-native-geometry/**
+permissions:
+  contents: read
+  actions: read
+jobs:
+  parity:
+    if: github.repository == 'Vasysik/strata' && github.ref == 'refs/heads/work/adot-native-exterior-worker'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: client
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f0c25e46ab5708d995542951cc8b61d0fa4db7bc
+          path: geometry
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 4a19b2cb8b27755450f08aafed6d6e2bdc4a023b
+          path: native-lots
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Fetch and verify exact original artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p staged evidence
+          download() {
+            local id="$1" out="$2"
+            for attempt in 1 2 3 4; do
+              if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$out.part"; then
+                mv "$out.part" "$out"
+                return 0
+              fi
+              sleep "$((2*attempt))"
+            done
+            return 1
+          }
+          download 15641783493 source47.zip
+          cat <<'HASHES' | sha256sum --check --strict
+          1b3d72ae124ba2fb871f1c0491a7fa7917b1568ffc4ce4440e3db254124b4c17  source47.zip
+          HASHES
+      - name: Install pinned Rust and calculate authentic lot assignments
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          cd native-lots
+          terrain=abb22b4b014b0c7b4fa5cf1818a21738b3a61c8d
+          history=1ff6e77ad485a3d9fae6f1e2a154e15536ecf074
+          git fetch origin --depth 1 "$terrain" "$history"
+          mkdir -p crates/strata-terrain/src/successor crates/strata-terrain/examples
+          for p in lib.rs successor.rs successor/water.rs; do
+            git show "$terrain:crates/strata-terrain/src/$p" > "crates/strata-terrain/src/$p"
+          done
+          git show "$history:crates/strata-history/src/organic.rs" > crates/strata-history/src/organic.original.rs
+          python3 tools/metro/instrument_lot_assignments.py organic crates/strata-history/src/organic.original.rs > crates/strata-history/src/organic.rs
+          cp tools/metro/economy.rs crates/strata-terrain/examples/hq_economy.rs
+          cp tools/metro/hq_metro.rs crates/strata-terrain/examples/hq_metro.original.rs
+          python3 tools/metro/instrument_lot_assignments.py metro tools/metro/hq_metro.rs > crates/strata-terrain/examples/hq_metro.rs
+          cargo +1.85.1 run --locked --release -p strata-terrain --example hq_metro -- "$GITHUB_WORKSPACE/lot-output" forward -1 0 economy
+          python3 tools/metro/audit_lot_assignments.py "$GITHUB_WORKSPACE/lot-output"
+          cd "$GITHUB_WORKSPACE"
+          printf '%s  %s\n' 941f6c874369ad999f7a02a90fef3839bad7102dd9eabb970fd5a07a1d3b6e63 lot-output/lot-assignments.tsv | sha256sum --check --strict
+      - name: Regenerate independent source/witness; prove native parity and build WASM
+        run: |
+          set -euo pipefail
+          sc=client/tools/successor-native-geometry
+          python3 -B "$sc/reference.py" geometry source47.zip lot-output/lot-assignments.tsv witness
+          for i in 0 1; do
+            cargo +1.85.1 run --locked --release --manifest-path "$sc/Cargo.toml" --example parity -- witness/source.json "$i" "witness/native-$i.json"
+            cmp "witness/expected-$i.json" "witness/native-$i.json"
+          done
+          sha256sum witness/*.json > evidence/exact-sha256.txt
+          cargo +1.85.1 build --locked --release --manifest-path "$sc/Cargo.toml" --target wasm32-unknown-unknown
+          mkdir -p staged/bad
+          cp "$sc"/web/* staged/
+          cp witness/source.json staged/
+          cp "$sc/target/wasm32-unknown-unknown/release/strata_dev_exterior_worker.wasm" staged/
+          cp staged/*.* staged/bad/
+          sed -i 's/exact actual inputs/wrong actual inputs/' staged/bad/source.json
+          sha256sum staged/*.wasm | tee evidence/wasm-sha256.txt
+      - name: Actual browser module Worker and Node Worker vs original Python, no output meshes served
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          set -euo pipefail
+          sc=client/tools/successor-native-geometry
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps "$BROWSER"
+          python3 -u -m http.server --bind 127.0.0.1 --directory staged 0 > evidence/server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..100}; do test ! -s evidence/server.log || break; kill -0 "$pid"; sleep .1; done
+          port="$(sed -n '1s/.*port \([0-9]*\).*/\1/p' evidence/server.log)"
+          test -n "$port"
+          node "$sc/worker-node.mjs" "http://127.0.0.1:$port/" witness | tee evidence/node-parity.txt
+          python3 "$sc/verify_browser.py" "$BROWSER" "http://127.0.0.1:$port/" witness evidence/browser-parity.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-native-worker-${{ matrix.browser }}
+          path: evidence
+          if-no-files-found: warn
+          retention-days: 7

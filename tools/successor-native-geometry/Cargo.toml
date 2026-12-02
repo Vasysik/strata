@@ -1,0 +1,15 @@
+[package]
+name="strata-dev-exterior-worker"
+version="0.1.0"
+edition="2021"
+rust-version="1.85"
+publish=false
+
+[lib]
+crate-type=["cdylib","rlib"]
+
+[dependencies]
+serde_json={version="=1.0.145",default-features=false,features=["std"]}
+sha2={version="=0.10.9",default-features=false}
+
+[workspace]
