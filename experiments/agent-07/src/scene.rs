@@ -9,7 +9,7 @@ const ZERO: Id = [0; 32];
 const MAX_EVENTS: usize = 512;
 
 mod district;
-pub use district::DistrictInput;
+pub use district::{DistrictInput, PreparedDistrict};
 
 #[derive(Clone, Debug)]
 pub struct Component {
@@ -220,6 +220,7 @@ pub struct Scene {
     yaw: i16,
     pitch: i16,
     district: Option<district::Coverage>,
+    district_latest_revision: u32,
     stream_blocked: bool,
 }
 
@@ -314,6 +315,7 @@ impl SceneInput {
             yaw: 0,
             pitch: 0,
             district: None,
+            district_latest_revision: 0,
             stream_blocked: false,
         })
     }

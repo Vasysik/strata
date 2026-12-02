@@ -257,5 +257,10 @@ mod tests {
         }
         assert!(decode(b"AS07\x01\x00").is_err());
         assert!(decode(b"AS07\x02\x00").is_err());
+        for n in 0..128 {
+            assert!(decode_district(&vec![0; n]).is_err());
+        }
+        assert!(decode_district(b"AS07\x01\x00").is_err());
+        assert!(decode_district(b"AS07\x02\x00").is_err());
     }
 }

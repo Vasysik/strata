@@ -24,7 +24,7 @@ export function actualWindow(scene,gpu,index,revision) {
     return {window,catalog};
 }
 
-export async function runActualRegression(scene,gpu,route,source) {
+export async function runActualRegression(scene,gpu,route,source,acceptedSource) {
     need(scene.worldId===WORLD&&gpu.worldId===WORLD&&scene.plan.sourceHash===PLAN&&gpu.planHash===PLAN,
         "not actual 004");
     need(scene.tiles.length===4&&route.length===544&&scene.colliders.length===1196,"frozen inputs differ");
@@ -32,16 +32,26 @@ export async function runActualRegression(scene,gpu,route,source) {
     v1.load(scene,gpu);
     const legacy=walkRoute(v1,scene.origin,route);
     need(legacy.ok,"AS07 v1 route: "+legacy.reason);
+    const accepted=await createScenePhysics(acceptedSource);
+    accepted.load(scene,gpu);
+    const acceptedRoute=walkRoute(accepted,scene.origin,route);
+    need(acceptedRoute.ok&&acceptedRoute.csv===legacy.csv,"004 v1 differs from accepted WASM within same JS engine");
     const v2=await createScenePhysics(source);
     let revision=1,index=windowForX(Number(scene.spawn[0]));
     let input=actualWindow(scene,gpu,index,revision);
     v2.loadDistrict(input.window,input.catalog);
     const packets=[{tick:"0",revision,index,bytes:[...packDistrict(input.window,input.catalog)]}];
-    const transitions=[];
+    const transitions=[],timings=[];
     function replace(next) {
         const before=v2.snapshot();
         input=actualWindow(scene,gpu,next,++revision);
-        v2.replaceDistrict(input.window,input.catalog);
+        const t0=performance.now();
+        const ready=v2.prepareDistrict(input.window,input.catalog);
+        const t1=performance.now();
+        need(ready.revision===revision&&json(v2.snapshot())===json(before),"prepare changed active state");
+        v2.validateDistrict(revision);
+        v2.commitDistrict(revision);
+        timings.push({revision,stageMs:t1-t0,validateCommitMs:performance.now()-t1});
         const after=v2.snapshot();
         need(json(before)===json(after),"stream replacement changed physical state");
         need(v2.streamStatus().revision===revision&&!v2.streamStatus().blocked,"replacement status");
@@ -75,7 +85,7 @@ export async function runActualRegression(scene,gpu,route,source) {
         let rejected=false;try{bad();}catch{rejected=true;}
         need(rejected&&json(v2.snapshot())===before&&v2.streamStatus().revision===revision,"failed transaction");
     }
-    return {csv:streamed.csv,legacyPacket:[...packScene(scene,gpu)],packets,
+    return {csv:streamed.csv,timings,legacyPacket:[...packScene(scene,gpu)],packets,
         result:{worldId:WORLD,planHash:PLAN,tiles:gpu.tileHashes,routePoints:streamed.reached,
             ticks:String(streamed.last.tick),recoveries:String(streamed.last.recoveries),
             droppedEvents:String(streamed.last.droppedEvents),transitions,
@@ -104,16 +114,27 @@ export async function runUnitStreaming(source) {
     for(let i=0;i<100;i++)sim.advance(16666667,forward);
     need(sim.streamStatus().blocked&&sim.snapshot().feet[0]<=99,"walked beyond loaded coverage");
     const frozen=json(sim.snapshot());
-    sim.replaceDistrict(second,cat(second));
+    sim.prepareDistrict(second,cat(second));
+    need(json(sim.snapshot())===frozen&&sim.streamStatus().preparedRevision===2,"prepare touched active window");
+    let wrong=false;try{sim.commitDistrict(3);}catch{wrong=true;}
+    need(wrong&&sim.streamStatus().preparedRevision===2,"wrong token consumed pending state");
+    sim.abortDistrict(2);
+    need(json(sim.snapshot())===frozen&&sim.streamStatus().preparedRevision===0,"abort changed state");
+    let stale=false;try{sim.prepareDistrict(second,cat(second));}catch{stale=true;}
+    need(stale,"aborted generation replayed");
+    const fresh={...second,revision:3};
+    sim.prepareDistrict(fresh,cat(fresh));
+    sim.validateDistrict(3);
+    sim.commitDistrict(3);
     need(json(sim.snapshot())===frozen,"stream reset physics");
     for(let i=0;i<100;i++)sim.advance(16666667,forward);
     const at=sim.snapshot();
     need(at.feet[0]>100&&at.feet[0]<=102.7&&at.grounded&&at.recoveries===0n,"second plan wall missed");
-    const third={...second,revision:3,plans:[second.plans[1]],tiles:[second.tiles[1]]};
+    const third={...second,revision:4,plans:[second.plans[1]],tiles:[second.tiles[1]]};
     sim.replaceDistrict(third,cat(third));
     need(json(sim.snapshot())===json(at),"retirement reset physics");
     // Same second plan must retain its wall. Current tile/plan cannot vanish.
-    for(const bad of [{...third,revision:4,plans:[]},{...third,revision:4,tiles:[first.tiles[0]],plans:[]}]) {
+    for(const bad of [{...third,revision:5,plans:[]},{...third,revision:5,tiles:[first.tiles[0]],plans:[]}]) {
         let rejected=false;try{sim.replaceDistrict(bad,cat(bad));}catch{rejected=true;}
         need(rejected&&json(sim.snapshot())===json(at),"unsafe replacement accepted");
     }
@@ -122,5 +143,14 @@ export async function runUnitStreaming(source) {
     sim.loadDistrict(both,cat(both));
     for(let i=0;i<100;i++)sim.advance(16666667,forward);
     need(sim.snapshot().feet[0]<=49.7&&sim.snapshot().feet[0]>49.6,"first plan wall missed");
-    return {unitOnly:true,blockedBeforeLoad:true,twoIndependentPlans:true,retiredWithoutReset:true};
+    // A prepared retirement can become unsafe if the player moves meanwhile.
+    sim.loadDistrict({...second,revision:1},cat(second));
+    sim.prepareDistrict({...first,revision:2},cat(first));
+    for(let i=0;i<100;i++)sim.advance(16666667,forward);
+    const moving=json(sim.snapshot());
+    let refused=false;try{sim.validateDistrict(2);}catch{refused=true;}
+    need(refused&&json(sim.snapshot())===moving&&sim.streamStatus().revision===1,"stale readiness accepted");
+    sim.abortDistrict(2);
+    return {unitOnly:true,blockedBeforeLoad:true,twoIndependentPlans:true,retiredWithoutReset:true,
+        stageAbortAndStaleToken:true,revalidatedMovingPlayer:true};
 }

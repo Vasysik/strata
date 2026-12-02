@@ -9,9 +9,17 @@ A10 remains the only composed game; this module is a runtime dependency, not a v
 const sim = await createScenePhysics();
 sim.loadDistrict(window, audit.sourceCatalog);
 const s = sim.advance(ns, input);
-const status = sim.streamStatus(); // { revision, blocked }
-// Only at a synchronous audited renderer-window commit, not a pose write:
-sim.replaceDistrict(nextWindow, nextAudit.sourceCatalog);
+const status = sim.streamStatus(); // { revision, blocked, preparedRevision }
+// Stage the actual inactive GPU buffers first:
+const {generation, audit:nextAudit} = await renderer.prepareScene(renderSpec, {
+  generation:nextWindow.revision, expectedCatalog, signal
+});
+sim.prepareDistrict(nextWindow, nextAudit.sourceCatalog);
+// A10: pause simulation and publish at one synchronous tick boundary.
+sim.validateDistrict(generation); // if rejected, abort both inactive windows
+renderer.commitScene(generation);
+sim.commitDistrict(generation);
+// A03/A05 commit/retire their provider tokens only after both succeeded.
 ```
 
 Window fields: existing worldId, origin, horizontalLimit, verticalLimit, spawn,
@@ -34,17 +42,27 @@ plan_count:u32, repeated existing v1 plan+component+collider+portal section,
 then existing v1 tile section. All little endian. Old packScene/load/AS07 v1
 are retained. Legacy a07_scene_commit accepts v1 only; separate
 a07_district_commit(0 load / 1 replace) accepts v2, reuses Rust staging.
-New a07_district_revision/blocked exports; snapshot shape unchanged.
+New a07_district_revision/blocked and prepare/validate/commit_prepared/abort exports;
+snapshot shape unchanged. One inactive window max in the WASM instance. Stale
+or aborted generations cannot be replayed. A matching commit consumes pending
+state, and checks current player again. Wrong token leaves pending state intact.
 District Scene.plan_hash is ZERO (no fabricated hash); use verified plan catalog.
 
 Replace does not spawn or change position, velocity, camera, stance, fixed tick
 accumulator, yaw/pitch or event FIFO. Reject stale revision, different world,
 frame, epoch, initial anchor or changed overlapping tile hash, removal/addition
 of a plan within 1m horizontal halo, current body intersection, lost current
-coverage or changed grounded support. Failure leaves old scene intact. A10
-must coordinate the actual renderer swap with collision swap on the same thread
-(no simulation ticks on mismatched windows); if either rejects, keep old
-render+physics window. Do not copy CPU hashes as a live GPU receipt.
+coverage or changed grounded support. Failure leaves old scene intact. A10 must coordinate the actual renderer swap with collision swap on the same
+thread, using A02 #38 prepareScene/commitScene/abortScene and A07
+prepareDistrict/validateDistrict/commitDistrict/abortDistrict. Validate A07
+at the commit boundary BEFORE renderer.commitScene; commit A07 immediately
+after the synchronous renderer commit, without yielding or advancing ticks.
+If prepare or validation rejects, abort both inactive windows. If the
+renderer commit fails, abort pending A07 and suspend gameplay until the
+renderer confirms its old active window; never continue on mismatch.
+An unexpected failure after renderer commit is fatal until a coordinated
+reload. No pose setter. Immediate replaceDistrict remains for simple
+single-consumer diagnostics. Do not copy CPU hashes as a live GPU receipt.
 The current frame remains fixed within +/-10km local bounds; rebase is a
 separate future contract. Full plans are retained while near player; fine
 interior subdivision is not implemented. Future plan closure must include
@@ -63,7 +81,10 @@ Regression: exact 004 artifact 15550447795, approved A07 artifact 15551618915,
 prior actual A02 GPU receipt 15554455629. Replay 544 points with actual staged
 subsets of 4 frozen tiles and the frozen building loaded only near the player,
 then unloaded on return. Compare old AS07 packet bytes and actual v1/v2 route
-bytes to approved trace. Native and real Chromium/Firefox use same source.
+bytes against the accepted binary in each JS engine. Native and Node/Chromium
+also match original approved trace byte for byte; cross-engine floating
+coordinates use the existing 0.0001m parity tolerance, all categorical fields
+and tick/checkpoint order exact. Native and real Chromium/Firefox use same source.
 Prior receipt subset is regression provenance, **not** a fresh GPU streaming
 audit. Unit geometry is clearly separate from actual-world acceptance.
 No successor generation until A00/A01/owner agree; multi-building actual data,

@@ -67,7 +67,10 @@ fn main() {
             }
             if next.as_ref().is_some_and(|(at, _)| *at == tick) {
                 let (_, path) = next.take().unwrap();
-                scene.replace_district(read(path)).unwrap();
+                let prepared = scene.prepare_district(read(path)).unwrap();
+                assert_eq!(scene.pose(), Some(pose));
+                scene.validate_district(&prepared).unwrap();
+                scene.commit_district(prepared).unwrap();
                 assert_eq!(scene.pose(), Some(pose));
                 assert_eq!(scene.player().eye(), eye);
                 next = schedule.next();

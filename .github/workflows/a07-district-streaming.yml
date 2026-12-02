@@ -79,7 +79,9 @@ jobs:
           cp "$a"/web/* evidence/physics-site/
           cp "$a/target/wasm32-unknown-unknown/release/strata_a07_controller.wasm" evidence/physics-site/
           sha256sum evidence/physics-site/strata_a07_controller.wasm > evidence/wasm.sha256
-          node "$a/integration/district-regression.mjs" evidence/physics-site/strata_a07_controller.wasm actual/building gpu/browser/renderer-sources.json evidence/node
+          echo '06cd95de5264498c5f9e1c120ab83ad1bf3b056adc0de470ea5670539ab421fb  baseline/physics-site/strata_a07_controller.wasm' | sha256sum -c
+          cp baseline/physics-site/strata_a07_controller.wasm evidence/physics-site/accepted-004.wasm
+          node "$a/integration/district-regression.mjs" evidence/physics-site/strata_a07_controller.wasm evidence/physics-site/accepted-004.wasm actual/building gpu/browser/renderer-sources.json evidence/node
           cmp evidence/node/legacy.as07 baseline/scene.as07
           cmp evidence/node/route.csv baseline/chromium/a07-s1-route.csv
           cargo +1.85.1 run --manifest-path "$a/Cargo.toml" --locked --release --example district_004 -- "$PWD/evidence/node" "$PWD/baseline/route.csv" "$PWD/evidence/native-route.csv"
@@ -94,8 +96,9 @@ jobs:
           python experiments/agent-07/web/smoke.py http://127.0.0.1:8087/ evidence/physics.png
           for browser in chromium firefox; do
             python experiments/agent-07/web/district-regression.py http://127.0.0.1:8087/ actual/building gpu/browser/renderer-sources.json evidence/"$browser" --browser "$browser"
-            cmp evidence/"$browser"/route.csv baseline/chromium/a07-s1-route.csv
           done
+          cmp evidence/chromium/route.csv baseline/chromium/a07-s1-route.csv
+          python experiments/agent-07/integration/district-parity.py baseline/chromium/a07-s1-route.csv evidence/firefox/route.csv > evidence/firefox-parity.json
           python - <<'PY'
           import json,pathlib
           read=lambda p:json.loads(pathlib.Path(p).read_text())

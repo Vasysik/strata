@@ -29,12 +29,14 @@ with sync_playwright() as pw:
           const m=await import('./district-regression.mjs');
           const wasm=await (await fetch('./strata_a07_controller.wasm')).arrayBuffer();
           const unit=await m.runUnitStreaming(wasm);
-          const r=await m.runActualRegression(scene,catalog,route,wasm);
-          return {csv:r.csv,result:{...r.result,unit}};
+          const accepted=await (await fetch('./accepted-004.wasm')).arrayBuffer();
+          const r=await m.runActualRegression(scene,catalog,route,wasm,accepted);
+          return {csv:r.csv,result:{...r.result,unit},timings:r.timings};
         }""",
         data,
     )
     assert not errors, errors
     (args.output / "route.csv").write_text(result["csv"])
     (args.output / "result.json").write_text(json.dumps(result["result"], indent=2) + "\n")
+    (args.output / "timings.json").write_text(json.dumps(result["timings"], indent=2) + "\n")
     browser.close()

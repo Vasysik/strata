@@ -32,6 +32,19 @@ struct Geometry {
     coverage: Coverage,
 }
 
+/// Validated, inactive collision geometry for one pending generation.
+pub struct PreparedDistrict {
+    world_id: Id,
+    frame: Frame,
+    geometry: Geometry,
+}
+
+impl PreparedDistrict {
+    pub fn revision(&self) -> u32 {
+        self.geometry.coverage.revision
+    }
+}
+
 fn chunk(origin: i64, local: f64) -> i64 {
     // Frame conversion already bounds local coordinates and global origin.
     (origin + (local * 100.).floor() as i64).div_euclid(10_000)
@@ -217,6 +230,7 @@ impl DistrictInput {
             },
             yaw: 0,
             pitch: 0,
+            district_latest_revision: coverage.revision,
             district: Some(coverage),
             stream_blocked: false,
         })
@@ -232,25 +246,38 @@ impl Scene {
         self.stream_blocked
     }
 
-    /// Synchronously commit a fully verified new window. Failure leaves all
-    /// previous geometry, pose, input accumulator and observer state intact.
-    pub fn replace_district(&mut self, input: DistrictInput) -> Result<(), Error> {
+    /// Build and validate inactive geometry without moving the player.
+    /// A successfully staged revision cannot be replayed after abort.
+    pub fn prepare_district(&mut self, input: DistrictInput) -> Result<PreparedDistrict, Error> {
+        if input.revision <= self.district_latest_revision {
+            return Err(Error::SourceMismatch);
+        }
+        let world_id = input.world;
+        let frame = input.frame;
+        let prepared = PreparedDistrict {
+            world_id,
+            frame,
+            geometry: input.geometry()?,
+        };
+        self.validate_prepared(&prepared)?;
+        self.district_latest_revision = prepared.revision();
+        Ok(prepared)
+    }
+
+    fn validate_prepared(&self, prepared: &PreparedDistrict) -> Result<(), Error> {
         let old = self.district.as_ref().ok_or(Error::SourceMismatch)?;
-        if input.world != self.world_id
-            || input.frame.origin != self.frame.origin
-            || input.frame.horizontal_limit != self.frame.horizontal_limit
-            || input.frame.vertical_limit != self.frame.vertical_limit
-            || input.final_epoch != old.epoch
-            || input.spawn != old.spawn
-            || input.revision <= old.revision
+        let coverage = &prepared.geometry.coverage;
+        let world = &prepared.geometry.world;
+        if prepared.world_id != self.world_id
+            || prepared.frame.origin != self.frame.origin
+            || prepared.frame.horizontal_limit != self.frame.horizontal_limit
+            || prepared.frame.vertical_limit != self.frame.vertical_limit
+            || coverage.epoch != old.epoch
+            || coverage.spawn != old.spawn
+            || coverage.revision <= old.revision
         {
             return Err(Error::SourceMismatch);
         }
-        let Geometry {
-            world,
-            zones,
-            coverage,
-        } = input.geometry()?;
         let p = self.player.position();
         // An overlapping tile is immutable within this world/epoch.
         if old
@@ -264,17 +291,42 @@ impl Scene {
         if !coverage.covers(self.frame, p, p, HALO)
             || !world.free(p, self.player.height)
             || (self.player.grounded()
-                && self.player.contact_material(&world)
+                && self.player.contact_material(world)
                     != self.player.contact_material(&self.world))
         {
             return Err(Error::Bounds);
         }
+        Ok(())
+    }
+
+    /// Check at the shared renderer/physics commit boundary, without mutation.
+    pub fn validate_district(&self, prepared: &PreparedDistrict) -> Result<(), Error> {
+        if prepared.revision() != self.district_latest_revision {
+            return Err(Error::SourceMismatch);
+        }
+        self.validate_prepared(prepared)
+    }
+
+    /// Commit only at a simulation boundary, revalidating the current body.
+    /// The caller can discard a prepared value to abort. No pose writes.
+    pub fn commit_district(&mut self, prepared: PreparedDistrict) -> Result<(), Error> {
+        self.validate_district(&prepared)?;
+        let Geometry {
+            world,
+            zones,
+            coverage,
+        } = prepared.geometry;
         self.tile_hashes = coverage.tile_hashes();
         self.world = world;
         self.observer.zones = zones;
         self.district = Some(coverage);
         self.stream_blocked = false;
         Ok(())
+    }
+
+    pub fn replace_district(&mut self, input: DistrictInput) -> Result<(), Error> {
+        let prepared = self.prepare_district(input)?;
+        self.commit_district(prepared)
     }
 
     pub(super) fn advance_district(
@@ -470,6 +522,33 @@ mod tests {
         assert!(s.replace_district(bad).is_err());
         assert_eq!(s.district_revision(), Some(1));
         assert_eq!(s.pose(), before);
+    }
+
+    #[test]
+    fn staged_window_revalidates_current_player_before_commit() {
+        let mut s = window(1, true).build().unwrap();
+        let initial = s.pose();
+        let staged = s.prepare_district(window(2, false)).unwrap();
+        assert_eq!(s.pose(), initial);
+        assert_eq!(s.district_revision(), Some(1));
+        let forward = Input {
+            x: 1.,
+            sprint: true,
+            ..Input::default()
+        };
+        for _ in 0..100 {
+            assert!(s.advance(16_666_667, forward, true, [0, 0], false));
+        }
+        assert!(s.player().position().0 > 100.);
+        let before = s.pose();
+        assert!(s.commit_district(staged).is_err());
+        assert_eq!(s.pose(), before);
+        assert_eq!(s.district_revision(), Some(1));
+        assert!(s.prepare_district(window(2, true)).is_err());
+        let next = s.prepare_district(window(3, true)).unwrap();
+        s.commit_district(next).unwrap();
+        assert_eq!(s.pose(), before);
+        assert_eq!(s.district_revision(), Some(3));
     }
 
     #[test]

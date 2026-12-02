@@ -86,13 +86,16 @@ export function packScene(s, renderer) {
 
 // The renderer must provide a complete actual audit catalog for the window.
 export function packDistrict(s, renderer) {
-    if (s.worldId !== renderer.worldId || !Array.isArray(s.plans) ||
-        !Array.isArray(s.tiles) || !Array.isArray(renderer.planHashes)) throw Error("A07 district sources");
+    const auditedPlans = renderer.planHashes ?? (typeof renderer.planHash==="string"?[renderer.planHash]:null);
+    if (s.worldId !== renderer.worldId || !Array.isArray(s.plans) || s.plans.length>64 ||
+        !Array.isArray(s.tiles) || s.tiles.length>64 || !Array.isArray(auditedPlans) ||
+        auditedPlans.length>64 || !renderer.tileHashes || Object.keys(renderer.tileHashes).length>64)
+        throw Error("A07 district sources");
     const planHashes = s.plans.map(x => x.plan.sourceHash);
     const tileKeys = s.tiles.map(t => t.chunk.map(x => BigInt(x).toString()).join(","));
     const exact = (a,b) => new Set(a).size === a.length && new Set(b).size === b.length &&
         a.length === b.length && [...a].sort().every((v,i) => v === [...b].sort()[i]);
-    if (!exact(planHashes,renderer.planHashes) || !exact(tileKeys,Object.keys(renderer.tileHashes)))
+    if (!exact(planHashes,auditedPlans) || !exact(tileKeys,Object.keys(renderer.tileHashes)))
         throw Error("A07 district source set mismatch");
     if (s.plans.reduce((n,x)=>n+x.plan.components.length,0)>65536 ||
         s.plans.reduce((n,x)=>n+x.plan.portals.length,0)>8192) throw Error("A07 district aggregate limit");
@@ -146,8 +149,28 @@ export async function createScenePhysics(source = new URL("./strata_a07_controll
     return {
         loadDistrict(s,renderer) { return district(s,renderer,false); },
         replaceDistrict(s,renderer) { return district(s,renderer,true); },
+        prepareDistrict(s,renderer) {
+            if (!w.a07_district_prepare) throw Error("A07 staged district ABI unavailable");
+            upload(packDistrict(s,renderer));
+            check(w.a07_district_prepare(),"prepare district");
+            return {revision:w.a07_district_prepared_revision()};
+        },
+        validateDistrict(revision) {
+            if (!Number.isInteger(revision)||revision<1||revision>4294967295) throw Error("A07 invalid revision");
+            check(w.a07_district_validate_prepared(revision),"validate district");
+        },
+        commitDistrict(revision) {
+            if (!Number.isInteger(revision)||revision<1||revision>4294967295) throw Error("A07 invalid revision");
+            check(w.a07_district_commit_prepared(revision),"commit district");
+            return snapshot();
+        },
+        abortDistrict(revision) {
+            if (!Number.isInteger(revision)||revision<1||revision>4294967295) throw Error("A07 invalid revision");
+            check(w.a07_district_abort(revision),"abort district");
+        },
         streamStatus() {
-            return {revision:w.a07_district_revision?.()??0,blocked:Boolean(w.a07_district_blocked?.())};
+            return {revision:w.a07_district_revision?.()??0,blocked:Boolean(w.a07_district_blocked?.()),
+                preparedRevision:w.a07_district_prepared_revision?.()??0};
         },
         load(s, renderer) {
             const packet = packScene(s, renderer);
