@@ -72,11 +72,15 @@ with sync_playwright() as pw:
         page.locator("#play").click()
         page.wait_for_function("STRATA_S1_QA().playing")
         def go(axis,target,tol=9):
-            for attempt in range(6):
+            for attempt in range(12):
                 current=snap()["feet"][axis]
                 if abs(current-target)<=tol:return
                 pos=target>current
                 key=(("a" if pos else "d") if axis==0 else ("w" if pos else "s"))
+                if abs(current-target)<45:
+                    page.keyboard.press(key,delay=18)
+                    page.wait_for_timeout(35)
+                    continue
                 sign=">=" if pos else "<="
                 page.keyboard.down(key)
                 try:page.wait_for_function(f"STRATA_S1_QA().feet?.[{axis}] {sign} {target+(-4 if pos else 4)}",timeout=12000)
