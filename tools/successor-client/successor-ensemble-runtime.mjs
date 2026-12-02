@@ -40,10 +40,10 @@ export async function makeEnsembleEntry({pins,pageURL=location.href,fetchAsset=f
     return null;
    },
    inTransferRange(from,to,x){
-    if(from===-11&&to===-10)return x>=-997&&x<=-970.5;
-    if(from===-10&&to===-11)return x<=-998.25&&x>=-999.65;
-    if(from===-10&&to===-9)return x>=-897&&x<=-880.5;
-    if(from===-9&&to===-10)return x<=-898.25&&x>=-899.65;
+    if(from===-11&&to===-10)return x>=-997&&x<=-970;
+    if(from===-10&&to===-11)return x<=-998.25&&x>=-1000;
+    if(from===-10&&to===-9)return x>=-897&&x<=-880;
+    if(from===-9&&to===-10)return x<=-898.25&&x>=-900;
     return false;
    },
    stage:ENSEMBLE_STAGE,prefix:'a07_ensemble_',startWest:entry.west,spawnCm:entry.spawnCm,initialYaw:entry.yaw,
