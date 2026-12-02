@@ -98,13 +98,26 @@ def browser_gate(url,track,out,exe):
                 page.wait_for_timeout(160);after=view('after-W')
                 control,travel=diff(idle_a,before),diff(before,after)
                 need(travel>max(.35,control*1.35),f'no image response above idle: idle={control} W={travel}')
-                need(not errors and not badreq and not foreign and all(200<=s<400 for _,s,_ in resp),'browser requests/errors')
+                # The game's source readers call ReadableStream.cancel() in finally after
+                # validating a bounded body. Chromium may report net::ERR_ABORTED after
+                # its HTTP 200 response. Never allow an unserved path, other error,
+                # external URL, wasm/module failure, or an endpoint without a hash proof.
+                known=set(RETAINED)|(set(ADDED) if track=='agw2' else set())
+                def completed_json(u,error):
+                    path=urlsplit(u).path; role=path.removeprefix('/successor-input/')
+                    return (error=='net::ERR_ABORTED' and u==origin+path and path.startswith('/successor-input/')
+                        and (role in known or re.fullmatch(r'agc3/[0-9a-f]{64}\.json',role)) and
+                        any(p==path and status==200 and typ.split(';')[0]=='application/json' for p,status,typ in resp))
+                unexpected=[(u,e) for u,e in badreq if not completed_json(u,e)]
+                need(not errors and not unexpected and not foreign and all(200<=s<400 for _,s,_ in resp),
+                     'browser requests/errors: '+repr([errors,unexpected,foreign,[x for x in resp if x[1]>=400]]))
                 need(any(p==wasmpath and s==200 and m.split(';')[0]=='application/wasm' for p,s,m in resp),'wrong WASM in actual game')
                 expected_seen=set(RETAINED)| (set(ADDED) if track=='agw2' else set())
                 seen={p.removeprefix('/successor-input/') for p,s,_ in resp if p.startswith('/successor-input/') and s==200}
                 # Some roles are lazy. Their independent HTTP preflight comes next.
                 return {'ordinaryURL':page.url,'objective':page.locator('#objective').text_content(),'W_MAE':travel,
-                        'idle_MAE':control,'coldRequestedRoles':sorted(expected_seen&seen),'browser':browser.version}
+                        'idle_MAE':control,'coldRequestedRoles':sorted(expected_seen&seen),'post200CancelledJSON':[urlsplit(u).path for u,_ in badreq],
+                        'browser':browser.version}
             finally:
                 (out/'browser.json').write_text(json.dumps(dict(responses=resp,pageErrors=errors,external=foreign,
                     failed=badreq),indent=2),encoding='utf-8')
@@ -158,8 +171,8 @@ def line_endings(root,track):
             results[label]='accepted' if accepted else 'refused'
     return {'native':newline.hex(),'cases':results}
 
-def missing_source(root,out):
-    src=root/'unified'/'source'/'source47.zip'
+def missing_source(root,out,relative):
+    src=root/'unified'/relative
     need(src.is_file(),'expected required source missing before negative test')
     dst=src.with_name('withheld-by-test-'+secrets.token_hex(4))
     src.rename(dst)
@@ -168,9 +181,9 @@ def missing_source(root,out):
         # input, exit with failure and emit no playable link or fallback scenario.
         r=subprocess.run([sys.executable,'START.py'],cwd=root,env=ENV,capture_output=True,timeout=35)
         msg=(r.stderr+r.stdout).decode('utf-8','replace')
-        (out/'missing-source.log').write_text(msg,encoding='utf-8')
-        need(r.returncode!=0 and 'source/source47.zip' in msg and b'http://127.0.0.1' not in r.stdout,'missing source did not fail closed')
-        return {'source':'source/source47.zip','exit':r.returncode,'publicURLs':0}
+        (out/('missing-'+src.name+'.log')).write_text(msg,encoding='utf-8')
+        need(r.returncode!=0 and relative in msg and b'http://127.0.0.1' not in r.stdout,'missing source did not fail closed')
+        return {'source':relative,'exit':r.returncode,'publicURLs':0}
     finally: dst.rename(src)
 
 def main():
@@ -190,13 +203,20 @@ def main():
                 names=z.namelist()
                 need(len(names)==len(set(names)) and all((p:=PurePosixPath(n)).parts[0]==top and
                     '..' not in p.parts and '\\' not in n and ':' not in n for n in names),'archive layout')
+                prefix=top+'/unified/player/successor-input/'
+                saved={n.removeprefix(prefix) for n in names if n.startswith(prefix)}
+                need(not any(n in RETAINED or n in ADDED or n.startswith('agc3/') and n.endswith('.json') for n in saved),
+                     'generated geometry was baked into player payload')
                 z.extractall(where)
             root=where/top
             with launcher(root,out) as url:
                 rep['browser']=browser_gate(url,a.track,out,a.chromium)
                 rep['endpoints']=inventory(url,a.track)
+                need(all(path.removeprefix('/successor-input/') in rep['endpoints'] for path in rep['browser']['post200CancelledJSON']),
+                     'cancelled source outside independent exact-byte preflight')
             rep['lineEndings']=line_endings(root,a.track)
-            rep['missingSource']=missing_source(root,out)
+            rep['missingSource']=[missing_source(root,out,n) for n in
+                ('source/source47.zip','source/historic/export_dev_historic_houses.py')]
             rep['result']='PASS'
     except Exception:
         rep['failure']=traceback.format_exc()
