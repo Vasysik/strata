@@ -1,6 +1,7 @@
 // Actual A02 projection for source-pinned AGC2 near windows.
 import {verifyClusterWindow} from '../successor-agc2-source.mjs';
 import {PILOT_CONTEXT,PILOT_WORLD,PILOT_TERRAIN_BODY,exterior,materialPage,expectedPilotGpu} from './successor-prism-render.mjs';
+import {weatherPage} from './successor-agc2-weather.mjs';
 export const AGC2_RENDER='DEV-PRISM-CLUSTER-v2';
 const need=(v,m)=>{if(!v)throw Error(m);};
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -11,7 +12,8 @@ export function clusterCatalog({tiles,buildings}){
 }
 export async function projectClusterPrism(w,spec,projectTerrain){
  const {manifest,tiles,buildings}=await verifyClusterWindow(spec.successorCluster);
- const base=await materialPage(PILOT_TERRAIN_BODY);
+ const weather=!(typeof location!=='undefined'&&new URLSearchParams(location.search).get('qa')==='1'&&new URLSearchParams(location.search).get('weather')==='baseline');
+ const base=await (weather?weatherPage(PILOT_TERRAIN_BODY):materialPage(PILOT_TERRAIN_BODY));
  const terrainAtlas={...base,worldId:PILOT_WORLD,terrainWorldId:PILOT_WORLD,scope:'terrain-v1',
   sourceHashes:[],provenanceSha256:PILOT_TERRAIN_BODY};
  const ground=await projectTerrain(w,{worldId:PILOT_WORLD,manifest,records:tiles,atlas:terrainAtlas});
@@ -20,7 +22,7 @@ export async function projectClusterPrism(w,spec,projectTerrain){
  let size=ground.verts.length;
  for(const {parcel,sourceHash,model} of buildings){
   const {data,origin,min,max}=exterior(model);
-  pages.push(await materialPage(sourceHash));
+  pages.push(await (weather?weatherPage(sourceHash,model.decision):materialPage(sourceHash)));
   ranges.push({slot:ranges.length,first:size/7,count:data.length/7,origin,min,max,kind:'successor-exterior',
    sourceHash,parcel,near:true,materialPage:pages.length,domain:AGC2_RENDER});
   pieces.push(data);size+=data.length;
@@ -29,7 +31,7 @@ export async function projectClusterPrism(w,spec,projectTerrain){
  const verts=new Float32Array(size);let off=0;
  for(const p of pieces){verts.set(p,off);off+=p.length;}
  return {manifest:{...ground.manifest,worldId:PILOT_CONTEXT,contextId:PILOT_CONTEXT,terrainWorldId:PILOT_WORLD,
-  domain:AGC2_RENDER,canonicalWorld:false},verts,chunks:ranges,atlas:{...ground.atlas,pages},
+  domain:AGC2_RENDER,canonicalWorld:false,weatherArt:weather},verts,chunks:ranges,atlas:{...ground.atlas,pages},
   sourceHashes:[...tiles.map(p=>p.sourceHash),...buildings.map(p=>p.sourceHash)]};
 }
 export function verifyClusterGpuAudit(a,expected,catalog){
