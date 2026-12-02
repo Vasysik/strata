@@ -12,7 +12,7 @@ const provider={
 };
 const stream=createHorizonStream(renderer,provider);
 stream.update([0,0,0]);await sleep(2);stream.update([-1,0,0]);stream.update([10000,0,0]);assert.equal(stream.stats().generation,1);stream.update([12000,0,0]);
-for(let i=0;i<100&&!stream.stats().settled;i++)await sleep(5);
+await stream.settle();
 assert.deepEqual(await stream.audit(),["b","c"]);assert.equal(peak,1);assert.ok(stream.stats().cancelled>=1);
 stream.update([9999,0,0]);assert.equal(stream.stats().generation,2);
 stream.update([22000,0,0]);for(let i=0;i<100&&!stream.stats().settled;i++)await sleep(5);

@@ -2,12 +2,17 @@
 // and actual A05 exterior records; no generation, physics or camera mutation.
 export function createHorizonStream(renderer,provider){
  const desired=new Map(),resident=new Set(),failed=new Map();
- let closed=false,pending=null,center=null,loads=0,evictions=0,cancelled=0,generation=0;
+ let closed=false,pending=null,center=null,loads=0,evictions=0,cancelled=0,generation=0,playing=false,waiters=[];
  const need=(v,m)=>{if(!v)throw Error(m);};
+ function settleWaiters(){
+  if(!closed&&(pending||resident.size+failed.size!==desired.size))return;
+  const list=waiters;waiters=[];
+  for(const w of list){if(closed||failed.size)w.reject(Error(closed?"Visual horizon closed":"Visual horizon failed: "+[...failed.values()][0]));else w.resolve(stats());}
+ }
  function pump(){
   if(closed||pending)return;
   const candidate=[...desired.values()].find(c=>!resident.has(c.key)&&!failed.has(c.key));
-  if(!candidate)return;
+  if(!candidate){settleWaiters();return;}
   const controller=new AbortController(),job={candidate,controller};pending=job;
   Promise.resolve().then(async()=>{
    const data=await provider.load(candidate,controller.signal);
@@ -17,7 +22,7 @@ export function createHorizonStream(renderer,provider){
    if(closed||!desired.has(candidate.key)){renderer.evictVisual(candidate.key);cancelled++;return;}
    resident.add(candidate.key);loads++;
   }).catch(e=>{if(controller.signal.aborted||closed)cancelled++;else failed.set(candidate.key,String(e));})
-  .finally(()=>{if(pending===job)pending=null;if(!closed)setTimeout(pump,0);});
+  .finally(()=>{if(pending===job)pending=null;settleWaiters();if(!closed)setTimeout(pump,playing?24:0);});
  }
  function update(eyeCm){
   if(closed)return;
@@ -38,5 +43,5 @@ export function createHorizonStream(renderer,provider){
   pump();
  }
  const stats=()=>({generation,center:center?.slice()??null,desired:desired.size,resident:resident.size,pending:pending?1:0,settled:!pending&&resident.size+failed.size===desired.size,loads,evictions,cancelled,failures:Object.fromEntries(failed),gpu:renderer.visualStats()});
- return {update,stats,async audit(){need(!pending&&resident.size===desired.size&&!failed.size,"Visual horizon incomplete");return renderer.auditVisual();},close(){closed=true;pending?.controller.abort();for(const key of resident)renderer.evictVisual(key);resident.clear();desired.clear();}};
+ return {update,stats,setPlaying(v){playing=!!v;},settle(){return new Promise((resolve,reject)=>{waiters.push({resolve,reject});settleWaiters();});},async audit(){need(!pending&&resident.size===desired.size&&!failed.size,"Visual horizon incomplete");return renderer.auditVisual();},close(){closed=true;pending?.controller.abort();for(const key of resident)renderer.evictVisual(key);resident.clear();desired.clear();settleWaiters();}};
 }

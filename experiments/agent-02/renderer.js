@@ -228,7 +228,7 @@ function webgl(){
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
    }
    if(gl.getError()!==gl.NO_ERROR||gl.isContextLost())throw Error("Visual texture allocation failed");
-   item={key,pair,refs:1,row:page.row};visualTextures.set(key,item);return item;
+   item={key,pair,refs:1,row:page.row,proof:null};visualTextures.set(key,item);return item;
   }catch(e){deletePair(pair);throw e;}finally{bindTextures(textures);}
  }
  function releaseVisualTexture(item){if(--item.refs===0){deletePair(item.pair);visualTextures.delete(item.key);}}
@@ -243,6 +243,12 @@ function webgl(){
   finally{gl.bindVertexArray(batch.vao);bindTextures(textures);}
  }
  function releaseVisual(resource){gl.deleteBuffer(resource.batch.buf);gl.deleteVertexArray(resource.batch.vao);releaseVisualTexture(resource.texture);}
+ async function waitVisualUpload(signal){
+  const sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(!sync)throw Error("Visual GPU fence failed");gl.flush();
+  const start=performance.now();
+  try{for(;;){signal?.throwIfAborted();if(gl.isContextLost())throw Error("Visual GPU context lost");const s=gl.clientWaitSync(sync,0,0);if(s===gl.ALREADY_SIGNALED||s===gl.CONDITION_SATISFIED)return;if(s===gl.WAIT_FAILED||performance.now()-start>15000)throw Error("Visual GPU fence failed");await new Promise(r=>setTimeout(r,4));}}
+  finally{gl.deleteSync(sync);}
+ }
  function draw(m,b=null){
   gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   if(b){
@@ -278,13 +284,14 @@ function webgl(){
  const lost=e=>{e.preventDefault();fail("WebGL2 context lost; recreate renderer");};
  canvas.addEventListener("webglcontextlost",lost);
  // Explicit actual WebGL2 readback, not a scene-level self-declared hash.
- function readback(stage=null){
+ function readback(stage=null,skipTextures=false){
   if(!(stage?.atlas??atlas))throw Error("GPU audit requires an external scene");
   const data=new Uint8Array(stage?.bytes??verts.byteLength);
   const oldBuffer=gl.getParameter(gl.ARRAY_BUFFER_BINDING);
   gl.bindBuffer(gl.ARRAY_BUFFER,(stage?.batch??batch).buf);
   gl.getBufferSubData(gl.ARRAY_BUFFER,0,data);
   gl.bindBuffer(gl.ARRAY_BUFFER,oldBuffer);
+  if(skipTextures){if(gl.getError()!==gl.NO_ERROR)throw Error("Visual GPU vertex readback failed");return {data};}
   const old=gl.getParameter(gl.FRAMEBUFFER_BINDING), fbo=gl.createFramebuffer();
   const raw=[];
   try{
@@ -300,7 +307,7 @@ function webgl(){
   }finally{gl.bindFramebuffer(gl.FRAMEBUFFER,old);gl.deleteFramebuffer(fbo);}
   return {data,albedo:raw[0],roughness:raw[1],pages:Array.from({length:raw.length/2-1},(_,i)=>({albedo:raw[2+i*2],roughness:raw[3+i*2]}))};
  }
- return {name:"WebGL2",draw,replace,prepare,commit,abort:release,readback,uploadVisual,releaseVisual,visualTextureBytes,visualAdditionalBytes,resize(){},dispose(){canvas.removeEventListener("webglcontextlost",lost);activePages.forEach(deletePair);gl.deleteBuffer(batch.buf);gl.deleteVertexArray(batch.vao);gl.deleteProgram(prog);}};
+ return {name:"WebGL2",draw,replace,prepare,commit,abort:release,readback,uploadVisual,releaseVisual,waitVisualUpload,visualTextureBytes,visualAdditionalBytes,resize(){},dispose(){canvas.removeEventListener("webglcontextlost",lost);activePages.forEach(deletePair);gl.deleteBuffer(batch.buf);gl.deleteVertexArray(batch.vao);gl.deleteProgram(prog);}};
 }
 async function webgpu(){
  if(atlas?.pages?.length||manifest?.domain||horizonEnabled)throw Error("Development/multi-page GPU rendering requires WebGL2");
@@ -608,7 +615,12 @@ const install=next=>{
 async function verifyVisualReadback(projection,gpu,expected,raw){
  const proof=[];
  const v=new Uint8Array(projection.verts.buffer);
- if(await sha(raw.data)!==await sha(v)||await sha(raw.albedo)!==gpu.atlas.albedoSha256||await sha(raw.roughness)!==gpu.atlas.roughnessSha256)throw Error("Visual GPU bytes differ");
+ if(await sha(raw.data)!==await sha(v))throw Error("Visual GPU vertex bytes differ");
+ // The same exact GL texture object may serve many terrain buffers. A
+ // cached proof comes only from actual readPixels of that object, never CPU.
+ const pageProof=raw.albedo?{albedo:await sha(raw.albedo),roughness:await sha(raw.roughness)}:gpu.texture.proof;
+ if(!pageProof||pageProof.albedo!==gpu.atlas.albedoSha256||pageProof.roughness!==gpu.atlas.roughnessSha256)throw Error("Visual GPU texture bytes differ");
+ gpu.texture.proof=pageProof;
  const by=new Map(expected.map(x=>[x.hash,x]));
  for(const c of projection.chunks){
   const hash=await sha(raw.data.subarray(c.first*28,(c.first+c.count)*28));
@@ -642,7 +654,8 @@ const api={
    const page=projection.atlas.pages?.[0]??projection.atlas;
    if((projection.atlas.pages?.length??0)>1||visual.size>=VISUAL_COUNT||visualBytes+target.visualTextureBytes()+target.visualAdditionalBytes(page)+projection.verts.byteLength>VISUAL_LIMIT)throw Error("Visual residency budget");
    gpu=target.uploadVisual(projection,page);
-   const proof=await verifyVisualReadback(projection,gpu,expected,target.readback(gpu));guard();
+   await target.waitVisualUpload(signal);guard();
+   const proof=await verifyVisualReadback(projection,gpu,expected,target.readback(gpu,!!gpu.texture.proof));guard();
    const resident={gpu,chunks:projection.chunks,proof,meshBytes:projection.verts.byteLength,atlasSha256:[page.albedoSha256,page.roughnessSha256]};
    visual.set(key,resident);visualBytes+=resident.meshBytes;visualLoads++;gpu=null;
    visualPeakBytes=Math.max(visualPeakBytes,visualBytes+target.visualTextureBytes());cachedDraws=null;
@@ -657,16 +670,17 @@ const api={
  // Readback the live visual resources, with their own noncanonical catalogue.
  async auditVisual(){
   if(!horizonEnabled||!backend?.readback||disposed)throw Error("Visual audit unavailable");
-  const target=backend,rows=[...visual.entries()],out=[];
+  const target=backend,rows=[...visual.entries()],out=[],textureProofs=new Map();
   for(const [key,r] of rows){
-   const raw=target.readback(r.gpu);
-   if(await sha(raw.albedo)!==r.atlasSha256[0]||await sha(raw.roughness)!==r.atlasSha256[1])throw Error("Resident visual texture changed");
+   const tex=r.gpu.texture,prior=textureProofs.get(tex),raw=target.readback(r.gpu,!!prior);
+   const proof=prior??[await sha(raw.albedo),await sha(raw.roughness)];textureProofs.set(tex,proof);
+   if(proof[0]!==r.atlasSha256[0]||proof[1]!==r.atlasSha256[1])throw Error("Resident visual texture changed");
    for(const [i,c] of r.chunks.entries())if(await sha(raw.data.subarray(c.first*28,(c.first+c.count)*28))!==r.proof[i].sha256)throw Error("Resident visual range changed");
    if(visual.get(key)!==r||target!==backend)throw Error("Stale visual audit");
    out.push({key,ranges:structuredClone(r.proof),atlasSha256:r.atlasSha256.slice()});
   }
   if(rows.length!==visual.size)throw Error("Stale visual audit");
-  return {domain:"DEV-CITY-v1-visual-only",contextId:manifest.contextId,terrainWorldId:manifest.terrainWorldId,...visualStats(),resources:out};
+  return {domain:"DEV-CITY-v1-visual-only",contextId:manifest.contextId,terrainWorldId:manifest.terrainWorldId,...visualStats(),actualTextureReadbacks:textureProofs.size,resources:out};
  },
  async auditGpu(){
   if(fixture||disposed||updating||!state.ready||!backend?.readback)throw Error("Actual GPU audit unavailable on this backend");
