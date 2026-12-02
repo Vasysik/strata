@@ -2,6 +2,8 @@
 #[allow(dead_code)]
 #[path = "../../strata-history/src/organic.rs"]
 mod organic;
+#[path = "hq_economy.rs"]
+mod economy;
 use organic::{Ground, Mode, Planner, Point, Town, Window};
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -91,53 +93,65 @@ fn round_route(tile:&MapTile,path:&[Point],grade:u64)->Result<(Vec<Point>,usize)
 }
 fn main()->Result<(),String>{
     let args:Vec<_>=env::args().skip(1).collect();
-    if args.len()!=2{return Err("usage: hq_metro OUT_DIR forward|reverse".into())}
+    if args.len()!=5{return Err("usage: hq_metro OUT_DIR forward|reverse RX RZ economy|stress".into())}
     let reverse=match args[1].as_str(){"forward"=>false,"reverse"=>true,_=>return Err("order".into())};
     let out=Path::new(&args[0]);fs::create_dir_all(out).map_err(|e|e.to_string())?;
     let nature=Nature::new(SEED);
-    // Fixed seed; choose settlement location by the actual terrain, not by regenerating seeds.
-    let mut choices=Vec::new();
-    for (rx,rz) in [(-1,0),(0,0),(15,-1),(16,-1)]{
-        let tile=nature.map(rx,rz,0).map_err(|e|format!("{e:?}"))?;
-        let origin=(i64::from(rx)*REGION,i64::from(rz)*REGION);
-        let mut anchors=Vec::new();
-        for (i,(dx,dz)) in [(0,0),(1,0),(0,1),(1,1)].into_iter().enumerate(){
-            let center=(origin.0+dx*200_000+100_000,origin.1+dz*200_000+100_000);
-            if let Some(p)=site(&tile,center)?{
-                let g=ground(&tile,p)?;
-                anchors.push((i,dx,dz,p,g.suitability));
-            }
-        }
-        let score=(anchors.len(),anchors.iter().map(|a|u32::from(a.4)).sum::<u32>());
-        choices.push((score,rx,rz,tile,anchors));
-    }
-    choices.sort_by_key(|v|(std::cmp::Reverse(v.0),v.1,v.2));
-    let (_,rx,rz,tile,anchors)=choices.remove(0);
-    if anchors.is_empty(){return Err("no suitable settlement sites under actual hydrology".into())}
+    let rx:i32=args[2].parse().map_err(|_|"rx")?;
+    let rz:i32=args[3].parse().map_err(|_|"rz")?;
+    let stress=match args[4].as_str(){"stress"=>true,"economy"=>false,_=>return Err("demand mode".into())};
+    let tile=nature.map(rx,rz,0).map_err(|e|format!("{e:?}"))?;
     let origin=(i64::from(rx)*REGION,i64::from(rz)*REGION);
+    let mut anchors=Vec::new();
+    let mut forecasts=Vec::new();
+    for (i,(dx,dz)) in [(0,0),(1,0),(0,1),(1,1)].into_iter().enumerate(){
+        let forecast=economy::forecast(&tile,dx as usize,dz as usize);
+        forecasts.push(forecast);
+        let Some(targets)=(if stress {Some(DEMAND)} else {forecast.map(|f|f.targets)})else{continue};
+        let center=(origin.0+dx*200_000+100_000,origin.1+dz*200_000+100_000);
+        if let Some(p)=site(&tile,center)?{
+            anchors.push((i,dx,dz,p,targets));
+        }
+    }
+    // Same planning context for every coordinate; source tile digest is a
+    // separate receipt. The stress scenario has its own identity.
     let mut bytes=nature.context().to_vec();
-    bytes.extend_from_slice(&tile.bytes());
+    let mode:&[u8]=if stress {b"stress-v1"} else {b"economy-v1"};
+    bytes.extend_from_slice(mode);
     for x in DEMAND{bytes.extend_from_slice(&x.to_le_bytes());}
     bytes.extend_from_slice(include_bytes!("hq_metro.rs"));
+    bytes.extend_from_slice(include_bytes!("hq_economy.rs"));
     bytes.extend_from_slice(include_bytes!("../../strata-history/src/organic.rs"));
     bytes.extend_from_slice(include_bytes!("../src/successor.rs"));
     bytes.extend_from_slice(include_bytes!("../src/successor/water.rs"));
     let ctx=commitment(&bytes);
+    let peak_demand:u32=anchors.iter().map(|a|a.4[5]).sum();
     let mut planner=Planner::new(|p|ground(&tile,p));
     let mut districts=Vec::new();
     let mut indices:Vec<_>=(0..anchors.len()).collect();if reverse{indices.reverse();}
     for i in indices{
-        let (id,dx,dz,anchor,_)=anchors[i];
+        let (id,dx,dz,anchor,targets)=anchors[i];
         let base=(origin.0+dx*200_000,origin.1+dz*200_000);
         // 50m boundary setback leaves room for lots outside the street centerline window.
         let w=Window{min:(base.0+5000,base.1+5000),max:(base.0+195_000,base.1+195_000),step:2500};
-        let town=Town{id:id as u8,anchor,population_targets:DEMAND};
+        let town=Town{id:id as u8,anchor,population_targets:targets};
         let bearing=(if dx==0{1}else{-1},if dz==0{1}else{-1});
         districts.push(planner.district(ctx,town,w,bearing)?);
     }
     districts.sort_by_key(|d|d.town.id);
     let mut tsv=String::new();
-    writeln!(tsv,"H\t{}\t{}\t{rx}\t{rz}\t80000\tSCENARIO_NOT_CANONICAL",hex(&nature.context()),hex(&ctx)).unwrap();
+    writeln!(tsv,"H\t{}\t{}\t{rx}\t{rz}\t{peak_demand}\tSCENARIO_NOT_CANONICAL\t{}\t{}",hex(&nature.context()),hex(&ctx),args[4],hex(&commitment(&tile.bytes()))).unwrap();
+    for side in 0..4 {
+        if let Some(p)=economy::edge_gate(&tile,side){writeln!(tsv,"G\t{side}\t{}",points(&[p])).unwrap();}
+    }
+    for (id,forecast) in forecasts.iter().enumerate(){
+        if let Some(f)=forecast{
+            writeln!(tsv,"C\t{id}\t{}\t{}\t{}\t{}\t{}",f.dry,f.fertile,f.ore_cells,f.stone_cells,f.wet).unwrap();
+            for (epoch,e) in f.eras.iter().enumerate(){
+                writeln!(tsv,"E\t{id}\t{epoch}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",e.food_support,e.farm_jobs,e.extraction_jobs,e.service_jobs,e.extracted,e.ore_remaining,e.unconstrained_people,e.demand).unwrap();
+            }
+        }
+    }
     let mut lots=0usize;let mut streets=0usize;let mut housed=0u32;let mut diagonal=0usize;
     for d in &districts{
         let id=d.town.id;
@@ -181,6 +195,6 @@ fn main()->Result<(),String>{
     fs::write(out.join("metro.tsv"),tsv).map_err(|e|e.to_string())?;
     fs::write(out.join("nature.bin"),tile.bytes()).map_err(|e|e.to_string())?;
     fs::write(out.join("water.json"),water.json()).map_err(|e|e.to_string())?;
-    println!("Actual planning export: {lots} lots, {streets} streets, housed {housed}/80000, {diagonal} diagonal streets, {curve_count} checked curved bends. Not buildings or an accepted game.");
+    println!("Actual planning export: {lots} lots, {streets} streets, housed {housed}/{peak_demand}, {diagonal} diagonal streets, {curve_count} checked curved bends. Not buildings or an accepted game.");
     Ok(())
 }
