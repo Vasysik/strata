@@ -18,7 +18,7 @@ def run(args):
         opts=({"args":["--no-sandbox","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]}
               if args.browser=="chromium" else {"headless":False,"firefox_user_prefs":{"webgl.force-enabled":True}})
         browser=getattr(pw,args.browser).launch(**opts)
-        results={}
+        results={};failed={}
         try:
             for name in ("core","tower","civic"):
                 context=browser.new_context(viewport={"width":1280,"height":800})
@@ -106,6 +106,10 @@ def run(args):
                     results[name]={"before":before,"after":after,"distanceM":math.dist(before["feet"],after["feet"])/100,
                         "riseCm":after["feet"][1]-before["feet"][1],"passed":True}
                     save("result",results[name])
+                except Exception as e:
+                    import traceback
+                    failed[name]=traceback.format_exc()
+                    print(f"FAIL AGC3 real browser {name}: {e}",flush=True)
                 finally:
                     save("requests",requests);save("errors",{"pageErrors":errors,"badResponses":bad})
                     if name not in results:
@@ -114,8 +118,9 @@ def run(args):
                         except Exception:pass
                     context.close()
         finally:
-            (out/"run.json").write_text(json.dumps({"browser":args.browser,"approaches":results},indent=2))
+            (out/"run.json").write_text(json.dumps({"browser":args.browser,"approaches":results,"failed":failed},indent=2))
             browser.close()
+    assert not failed,repr(failed)
     print("PASS real browser AGC3 paired window crossing and typed civic/tower street ascents",args.browser)
 
 if __name__=="__main__":
