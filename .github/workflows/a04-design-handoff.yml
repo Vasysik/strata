@@ -32,7 +32,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for pair in '15557725673 city' '15556991807 support'; do
+          for pair in '15557725673 city' '15556991807 support' '15558111452 engineering'; do
             read -r id name <<< "$pair"
             curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/vnd.github+json' "https://api.github.com/repos/Vasysik/strata/actions/artifacts/$id/zip" --output "$RUNNER_TEMP/$name.zip"
           done
@@ -42,7 +42,7 @@ jobs:
           dir=experiments/agent-04/urban-growth
           out="$RUNNER_TEMP/designs"
           mkdir -p "$out"
-          python "$dir/design_handoff.py" prepare "$RUNNER_TEMP/city.zip" "$RUNNER_TEMP/support.zip" "$out"
+          python "$dir/design_handoff.py" prepare "$RUNNER_TEMP/city.zip" "$RUNNER_TEMP/support.zip" "$RUNNER_TEMP/engineering.zip" "$out"
           rustup run 1.85.1 rustfmt --edition 2021 --emit stdout "$dir/choose_briefs.rs" > "$out/choose_briefs.formatted.rs"
           set +e
           rustup run 1.85.1 rustfmt --edition 2021 --check "$dir/choose_briefs.rs" > "$out/choose-fmt.log" 2>&1

@@ -52,6 +52,7 @@ fn main() -> Result<(), String> {
             u64::from(capacity) * 1_000_000
         } else {
             u64::from(capacity) * area * 18 / 10
+                + if matches!(use_kind, "heating" | "substation") { 800_000 } else { 0 }
         };
         let width = if matches!(purpose, Purpose::Workshop | Purpose::Warehouse) { 300 } else { 200 };
         let brief = Brief {
