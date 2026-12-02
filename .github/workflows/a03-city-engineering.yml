@@ -4,10 +4,12 @@ on:
     branches: [work/a03-city-terrain]
     paths:
       - experiments/agent-03/city-stream/city-engineering.py
+      - experiments/agent-03/city-stream/city-design-review.py
       - .github/workflows/a03-city-engineering.yml
   pull_request:
     paths:
       - experiments/agent-03/city-stream/city-engineering.py
+      - experiments/agent-03/city-stream/city-design-review.py
       - .github/workflows/a03-city-engineering.yml
 permissions:
   contents: read
@@ -34,3 +36,13 @@ jobs:
         with:
           name: a03-city-engineering-surfaces
           path: engineering
+      - name: Review actual A04 selected designs and terminal alignment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/Vasysik/strata/actions/artifacts/15558456533/zip > design.zip
+          python3 experiments/agent-03/city-stream/city-design-review.py city.zip runtime.zip design.zip design-review
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a03-city-design-review
+          path: design-review
