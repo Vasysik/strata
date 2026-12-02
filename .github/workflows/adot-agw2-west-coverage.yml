@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: b4f447a1f
+          ref: b4f447a1feb01189e2ee55fe4e7dc2ecb87f5d98
           path: physics
           persist-credentials: false
       - uses: actions/checkout@v4
