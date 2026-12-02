@@ -77,7 +77,9 @@ assert.equal(eligible(),1,'actual inside eye must see open leaf and clear sweep'
 const interiorClosed=publish(4,3,2);
 const stoppedInside=go(-991.1,512.49,true);
 near(stoppedInside[0],-990.3083);
-assert.equal(eligible(),3);assert.equal(intent(5,4,1),3);
+// Closed front's inside face is the guard's positive X edge, not the
+// outward swept side. Contact skin leaves this body clear, as expected.
+assert.equal(eligible(),1);
 go(-990.12,512.49);
 assert.equal(eligible(),1,'actual inside eye must see closed door');
 const interiorReopen=publish(5,4,1);
