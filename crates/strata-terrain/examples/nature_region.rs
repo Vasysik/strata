@@ -19,6 +19,11 @@ fn main() -> Result<(), String> {
         )
         .map_err(|e| format!("{e:?}"))?;
     fs::write(&a[4], tile.bytes()).map_err(|e| e.to_string())?;
+    if tile.level == 0 {
+        let geometry = n.water_geometry(&tile).map_err(|e| format!("{e:?}"))?;
+        fs::write(format!("{}.water.json", a[4]), geometry.json()).map_err(|e| e.to_string())?;
+        println!("water_triangles={} channel_edges={}", geometry.triangles.len(), geometry.channels.len());
+    }
     let count = |kind| tile.cells.iter().filter(|c| c.kind == kind).count();
     println!("height_cm={}..{} streams={} rivers={} lake_vertices={} sea_vertices={} lake_receipts={} truncated={} unresolved={} bytes={}",tile.cells.iter().map(|c|c.height_cm).min().unwrap(),tile.cells.iter().map(|c|c.height_cm).max().unwrap(),count(2),count(3),count(4),count(1),tile.lakes.len(),tile.cells.iter().filter(|c|c.flags&1!=0).count(),tile.cells.iter().filter(|c|c.flags&2!=0).count(),tile.bytes().len());
     Ok(())

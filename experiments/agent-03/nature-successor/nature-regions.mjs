@@ -15,7 +15,10 @@ export async function openNatureRegions(wasmBytes, seed, expectedContext) {
         if(new TextDecoder().decode(bytes.subarray(0,8))!=="STRNATD1"||hex(bytes.subarray(8,40))!==expectedContext||v.getUint8(40)!==level||v.getUint16(42,true)!==41||v.getUint16(64,true)!==32)throw Error("nature context");
         const step=v.getUint32(60,true), x=v.getBigInt64(44,true),z=v.getBigInt64(52,true);
         if(step!==10000*4**level||x!==BigInt(rx)*40n*BigInt(step)||z!==BigInt(rz)*40n*BigInt(step))throw Error("nature coordinates");
-        return {bytes,context:expectedContext,level,originCm:[x,z],stepCm:step,side:41,cell(i){
+        const wp=e.a03_water_ptr(),wl=e.a03_water_len();
+        if(wp<0||wl<0||wl>4_000_000||wp+wl>e.memory.buffer.byteLength||(level===0)!==(wl>0))throw Error("nature water geometry");
+        const waterBytes=wl?new Uint8Array(e.memory.buffer,wp,wl).slice():null;
+        return {bytes,waterBytes,context:expectedContext,level,originCm:[x,z],stepCm:step,side:41,cell(i){
             if(!Number.isInteger(i)||i<0||i>=1681)throw Error("sample index");
             const o=68+i*32,w=v.getInt32(o+4,true);
             return {heightCm:v.getInt32(o,true),waterCm:w===-2147483648?null:w,flow:v.getUint32(o+8,true),slope:v.getUint16(o+12,true),moisture:v.getUint16(o+14,true),floodRisk:v.getUint16(o+16,true),suitability:v.getUint16(o+18,true),rain:v.getUint16(o+20,true),channelWidthCm:v.getUint16(o+22,true),soil:v.getUint16(o+24,true),resource:v.getUint16(o+26,true),downstream:[v.getInt8(o+28),v.getInt8(o+29)],kind:v.getUint8(o+30),flags:v.getUint8(o+31)};

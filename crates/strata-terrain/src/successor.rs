@@ -3,6 +3,9 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque};
 use strata_core::{domain_hash, Hash};
 
+mod water;
+pub use water::{Channel, Ground, WaterGeometry, WaterVertex};
+
 pub const REGION_SIDE: usize = 41;
 pub const STEP_CM: i64 = 10_000;
 pub const HORIZON: usize = 64;

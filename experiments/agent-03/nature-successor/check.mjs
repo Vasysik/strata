@@ -11,6 +11,8 @@ for (const [x,z,l] of [...list].reverse()){
     const k=[x,z,l].join("_"),a=provider.region(x,z,l);
     assert.deepEqual(Buffer.from(a.bytes),fs.readFileSync(dir+"/"+k+".bin"));
     hash[k]=createHash("sha256").update(a.bytes).digest("hex");
+    if(l===0){assert.deepEqual(Buffer.from(a.waterBytes),fs.readFileSync(dir+"/"+k+".bin.water.json"));const g=JSON.parse(new TextDecoder().decode(a.waterBytes));assert(g.triangles.length>0&&g.channel_edges.length>0);}
+    else assert.equal(a.waterBytes,null);
 }
 for(const [x,z] of [[-1,0],[15,-1]]){
     const a=provider.region(x,z),b=provider.region(x+1,z);
