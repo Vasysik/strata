@@ -92,3 +92,5 @@ jobs:
           name: strata-actual-east-fixed-${{ matrix.browser }}
           path: evidence
           if-no-files-found: warn
+
+# East entry explicitly faces +Z in the existing S1 yaw convention.
