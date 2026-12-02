@@ -158,7 +158,8 @@ fn bind(a: &[String]) -> Result<(), String> {
 fn city(a: &[String]) -> Result<(), String> {
     if a.len() != 8 {
         return Err(
-            "usage: district-export city MANIFEST GENERATOR PARAMS CITY_JSON LOT_TSV OUT EXPOSURE".into(),
+            "usage: district-export city MANIFEST GENERATOR PARAMS CITY_JSON LOT_TSV OUT EXPOSURE"
+                .into(),
         );
     }
     let m = Manifest::decode(&read(&a[1], 160)?).map_err(|e| format!("{e:?}"))?;
