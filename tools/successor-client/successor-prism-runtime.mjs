@@ -6,7 +6,7 @@ import {decodePilotScene,pilotCatalog,expectedPilotGpu,verifyPilotGpuAudit,
 
 export const PRISM_STAGE='dev-city-successor-prism';
 const SPAWN=Object.freeze([-101250,76800,48750]);
-const PHYSICS_SHA='cd6f9a119979f75947fdc41da9b6315ad6c1a9f0333f3ffbc2719b93c826542a';
+const PHYSICS_SHA='25097bc10ce35f61a7e9f5ee6c9e39a33de58023bb09c6d0837982df9696814f';
 const ENGINE_SHA='1a415ad2a8f9609faf2bd31c2708df1de2027a9e40f2f7a50554086da6b2c118';
 const local=new Set(['127.0.0.1','localhost']);
 const seq=['reserve','prepare','validate','commit','abort','rollback','seal','advance','read'];
