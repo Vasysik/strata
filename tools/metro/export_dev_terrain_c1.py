@@ -9,7 +9,6 @@ import base64
 import hashlib
 import io
 import json
-import math
 import struct
 import zipfile
 from pathlib import Path
@@ -152,7 +151,10 @@ def build(raw, rect, code_sha):
             "coverage must be a complete bounded rectangle of <=64 chunks")
     keys = [(x,z) for x in range(a,c+1) for z in range(b,d+1)]
     receipt = audit(raw)
-    loaded = decode_chunks(raw,keys)
+    # A03 samples exactly on a boundary using half-open ownership. Fetch
+    # the extra exact source tile if a right/far edge crosses an A03 region.
+    halo = {(cx+dx,cz+dz) for cx,cz in keys for dx,dz in ((0,0),(1,0),(0,1),(1,1))}
+    loaded = decode_chunks(raw,halo)
     params = tile_assumptions(receipt)
     manifest_bytes, world=manifest(params,code_sha)
     samples={}
@@ -162,6 +164,12 @@ def build(raw, rect, code_sha):
         cx,cz=key
         tile=loaded[(cx//40,cz//40)]
         values,rem=coarse_grid(tile,cx,cz)
+        for index,y in enumerate(values):
+            x = cx*CHUNK_CM+(index%11)*STEP_CM
+            z = cz*CHUNK_CM+(index//11)*STEP_CM
+            exact,wet = loaded[(x//REGION_CM,z//REGION_CM)].ground(x,z)
+            require(exact==y,"A03 half-open edge elevation disagrees")
+            require(not wet,f"water or unresolved half-open source at {(x,z)}")
         for dx,dz in ((-1,0),(0,-1)):
             other=samples.get((cx+dx,cz+dz))
             if other is None:
