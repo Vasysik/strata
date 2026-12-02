@@ -8,6 +8,8 @@ import {createScenePhysics} from './physics/scene.mjs';
 import {createRouteTracker} from './s1-route-tracker.mjs';
 import {checkGpuAudit} from './s1-gpu-audit.mjs';
 import {openNotebook} from './s1-notebook.mjs';
+import {openDistrictStream} from './district-stream.mjs';
+import {openWorldNotes} from './world-notes.mjs';
 
 const need=(ok,message)=>{if(!ok)throw Error(message);};
 const sameSet=(a,b)=>a.length===b.length&&new Set(a).size===a.length&&a.every(v=>b.includes(v));
@@ -44,13 +46,14 @@ export async function openS1({canvas,scene}){
  need(profile.size===6&&physics.plan.rooms.every(r=>roomAcoustic.has(r.id)),'Incomplete A06 acoustic metadata');
  // Initial backend explicitly WebGL2; no canvas replacement during pointer lock.
  // A02 current camera API fixes vertical FOV at 60 degrees; never fake adjustment.
- const renderer=await createRenderer(canvas,{wasmUrl:new URL('./render/strata_a02.wasm',import.meta.url),scene:renderScene,camera,backend:'webgl'});
+ const renderer=await createRenderer(canvas,{wasmUrl:new URL('./render/strata_a02.wasm',import.meta.url),scene:renderScene,camera,backend:'webgl',landscape:true});
  try{
   // A02 reads actual uploaded vertex/texture bytes. A05 streams are independent evidence.
   const audit=async()=>{const a=await renderer.auditGpu();checkGpuAudit(a,expectedBatches,physics,renderScene.atlas);return a;};
   let gpu=await audit();
   const sim=await createScenePhysics(new URL('./physics/strata_a07_controller.wasm',import.meta.url));
-  const initial=sim.load(physics,gpu.sourceCatalog);
+  const streamed=await openDistrictStream({renderer,sim,renderScene,physics,manifest,generator,parameters,wasmBytes:await read('./terrain/strata_web.wasm',16*1024*1024),expectedBatches,baseAudit:gpu});
+  const initial=streamed.first;
   need(initial.recoveries===0n&&initial.droppedEvents===0n,'A07 invalid initial scene');
   const recovery=initial.recoveries,dropped=initial.droppedEvents,tracker=createRouteTracker(physics.plan,scene.route);
   let pose=initial,last=null,paused=true,lastInput={yaw:camera.yawCd,pitch:camera.pitchCd};
@@ -79,22 +82,25 @@ export async function openS1({canvas,scene}){
      building:physics.building,parcel:physics.parcel,history:physics.history,render:side,physics:{...side},
      materials:{world:acoustic.world,planHash:acoustic.source_hash,atlasHash:gpu.albedoSha256},route:scene.route};},
    explorationPlans(){return [structuredClone(physics)];},
-   openNotebook(){return openNotebook(manifest,physics.worldId,physics,physics.plan.rooms.map(r=>r.id));},
-   async auditGpu(){gpu=await audit();return structuredClone(gpu);},
+   openNotebook(){return openWorldNotes({manifest,generator,parameters,physics,initialPosition:initial.pose.feet});},
+   networkManifest(){return manifest.slice();},networkPose(){return pose?.pose?structuredClone(pose.pose):null;},
+   streamEvidence(){return streamed.stats();},
+   async auditGpu(){return streamed.audit();},
    initialView(){return {yaw:camera.yawCd*Math.PI/18000,pitch:camera.pitchCd*Math.PI/18000};},
    advance(sample){
-    need(!paused,'Controller paused');
+    need(!paused,'Controller paused');streamed.check();if(streamed.blocked())return null;
     lastInput={yaw:yawCd(sample.yaw),pitch:pitchCd(sample.pitch)};
     pose=sim.advance(sample.ns,{x:sample.x,z:sample.z,climb:sample.climb,focused:!!(sample.flags&8),sprint:!!(sample.flags&1),crouch:!!(sample.flags&2),jump:!!(sample.flags&4),yaw:lastInput.yaw,pitch:lastInput.pitch});
     if(!pose.pose&&pose.tick===initial.tick&&sample.flags&8){return null;}
+    streamed.update(pose.pose.feet);
     return convert(pose);
    },
    draw(){const s=renderer.getStats();need(s.ready,'A02 renderer unavailable');setEye(pose);},
-   evidence(){const s=renderer.getStats();return {backend:s.backend,frames:s.frames,triangles:s.triangles,gpuMeshBytes:s.gpuMeshBytes,gpuAtlasBytes:s.gpuAtlasBytes,sourceHashes:[gpu.sourceCatalog.planHash,...Object.values(gpu.sourceCatalog.tileHashes)],gpuAuditRevision:gpu.revision,eyeCm:cameraFromA07(physics.worldId,physics.origin,pose,lastInput.yaw,lastInput.pitch).eyeCm.map(String),grounded:pose.grounded,recoveries:String(pose.recoveries),droppedEvents:String(pose.droppedEvents)};},
+   evidence(){const s=renderer.getStats();return {backend:s.backend,frames:s.frames,triangles:s.triangles,gpuMeshBytes:s.gpuMeshBytes,gpuAtlasBytes:s.gpuAtlasBytes,sourceHashes:[gpu.sourceCatalog.planHash,...Object.values(gpu.sourceCatalog.tileHashes)],gpuAuditRevision:sim.streamStatus().revision,yawCd:pose.pose?.yaw??0,eyeCm:cameraFromA07(physics.worldId,physics.origin,pose,lastInput.yaw,lastInput.pitch).eyeCm.map(String),grounded:pose.grounded,recoveries:String(pose.recoveries),droppedEvents:String(pose.droppedEvents)};},
    pause(){paused=true;sim.advance(0,{focused:false,yaw:lastInput.yaw,pitch:lastInput.pitch});renderer.pause(true);},
    resume(){paused=false;renderer.pause(false);},
    setQuality(width){renderer.setQuality(width);},
-   dispose(){renderer.dispose();}
+   dispose(){streamed.close();renderer.dispose();}
   };
  }catch(e){renderer.dispose();throw e;}
 }

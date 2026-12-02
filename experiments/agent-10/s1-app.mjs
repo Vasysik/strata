@@ -7,7 +7,7 @@ const kind=['','Поселение','Промышленность','Магист
 const causes=['','Пригодность территории','Спрос','Ресурсы','Доступность','Обслуживание','Истощение','Замещение'];
 const objectives=['Ожидание появления','Исследуйте улицу и найдите вход','Войдите на лестницу','Поднимитесь к комнате','Изучите историческую находку','Запишите наблюдение в блокнот','Вернитесь через проход','Спуститесь по лестнице','Выйдите наружу','Вернитесь на улицу','Маршрут завершён'];
 let runtime,bound,exploration,run=M.newRun(),playing=false,entered=false,last=0,locked=false,drag=null,sound=false,lastFoot=null,walk=0,storageBlocked=false,saving=false,notebook=null,bootReady=false,stored=[],cellSet=new Set(),lastSample=null,qaTrace=[],qaOverflow=false;
-let settings={fov:60,quality:320,volume:.35,contrast:false,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,subtitles:true,keys:['KeyW','KeyA','KeyS','KeyD']};
+let settings={fov:60,quality:320,volume:.35,contrast:false,dragLook:false,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,subtitles:true,keys:['KeyW','KeyA','KeyS','KeyD']};
 function add(list,text){const li=document.createElement('li');li.textContent=text;list.append(li);}
 function status(text){$('status').textContent=text;}
 function error(text){$('error').textContent=text;}
@@ -22,7 +22,7 @@ function showMap(){const p=run.feet,grid=$('map');grid.replaceChildren();if(!p){
 }
 function showNotes(){const list=$('notes');list.replaceChildren();for(const n of stored)add(list,'['+n.feet.join(', ')+' см] '+n.text+' · подписано локально · реплик 0');$('save-note').disabled=!bound||!notebook||storageBlocked||saving||!canNote();}
 function showHistory(){const list=$('history');list.replaceChildren();const found=exploration?.history();if(!found){add(list,'Свидетельства открываются при посещении здания.');return;}add(list,'Исследовано зданий: '+exploration.discovered().length+' · Возраст: '+(found.age??'не установлен')+' · '+(found.abandoned?'заброшено':'историческое состояние'));for(const e of found.history)add(list,e.era+' ('+e.year+') · '+kind[e.kind]+' · '+causes[e.cause]+' · '+e.id);}
-function showSettings(){for(const k of ['fov','quality','volume'])$(k).value=settings[k];for(const k of ['contrast','reduced','subtitles'])$(k).checked=settings[k];settings.keys.forEach((v,i)=>$('key'+i).value=v);}
+function showSettings(){for(const k of ['fov','quality','volume'])$(k).value=settings[k];for(const k of ['contrast','reduced','subtitles','dragLook'])$(k).checked=settings[k];settings.keys.forEach((v,i)=>$('key'+i).value=v);}
 function tab(name){for(const x of menu.querySelectorAll('section'))x.hidden=x.id!=='tab-'+name;if(name==='atlas')showMap();if(name==='notebook')showNotes();if(name==='history')showHistory();if(name==='settings')showSettings();$('route-status').textContent='Исследуйте город в своём темпе. История открывается в посещённых зданиях.';}
 function safePause(name='home'){
  playing=false;input.clear();last=0;drag=null;try{runtime?.pause();}catch(e){error(e.message);}
@@ -31,12 +31,12 @@ function safePause(name='home'){
 }
 function play(){
  if(!bound||!runtime||saving||$('play').disabled)return;
- try{runtime.setQuality(settings.quality);input.enable();runtime.resume();entered=true;playing=true;last=0;lastFoot=null;walk=0;if(menu.open)menu.close();$('hud').hidden=false;$('touch').hidden=false;canvas.focus();if(!matchMedia('(pointer:coarse)').matches){try{canvas.requestPointerLock?.()?.catch?.(()=>{});}catch{}}}
+ try{runtime.setQuality(settings.quality);input.enable();runtime.resume();entered=true;playing=true;last=0;lastFoot=null;walk=0;if(menu.open)menu.close();$('hud').hidden=false;$('touch').hidden=false;canvas.focus();if(!settings.dragLook&&!matchMedia('(pointer:coarse)').matches){try{canvas.requestPointerLock?.()?.catch?.(()=>{});}catch{}}}
  catch(e){safePause();error(e.message);}
 }
 function configure(){
  const keys=[0,1,2,3].map(i=>$('key'+i).value.trim());input.remap(keys);
- settings={keys,fov:Number($('fov').value),quality:Number($('quality').value),volume:Number($('volume').value),contrast:$('contrast').checked,reduced:$('reduced').checked,subtitles:$('subtitles').checked};
+ settings={keys,fov:Number($('fov').value),quality:Number($('quality').value),volume:Number($('volume').value),contrast:$('contrast').checked,dragLook:$('dragLook').checked,reduced:$('reduced').checked,subtitles:$('subtitles').checked};
  document.body.classList.toggle('high',settings.contrast);runtime?.setQuality(settings.quality);if(!settings.subtitles)$('caption').textContent='';
 }
 $('play').onclick=play;$('pause').onclick=()=>safePause();$('journal').onclick=()=>safePause('notebook');for(const b of menu.querySelectorAll('[data-tab]'))b.onclick=()=>tab(b.dataset.tab);
@@ -49,9 +49,19 @@ window.addEventListener('blur',()=>{if(playing)safePause();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)safePause();});
 document.addEventListener('pointerlockchange',()=>{const was=locked;locked=document.pointerLockElement===canvas;if(was&&!locked&&playing)safePause();});
 document.addEventListener('mousemove',e=>{if(playing&&locked)input.look(e.movementX,e.movementY);});
-canvas.addEventListener('pointerdown',e=>{if(playing&&!locked){drag={id:e.pointerId,x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);}});
-canvas.addEventListener('pointermove',e=>{if(drag?.id===e.pointerId&&playing){input.look(e.clientX-drag.x,e.clientY-drag.y);drag={id:e.pointerId,x:e.clientX,y:e.clientY};}});
-for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,e=>{if(drag?.id===e.pointerId)drag=null;});
+// Explicit drag mode is a normal desktop setting, not a QA-only pose hook.
+canvas.addEventListener('pointerdown',e=>{
+ if(!playing||locked||e.button!==0)return;
+ e.preventDefault();canvas.focus({preventScroll:true});drag={id:e.pointerId,x:e.clientX,y:e.clientY};
+ try{canvas.setPointerCapture(e.pointerId);}catch{}
+});
+document.addEventListener('pointermove',e=>{
+ if(drag?.id!==e.pointerId||!playing||locked)return;
+ if(e.pointerType==='mouse'&&!(e.buttons&1)){drag=null;return;}
+ const dx=e.clientX-drag.x,dy=e.clientY-drag.y;input.look(dx,dy);drag={id:e.pointerId,x:e.clientX,y:e.clientY};
+},true);
+for(const type of ['pointerup','pointercancel'])document.addEventListener(type,e=>{if(drag?.id===e.pointerId)drag=null;},true);
+canvas.addEventListener('lostpointercapture',e=>{if(drag?.id===e.pointerId&&!(e.buttons&1))drag=null;});
 for(const b of document.querySelectorAll('[data-action]')){b.addEventListener('pointerdown',e=>{if(!playing)return;e.preventDefault();b.setPointerCapture(e.pointerId);input.pointer(e.pointerId,b.dataset.action);});for(const type of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(type,e=>input.release(e.pointerId));}
 $('discover').onclick=()=>{try{if(!canDiscover())return;exploration.discover();if(routeDiscovery())run=M.discover(bound,run);safePause('history');}catch(e){safePause();error(e.message);}};
 $('note-form').onsubmit=async e=>{
@@ -71,6 +81,7 @@ function frame(now){
   try{const sample=input.sample(last?Math.round((now-last)*1e6):0);last=now;
    const snapshot=runtime.advance(sample);lastSample={yaw:sample.yaw,pitch:sample.pitch};if(!snapshot){requestAnimationFrame(frame);return;}const previous=run.lastTick;run=M.observe(bound,run,snapshot);exploration.observe(snapshot);if(qaEnabled&&run.lastTick!==previous){if(qaTrace.length<120000)qaTrace.push({tick:run.lastTick,feet:[...run.feet],phase:run.phase,room:run.room,grounded:snapshot.grounded,crossings:snapshot.crossings.map(e=>({...e}))});else qaOverflow=true;}
    runtime.draw({snapshot,yaw:sample.yaw,pitch:sample.pitch,fov:settings.fov,reducedMotion:settings.reduced});
+   runtime.observePresence?.();
    const k=cell(run.feet);if(cellSet.size<4096)cellSet.add(k);
    $('objective').textContent=canDiscover()?'Изучите историю этого здания (F)':canNote()?'Место исследовано · N — блокнот':'Свободное исследование';$('discover').hidden=!canDiscover();
    if(lastFoot){walk+=Math.hypot(run.feet[0]-lastFoot[0],run.feet[2]-lastFoot[2]);if(walk>=135){walk=0;const material=({1:'concrete',2:'concrete',3:'gravel',4:'metal',5:'metal',6:'concrete'})[snapshot.material];if(snapshot.grounded&&material&&sound){audio.stepProfile(snapshot.acoustic);if(settings.subtitles)$('caption').textContent='[Шаги · '+material+']';}}}
@@ -99,5 +110,5 @@ async function boot(){
 }
 // Read-only evidence probe, enabled only for QA. It cannot change inputs, pose or route.
 const qaEnabled=new URLSearchParams(location.search).get('qa')==='1';
-if(qaEnabled){window.STRATA_S1_TRACE=()=>({overflow:qaOverflow,samples:qaTrace.map(s=>({...s,feet:[...s.feet],crossings:s.crossings.map(e=>({...e}))}))});window.STRATA_S1_QA=()=>({ready:bootReady&&!!bound&&!!notebook,playing,world:bound?.world??null,planHash:bound?.planHash??null,phase:run.phase,feet:run.feet?[...run.feet]:null,tick:run.lastTick,view:lastSample?{...lastSample}:null,room:run.room,engine:runtime?.evidence?.()??null,notes:stored.length,signed:stored.map(n=>({id:n.id,counter:n.counter,frameHex:n.frameHex,replicated:n.replicated})),replicated:0,discoveries:exploration?.discovered().map(b=>b.planHash)??[]});window.STRATA_S1_GPU_AUDIT=()=>runtime.auditGpu();}
+if(qaEnabled){window.STRATA_S1_TRACE=()=>({overflow:qaOverflow,samples:qaTrace.map(s=>({...s,feet:[...s.feet],crossings:s.crossings.map(e=>({...e}))}))});window.STRATA_S1_QA=()=>({ready:bootReady&&!!bound&&!!notebook,playing,world:bound?.world??null,planHash:bound?.planHash??null,phase:run.phase,feet:run.feet?[...run.feet]:null,tick:run.lastTick,view:lastSample?{...lastSample}:null,room:run.room,engine:runtime?.evidence?.()??null,notes:stored.length,signed:stored.map(n=>({id:n.id,counter:n.counter,frameHex:n.frameHex,replicated:n.replicated})),replicated:0,discoveries:exploration?.discovered().map(b=>b.planHash)??[]});window.STRATA_S1_GPU_AUDIT=()=>runtime.auditGpu();window.STRATA_S1_STREAM=()=>runtime.streamEvidence?.()??null;}
 boot();

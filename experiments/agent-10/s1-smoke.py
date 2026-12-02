@@ -215,7 +215,11 @@ def run(root, actions_path, out, engine):
                     writer=csv.writer(f);writer.writerow(["tick","x_cm","y_cm","z_cm","phase","grounded","room"])
                     writer.writerows([s["tick"],*s["feet"],s["phase"],s["grounded"],s["room"]] for s in trace["samples"])
                 gpu_end=page.evaluate("STRATA_S1_GPU_AUDIT()")
-                assert gpu_end==gpu_start
+                assert {k:v for k,v in gpu_end.items() if k!='revision'}=={k:v for k,v in gpu_start.items() if k!='revision'}
+                stream=page.evaluate('STRATA_S1_STREAM()')
+                if build.get('streaming'):
+                    assert stream and stream['commits']>=2 and not stream['error'] and len(stream['proofs'])==stream['commits']
+                    (out/'stream-evidence.json').write_text(json.dumps(stream,indent=2))
                 (out/"gpu-audit-end.json").write_text(json.dumps(gpu_end,indent=2))
                 (out/"renderer-sources.json").write_text(json.dumps(gpu_end["sourceCatalog"],indent=2))
                 assert final["signed"] and final["replicated"]==0
@@ -232,28 +236,35 @@ def run(root, actions_path, out, engine):
                 page.locator('[data-tab="notebook"]').click()
                 assert "S1 historical field note" in page.locator("#notes").inner_text()
                 assert snapshot()["notes"] == 1 and snapshot()["signed"]==final["signed"] and snapshot()["replicated"]==0
-                assert page.evaluate("STRATA_S1_GPU_AUDIT()")==gpu_start
+                reloaded_gpu=page.evaluate("STRATA_S1_GPU_AUDIT()")
+                assert {k:v for k,v in reloaded_gpu.items() if k!="revision"}=={k:v for k,v in gpu_start.items() if k!="revision"}
                 page.screenshot(path=str(out/"notebook-reloaded.png"))
                 assert not errors, errors
                 assert not external, external
-                # A fresh context with coarse pointer uses the real pointer drag
-                # path without asking the browser for native pointer lock.
-                touch_ctx=browser.new_context(viewport={"width":1280,"height":720},has_touch=True)
+                # Test actual desktop drag on the existing foreground page.
+                # No second unfocused Firefox window, no injected mouse events.
+                page.bring_to_front()
+                page.locator('[data-tab="settings"]').click()
+                page.locator("#dragLook").check()
+                page.locator("#settings-form button",has_text="Применить").click()
+                page.locator("#play").click()
+                page.wait_for_function("STRATA_S1_QA().phase===1 && STRATA_S1_QA().playing")
+                assert page.evaluate("document.pointerLockElement===null")
+                before=page.evaluate("STRATA_S1_QA().view.yaw")
+                box=page.locator("#view").bounding_box()
+                x,y=box["x"]+box["width"]*.5,box["y"]+box["height"]*.5
+                assert page.evaluate("([x,y])=>document.elementFromPoint(x,y).id==='view'",[x,y])
+                page.mouse.move(x,y)
+                page.mouse.down()
                 try:
-                    drag=touch_ctx.new_page()
-                    drag.goto(base+"?qa=1")
-                    drag.wait_for_function("STRATA_S1_QA().ready")
-                    drag.locator("#play").click()
-                    drag.wait_for_function("STRATA_S1_QA().phase===1")
-                    assert drag.evaluate("document.pointerLockElement===null")
-                    before=drag.evaluate("STRATA_S1_QA().view.yaw")
-                    drag.mouse.move(640,360)
-                    drag.mouse.down()
-                    try: drag.mouse.move(740,360,steps=8)
-                    finally: drag.mouse.up()
-                    drag.wait_for_function("(y)=>Math.abs(STRATA_S1_QA().view.yaw-y)>0.01",arg=before,timeout=5000)
-                    (out/"mouse-drag.json").write_text(json.dumps({"before":before,"after":drag.evaluate("STRATA_S1_QA().view.yaw"),"input":"Playwright mouse drag, coarse-pointer context"}))
-                finally: touch_ctx.close()
+                    page.mouse.move(x+100,y,steps=8)
+                    page.wait_for_function("(v)=>Math.abs(STRATA_S1_QA().view.yaw-v)>0.01",arg=before,timeout=5000)
+                finally: page.mouse.up()
+                after=page.evaluate("STRATA_S1_QA()")
+                assert after["playing"] and abs(after["view"]["yaw"]-before)>.01
+                assert abs(after["engine"]["yawCd"]-round(after["view"]["yaw"]*18000/math.pi))<=1
+                (out/"mouse-drag.json").write_text(json.dumps({"before":before,"after":after["view"]["yaw"],"physicalYawCd":after["engine"]["yawCd"],"input":"foreground Playwright mouse drag using player setting"}))
+                page.screenshot(path=str(out/"mouse-drag.png"))
                 (out / "result.json").write_text(json.dumps({"build":build,"browser":engine,"start":start,"end":final,"actions":evidence,"errors":errors,"external":external}, indent=2))
             finally:
                 if not page.is_closed():
