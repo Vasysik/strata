@@ -9,7 +9,7 @@ const ENGINE_SHA='1a415ad2a8f9609faf2bd31c2708df1de2027a9e40f2f7a50554086da6b2c1
 const ENTRY=Object.freeze({
  core:{code:0,west:-11,spawnCm:[-101250,76800,48750],yaw:0},
  tower:{code:1,west:-10,spawnCm:[-96250,76534,45340],yaw:Math.PI},
- civic:{code:2,west:-9,spawnCm:[-88509,76434,43991],yaw:Math.PI/4}
+ civic:{code:2,west:-9,spawnCm:[-88509,76434,43991],yaw:3*Math.PI/4}
 });
 const need=(v,m)=>{if(!v)throw Error(m);};
 export async function makeEnsembleEntry({pins,pageURL=location.href,fetchAsset=fetch}){
