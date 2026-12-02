@@ -63,3 +63,5 @@ jobs:
           if-no-files-found: warn
 
 # Use exposed proof URL only for draw inclusion; the real physical contact waits fixed ticks.
+
+# Ensure the staged renderer's proof flag and draw list are distinct JavaScript lines.
