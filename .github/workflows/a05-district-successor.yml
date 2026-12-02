@@ -1,0 +1,42 @@
+name: A05 successor architecture strict
+on:
+  pull_request:
+    paths:
+      - 'crates/strata-architecture/**'
+      - '.github/workflows/a05-district-successor.yml'
+      - 'docs/coordination/A05-DISTRICT-PROPOSAL.md'
+permissions:
+  contents: read
+jobs:
+  district:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown
+      - name: Strict locked checks
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD | tee evidence/head.txt
+          rc=0
+          gate() {
+            local name="$1"
+            shift
+            cargo +1.85.1 "$@" 2>&1 | tee "evidence/$name.log" || rc=1
+          }
+          gate metadata metadata --locked --format-version 1
+          gate fmt fmt -p strata-architecture -- --check
+          gate tests test --locked --release -p strata-architecture
+          gate clippy clippy --locked -p strata-architecture --all-targets -- -D warnings
+          gate wasm build --locked --release -p strata-architecture --target wasm32-unknown-unknown
+          exit "$rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a05-district-successor-evidence
+          path: evidence/
