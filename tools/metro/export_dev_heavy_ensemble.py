@@ -399,6 +399,12 @@ if __name__=="__main__":
     p.add_argument("archive",type=Path)
     p.add_argument("assignments",type=Path)
     p.add_argument("--source-index",type=Path,default=Path(__file__).with_name("agc2-cluster-index.json"))
+    p.add_argument("--parcel",help="emit one admitted-source experimental parcel without generating the whole block")
     args=p.parse_args()
-    print(canonical(build_ensemble(args.archive.read_bytes(),args.assignments.read_bytes(),
-                                   args.source_index.read_bytes())).decode())
+    material=(args.archive.read_bytes(),args.assignments.read_bytes(),args.source_index.read_bytes())
+    if args.parcel:
+        _,_,_,load=open_ensemble(*material)
+        result,_=load(args.parcel)
+    else:
+        result=build_ensemble(*material)
+    print(canonical(result).decode())
