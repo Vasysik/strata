@@ -32,7 +32,9 @@ pub extern "C" fn a03_region(
     match n.map(rx, rz, level) {
         Ok(tile) => {
             if level == 0 {
-                let Ok(geometry) = n.water_geometry(&tile) else { return 1; };
+                let Ok(geometry) = n.water_geometry(&tile) else {
+                    return 1;
+                };
                 *water = geometry.json().into_bytes();
             }
             *out = tile.bytes();
