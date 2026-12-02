@@ -7,7 +7,7 @@ import {clusterCatalog,expectedClusterGpu,verifyClusterGpuAudit} from './render/
 import {openClusterSource,verifyClusterWindow,agc2Packet,exactRead,CLUSTER_INDEX} from './successor-agc2-source.mjs';
 export const AGC2_STAGE='dev-city-successor-agc2';
 const ENGINE_SHA='1a415ad2a8f9609faf2bd31c2708df1de2027a9e40f2f7a50554086da6b2c118';
-const A07_SHA='91fdc0f9eccb15dd1e4a7d9450334560b0112255eb93dc5a4f4197550d39cef4';
+const A07_SHA='d81ccd7c2674daa7176e4ae775a4f16f6f4e1a9f69ada999d7e8e6b461551853';
 const SPAWN=[-101250,76800,48750],seq=['reserve','prepare','validate','commit','abort','rollback','seal','advance','read'];
 const need=(v,m)=>{if(!v)throw Error(m);};
 const same=(a,b)=>a.length===b.length&&a.every((v,i)=>Object.is(v,b[i]));
@@ -32,13 +32,24 @@ export async function makeAgc2Entry({pins,pageURL=location.href,fetchAsset=fetch
  }});
 }
 
-async function openAgc2City({canvas,source,physics,engine}){
+// The old player retains all defaults. The separate ensemble profile supplies only its
+// authenticated packet/projection and initial human-scale entry. GPU/physics seal stays shared.
+export async function openAgc2City({canvas,source,physics,engine,profile=null}){
+ const stage=profile?.stage??AGC2_STAGE,namespace=profile?.prefix??'a07_cluster_';
+ const initialWest=profile?.startWest??-11,start=profile?.spawnCm??SPAWN;
+ const heading=profile?.initialYaw??0;
+ const buildInput=profile?.buildInput??(async input=>{
+  const body=await verifyClusterWindow(input);
+  return {body,catalog:clusterCatalog(body),spec:{successorCluster:input}};
+ });
+ const packetFor=profile?.packet??agc2Packet,expectGpu=profile?.expectedGpu??expectedClusterGpu;
+ const verifyGpu=profile?.verifyGpu??verifyClusterGpuAudit;
  const [{instance:{exports:w}},{instance:{exports:a02}}]=await Promise.all([
   WebAssembly.instantiate(physics,{}),WebAssembly.instantiate(engine,{})]);
  const fn={};
- for(const n of seq){fn[n]=w['a07_cluster_'+n];need(typeof fn[n]==='function','AGC2 missing WASM export '+n);}
+ for(const n of seq){fn[n]=w[namespace+n];need(typeof fn[n]==='function','AGC2 missing WASM export '+n);}
  need(w.memory instanceof WebAssembly.Memory,'AGC2 memory expected');
- let active=null,renderer=null,lastRevision=0,lastYaw=0,lastPitch=0,lastCrouch=false,paused=true,
+ let active=null,renderer=null,lastRevision=0,lastYaw=yaw(heading),lastPitch=0,lastCrouch=false,paused=true,
   disposed=false,working=null,latest=null,fatal=null,requested=null;
  const lifetime=new AbortController(),transfers=[];
  const call=(n,...a)=>{const s=fn[n](...a);need(s===0,'A07 '+n+' failed ('+s+')');};
@@ -48,7 +59,7 @@ async function openAgc2City({canvas,source,physics,engine}){
   return cameraFromA07(PILOT_CONTEXT,[0,0,0],{eye},lastYaw,lastPitch);};
  const noLoss=()=>{need(fn.read(8)===1&&fn.read(6)===0,'AGC2 lost verified physical pose');};
  function preparePhysics(window){
-  const packet=agc2Packet(window.body,window.revision);
+  const packet=packetFor(window.body,window.revision);
   const ptr=fn.reserve(packet.length);
   need(ptr>0&&ptr+packet.length<=w.memory.buffer.byteLength,'AGC2 exact memory reservation');
   new Uint8Array(w.memory.buffer,ptr,packet.length).set(packet);
@@ -57,8 +68,8 @@ async function openAgc2City({canvas,source,physics,engine}){
  async function build(west){
   const input=await source.window(west,{signal:lifetime.signal});
   lifetime.signal.throwIfAborted();
-  const body=await verifyClusterWindow(input),revision=++lastRevision,catalog=clusterCatalog(body),spec={successorCluster:input};
-  const expected=await expectedClusterGpu(await projectScene(a02,spec));
+  const {body,catalog,spec}=await buildInput(input),revision=++lastRevision;
+  const expected=await expectGpu(await projectScene(a02,spec));
   return {west,body,revision,catalog,spec,expected};
  }
  function read(){
@@ -70,16 +81,16 @@ async function openAgc2City({canvas,source,physics,engine}){
  }
  function candidateFor(x){
   if(active.west===-11&&x>-1007)return -10;
-  if(active.west===-10&&x<-993)return -11;
+  if(active.west===-10&&x<-979)return -11;
   if(active.west===-10&&x>-906)return -9;
-  if(active.west===-9&&x<-893)return -10;
+  if(active.west===-9&&x<-884)return -10;
   return null;
  }
  function inTransferRange(from,to,x){
-  if(from===-11&&to===-10)return x>=-992&&x<=-970.35;
-  if(from===-10&&to===-11)return x<=-996&&x>=-999.65;
-  if(from===-10&&to===-9)return x>=-889&&x<=-880.35;
-  if(from===-9&&to===-10)return x<=-895&&x>=-899.65;
+  if(from===-11&&to===-10)return x>=-997&&x<=-970.5;
+  if(from===-10&&to===-11)return x<=-983&&x>=-999.5;
+  if(from===-10&&to===-9)return x>=-897&&x<=-880.5;
+  if(from===-9&&to===-10)return x<=-886&&x>=-899.5;
   return false;
  }
  function queue(west){
@@ -91,7 +102,7 @@ async function openAgc2City({canvas,source,physics,engine}){
    const prep=await renderer.prepareScene(next.spec,{generation:next.revision,expectedCatalog:next.catalog,
     expectedNearCatalog:next.catalog,signal:lifetime.signal});
    try{
-    verifyClusterGpuAudit(prep.audit,next.expected,next.catalog);
+    verifyGpu(prep.audit,next.expected,next.catalog);
     lifetime.signal.throwIfAborted();
     latest=next;
    }catch(e){try{renderer.abortScene(next.revision);}catch{}throw e;}
@@ -132,21 +143,21 @@ async function openAgc2City({canvas,source,physics,engine}){
  }
  let initial=null,pending=false,unsealed=false;
  try{
-  initial=await build(-11);
+  initial=await build(initialWest);
   preparePhysics(initial);pending=true;call('validate',initial.revision);
   const engineURL=URL.createObjectURL(new Blob([engine],{type:'application/wasm'}));
   try{
    renderer=await createRenderer(canvas,{wasmUrl:engineURL,scene:initial.spec,startPaused:true,backend:'webgl',landscape:true,
-    camera:{worldId:PILOT_CONTEXT,eyeCm:[BigInt(SPAWN[0]),BigInt(SPAWN[1]+163),BigInt(SPAWN[2])],yawCd:0,pitchCd:0}});
+    camera:{worldId:PILOT_CONTEXT,eyeCm:[BigInt(start[0]),BigInt(start[1]+163),BigInt(start[2])],yawCd:lastYaw,pitchCd:0}});
   }finally{URL.revokeObjectURL(engineURL);}
-  verifyClusterGpuAudit(await renderer.auditGpu(),initial.expected,initial.catalog);
+  verifyGpu(await renderer.auditGpu(),initial.expected,initial.catalog);
   call('commit',initial.revision);pending=false;unsealed=true;
   call('seal',initial.revision);unsealed=false;active=initial;
   read();renderer.setCamera(camera());
   return {
-   metadata(){return {stage:AGC2_STAGE,contextId:PILOT_CONTEXT,sourceWorld:PILOT_WORLD,world:PILOT_CONTEXT,
+   metadata(){return {stage,contextId:PILOT_CONTEXT,sourceWorld:PILOT_WORLD,world:PILOT_CONTEXT,
     canonicalWorld:false,manifestVerified:true,planCount:0,rawBuildingCount:initial.body.buildings.length,signedNotesAccepted:false};},
-   initialView(){return {yaw:0,pitch:0};},
+   initialView(){return {yaw:heading,pitch:0};},
    createSuccessorExploration(){return {observe(){},history:()=>null,discovered:()=>[],canNote:()=>false,canDiscover:()=>false};},
    advance(sample){
     if(fatal)throw fatal;
@@ -169,7 +180,7 @@ async function openAgc2City({canvas,source,physics,engine}){
    streamEvidence(){return {windowWest:active.west,revision:active.revision,requested,prepared:latest?.west??null,
     transfers:structuredClone(transfers),source:source.stats(),effectivePrisms:fn.read(10)};},
    auditGpu:async()=>{const window=active;const a=await renderer.auditGpu();
-    need(window===active,'AGC2 window changed during audit');verifyClusterGpuAudit(a,window.expected,window.catalog);return a;},
+    need(window===active,'AGC2 window changed during audit');verifyGpu(a,window.expected,window.catalog);return a;},
    dispose(){disposed=true;lifetime.abort();renderer.dispose();}
   };
  }catch(e){
