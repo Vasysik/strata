@@ -23,7 +23,7 @@ fn main()->Result<(),String>{
     }
     if towns.len()!=2{return Err("expected two towns".into())}
     towns.sort_by_key(|t|t.id);
-    let mut bytes=world.to_vec();bytes.extend_from_slice(&input);bytes.extend_from_slice(b"organic-v1");
+    let mut bytes=world.to_vec();bytes.extend_from_slice(&input);bytes.extend_from_slice(b"organic-v1");bytes.extend_from_slice(&read("source.json")?);bytes.extend_from_slice(include_bytes!("../../../crates/strata-history/src/organic.rs"));bytes.extend_from_slice(include_bytes!("main.rs"));
     let context=commitment(&bytes);
     let mut planner=Planner::new(|(x,z)|{
         let s=terrain.query(world,x,z,0,0).map_err(|e|format!("query {x},{z}: {e:?}"))?;
@@ -56,7 +56,7 @@ fn main()->Result<(),String>{
         let mut summaries=Vec::new();
         for r in if reverse{[(0,0),(-1,0)]}else{[(-1,0),(0,0)]}{summaries.push(d.region_summary(r));}
         summaries.sort_by_key(|s|s.region);
-        for s in summaries{writeln!(out,"M\t{t}\t{},{}\t{}\t{}",s.region.0,s.region.1,s.street_ids.iter().map(hex).collect::<Vec<_>>().join(","),s.lot_ids.iter().map(hex).collect::<Vec<_>>().join(",")).unwrap()}
+        for s in summaries{writeln!(out,"M\t{t}\t{},{}\t{}\t{}",s.region.0,s.region.1,s.street_ids.iter().map(|id|hex(id)).collect::<Vec<_>>().join(","),s.lot_ids.iter().map(|id|hex(id)).collect::<Vec<_>>().join(",")).unwrap()}
     }
     fs::write(&a[2],out).map_err(|e|e.to_string())
 }

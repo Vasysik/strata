@@ -297,14 +297,14 @@ impl<F:FnMut(Point)->Result<Ground,String>> Planner<F>{
                                 let temp=Street{id:[0;32],parent,born:epoch,a,b,width_cm:width};
                                 if lots.iter().any(|l|road_hits(&temp,&l.corners)) || streets.iter().any(|s|crosses(s.a,s.b,a,b)){continue}
                                 let c=if let Some(v)=cache.get(&k){*v}else{let v=self.cost(k.0,k.1,Mode::Road)?;cache.insert(k,v);v};
-                                let Some((cost,_,grade))=c else{continue};
+                                let Some((cost,len,grade))=c else{continue};
                                 let g=self.ground(b)?;
                                 if g.suitability<=100{continue}
                                 let distance=length(town.anchor,b);
                                 let alignment=(d.0*trade_bearing.0+d.1*trade_bearing.1).unsigned_abs();
                                 let cross=(d.0*trade_bearing.1-d.1*trade_bearing.0).unsigned_abs();
-                                let era_penalty=if epoch==1{grade*100}else if epoch<=3{cross*20/(alignment+1)}else if i%2==1{1000}else{0};
-                                let score=(cost+distance/4+era_penalty+u64::from(1000-g.suitability)*3,a,b);
+                                let era_penalty=if epoch==1{grade*100}else if epoch<=3{cross*250/(alignment+1)}else if i%2==1{150}else{0};
+                                let score=(cost*1000/len+distance/50+era_penalty+u64::from(1000-g.suitability)*3,a,b);
                                 if best.as_ref().is_none_or(|(old,_)|score<*old){best=Some((score,temp))}
                             }
                         }
