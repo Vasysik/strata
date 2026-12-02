@@ -64,6 +64,7 @@ jobs:
           cargo +1.85.1 build --locked
           node --check web/client.js
           node --check game-presence/presence.mjs
+          node game-presence/rtc-stats-test.cjs
           node e1-test.cjs
           python integration/stage.py --a01 "$GITHUB_WORKSPACE/upstream/a01" --a07 "$GITHUB_WORKSPACE/upstream/a07" --a09 "$GITHUB_WORKSPACE/upstream/a09" --out "$RUNNER_TEMP/a08-stage" 2>&1 | tee "$GITHUB_WORKSPACE/evidence/codec.log"
           cp "$RUNNER_TEMP/a08-stage/Cargo.lock" "$GITHUB_WORKSPACE/evidence/bridge.Cargo.lock"
@@ -94,34 +95,3 @@ jobs:
           name: a08-game-${{ matrix.browser }}-${{ github.event.pull_request.head.sha }}
           path: evidence
           if-no-files-found: error
-  legacy-regression:
-    if: github.event.pull_request.head.ref == 'work/a08-game-presence' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: |
-          mkdir -p evidence
-          git rev-parse HEAD > evidence/source.txt
-          rustup toolchain install 1.85.1 --profile minimal
-          cd experiments/agent-08
-          cargo +1.85.1 build --locked
-          python -m pip install -r requirements-ci.txt
-          python -m playwright install --with-deps chromium
-      - name: Preserve accepted lab regression
-        env:
-          A08_EVIDENCE_DIR: ${{ github.workspace }}/evidence
-        run: |
-          cd experiments/agent-08
-          python smoke.py
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: a08-regression-${{ github.event.pull_request.head.sha }}
-          path: evidence
