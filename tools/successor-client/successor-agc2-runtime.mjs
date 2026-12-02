@@ -79,7 +79,8 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
   return {world:PILOT_CONTEXT,contextId:PILOT_CONTEXT,feet:p,tick,room:null,planHash:null,crossings:[],
    grounded:fn.read(3)===1,material:0,acoustic:{wind:.62,rain:0,hum:0,pan:0,stepHz:null,stepDecayMs:null,rt60Ms:0}};
  }
- function candidateFor(x){
+ function candidateFor(x,moveX){
+  if(profile?.candidate)return profile.candidate(active.west,x,moveX);
   if(active.west===-11&&x>-1007)return -10;
   if(active.west===-10&&x<-979)return -11;
   if(active.west===-10&&x>-906)return -9;
@@ -87,6 +88,7 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
   return null;
  }
  function inTransferRange(from,to,x){
+  if(profile?.inTransferRange)return profile.inTransferRange(from,to,x);
   if(from===-11&&to===-10)return x>=-997&&x<=-970.5;
   if(from===-10&&to===-11)return x<=-983&&x>=-999.5;
   if(from===-10&&to===-9)return x>=-897&&x<=-880.5;
@@ -108,8 +110,8 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
    }catch(e){try{renderer.abortScene(next.revision);}catch{}throw e;}
   })().catch(e=>{if(!disposed)fatal=e;}).finally(()=>{working=null;requested=null;});
  }
- function tryTransfer(x){
-  const wanted=candidateFor(x);
+ function tryTransfer(x,moveX){
+  const wanted=candidateFor(x,moveX);
   if(latest&&latest.west!==wanted){renderer.abortScene(latest.revision);latest=null;}
   if(!latest){queue(wanted);return;}
   if(!inTransferRange(active.west,latest.west,x))return;
@@ -166,7 +168,7 @@ export async function openAgc2City({canvas,source,physics,engine,profile=null}){
     const flags=(sample.flags&7)|((sample.flags&8)?0:8);
     const status=fn.advance(BigInt(sample.ns),sample.x,sample.z,flags);
     need(status===0||(status===1&&fn.read(7)===1),'AGC2 rejected input without edge proof');
-    tryTransfer(feet()[0]);return read();
+    tryTransfer(feet()[0],sample.x);return read();
    },
    draw(){renderer.setCamera(camera());},
    resume(){if(fatal)throw fatal;read();paused=false;renderer.pause(false);},
