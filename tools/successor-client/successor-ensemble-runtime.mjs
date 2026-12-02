@@ -29,7 +29,24 @@ export async function makeEnsembleEntry({pins,pageURL=location.href,fetchAsset=f
  let opened=false;
  return Object.freeze({scene:start,showMap:()=>false,async openPrism({canvas}){
   need(!opened,'AGC3 accepted immutable starting approach already bound to this player');opened=true;
-  const profile={stage:ENSEMBLE_STAGE,prefix:'a07_ensemble_',startWest:entry.west,spawnCm:entry.spawnCm,initialYaw:entry.yaw,
+  const profile={
+   // Query adjacent windows only while moving toward them. A switch must not prime its own
+   // reverse lane just because the newly accepted pose is still inside the physical overlap.
+   candidate(west,x,dx){
+    if(west===-11&&x>-1007&&dx>.005)return -10;
+    if(west===-10&&x<-990&&dx<-.005)return -11;
+    if(west===-10&&x>-906&&dx>.005)return -9;
+    if(west===-9&&x<-889&&dx<-.005)return -10;
+    return null;
+   },
+   inTransferRange(from,to,x){
+    if(from===-11&&to===-10)return x>=-997&&x<=-970.5;
+    if(from===-10&&to===-11)return x<=-998.25&&x>=-999.65;
+    if(from===-10&&to===-9)return x>=-897&&x<=-880.5;
+    if(from===-9&&to===-10)return x<=-898.25&&x>=-899.65;
+    return false;
+   },
+   stage:ENSEMBLE_STAGE,prefix:'a07_ensemble_',startWest:entry.west,spawnCm:entry.spawnCm,initialYaw:entry.yaw,
    async buildInput(input){
     const body=await verifyEnsembleWindow(input,pins);
     return {body,catalog:ensembleCatalog(body),spec:{successorEnsemble:{input,pins}}};
