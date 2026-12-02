@@ -1,0 +1,102 @@
+{
+  "status": "BLOCKED_NOT_GAME",
+  "canonical_world": false,
+  "official_world_id": null,
+  "source_world": "347321482b9cdf11462e106f343e8999c2f50c80b43db196adb5db752b96733b",
+  "city_sha256": "d7febb6aeb0c09bdc5192dfd6ba35c753b40d75b6cfd7bdbe361c2818e037a7c",
+  "context_id": "23a6d3a44ca451e1e46b65852574c137bed4176beb9a1d92b5285d999bce5a70",
+  "descriptor_sha256": "d0d1c0dfb3c6edc171e2bd6546130110ed9ea1dbf295a3dbd7f36fe546dbfd3a",
+  "grammar_sha256": "8668af7ef9d259fea360f58518ab768b3a66041b75ddd24ceee9d5932c67f09d",
+  "dev_manifest_sha256": "283e8d9ba5f33aaede2f53f34203a89c921c7d2adcdf19aae76422feca7ce7d1",
+  "intake": {
+    "archives": 14,
+    "arch_file_hashes": 898,
+    "briefs": 66,
+    "lot_snapshots": 273,
+    "source_terrain_hashes": 45,
+    "plans": 63,
+    "meshes": 126,
+    "colliders": 19931,
+    "rooms": 1747,
+    "portals": 1782,
+    "steps": 184,
+    "gpu_bytes": 20090448,
+    "occupied_chunks": 24,
+    "exit": 1,
+    "reason": "blocked gates, not failed producer verification"
+  },
+  "wasm": {
+    "x86_artifact": 15558908868,
+    "arm_artifact": 15559535742,
+    "records_verified_each": 20120,
+    "reject_c1_and_wrong_context": true,
+    "natural_tiles": 25,
+    "empty_plans_grounded": true,
+    "old_a02_error": "Atlas WorldId/source_hash mismatch",
+    "old_a06_rejects_revised_city": true
+  },
+  "supplemental": [
+    {
+      "role": "A02 runtime",
+      "artifact": 15593641584,
+      "sha256": "5319f29aab5a0954f1f5ffdf4f238a19cdd9bb3f6930179068877bba9fb226bb",
+      "status": "GREEN: natural 25 tiles and two-plan fixture, Chromium/Firefox, prepare/abort/commit; not final actual city context"
+    },
+    {
+      "role": "A03 actual emitted support",
+      "artifact": 15593910734,
+      "sha256": "503e41ebfbcf35371979fd371a0f42660ec153f41b49dcfb13f950e6387c2aef",
+      "receipt_hashes": 3,
+      "footings": 63,
+      "steps": 184,
+      "min_embed_cm": 25.1,
+      "min_floor_clearance_cm": 1.9,
+      "max_riser_cm": 10,
+      "physical_route_accepted": false
+    },
+    {
+      "role": "A04 combined engineering/history",
+      "artifact": 15594041356,
+      "sha256": "732d42399ca21c7a7297b6dedbacc6f8c79c4f8f839785eb8b1cdca9c97f83c8",
+      "receipt_hashes": 10,
+      "city_hash_matches": true,
+      "road_union_triangles": 7164,
+      "rail_accepted": false
+    },
+    {
+      "role": "A03 transport correction",
+      "artifact": 15593339285,
+      "sha256": "7818c474fce418132a7e45fe3eea3e5acfd110ad20850ea4bf6fafe6b8a5964e",
+      "receipt_hashes": 4,
+      "rail_length_mm": 5699043,
+      "do_not_mix_with_A04_bundled_sidecar": true
+    },
+    {
+      "role": "A07 DEV failed evidence",
+      "artifact": 15592487988,
+      "sha256": "429873f3fd2b2e0d688b40608d1dffe1907d3ee1fe6c47dba53ef7ee1c2e3129",
+      "status": "FAIL",
+      "error": "A01 DEV/source admission rejected"
+    },
+    {
+      "role": "A10 actual city intake",
+      "artifact": 15593880772,
+      "sha256": "c3796ffc67dfa902502952cd89297e4a698203b3670d38ea94890ad2f45c3dbe",
+      "context_matches": true,
+      "actualPhysicalRouteAccepted": false,
+      "route_points": 377
+    }
+  ],
+  "density": {
+    "max_plans_1x1": 4,
+    "max_plans_3x3": 28,
+    "max_plans_5x5": 44
+  },
+  "blockers": [
+    "A06 revised city material plan/terrain atlas binding absent at audited pin",
+    "A07 actual DEV admission and swept-body route not green at audited pin",
+    "A02 actual final-context native mesh/range tests and dense window budget",
+    "A10 real integrated browser transaction/route",
+    "A11 independent acceptance; no official identity or merge"
+  ]
+}
