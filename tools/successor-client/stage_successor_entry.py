@@ -16,7 +16,7 @@ def one(text, old, new):
         raise ValueError(f"Exact pinned source anchor absent or ambiguous: {old[:90]}")
     return text.replace(old, new)
 
-def stage(legacy, out, *, pins_path=None, input_dir=None):
+def stage(legacy, out, *, pins_path=None, input_dir=None, raw_pins_path=None):
     if out.exists():
         raise ValueError("Successor DEV stage must be a new directory")
     if digest(legacy / "build.json") != LEGACY_BUILD_SHA:
@@ -43,6 +43,15 @@ def stage(legacy, out, *, pins_path=None, input_dir=None):
                 raise ValueError(f"Incorrect pinned successor input: {name}")
         if any(p.is_symlink() for p in input_dir.rglob("*")):
             raise ValueError("Successor input symlinks are not allowed")
+    if raw_pins_path and pins_path:
+        raise ValueError("Raw and fully admitted entry modes are mutually exclusive")
+    raw_pins = None
+    if raw_pins_path:
+        if raw_pins_path.stat().st_size > 10000:
+            raise ValueError("Raw producer pins exceed metadata bound")
+        raw_pins = json.loads(raw_pins_path.read_text())
+        if raw_pins.get("schema") != "strata-a10-raw-producer-v1":
+            raise ValueError("Invalid raw producer pins")
     here = Path(__file__).resolve().parent
     runtime = (legacy / "runtime.mjs").read_text()
     runtime = one(runtime, "export async function openS1({canvas,scene}){",
@@ -98,13 +107,15 @@ if(!successorRequested)installReleaseMusic();""")
     shutil.copytree(legacy, out)
     for name, contents in {"runtime.mjs":runtime, "city-runtime.mjs":city, "s1-app.mjs":app, "index.html":index}.items():
         (out / name).write_text(contents)
-    for name in ("successor-entry.mjs", "generated-architecture.mjs"):
+    for name in ("successor-entry.mjs", "generated-architecture.mjs", "raw-development-producer.mjs"):
         shutil.copyfile(here / name, out / name)
-    (out / "successor-entry-pins.mjs").write_text("export const pins="+json.dumps(pins, sort_keys=True)+";\n")
+    (out / "successor-entry-pins.mjs").write_text(
+        "export const pins="+json.dumps(pins, sort_keys=True)+";\n"
+        "export const rawPins="+json.dumps(raw_pins, sort_keys=True)+";\n")
     if input_dir:
         shutil.copytree(input_dir, out / "successor-input")
     build["stage"] = "strata-successor-entry-local-dev"
-    build["successorEntry"] = {"localOnly": True, "publicationAuthorized": False, "sourcePinned": pins is not None}
+    build["successorEntry"] = {"localOnly": True, "publicationAuthorized": False, "sourcePinned": pins is not None, "rawProducerPinned": raw_pins is not None}
     build["assets"] = {p.relative_to(out).as_posix():digest(p) for p in sorted(out.rglob("*")) if p.is_file() and p != out / "build.json"}
     (out / "build.json").write_text(json.dumps(build, indent=2, sort_keys=True)+"\n")
 
@@ -114,5 +125,6 @@ if __name__ == "__main__":
     p.add_argument("out", type=Path)
     p.add_argument("--pins", type=Path)
     p.add_argument("--input-dir", type=Path)
+    p.add_argument("--raw-pins", type=Path)
     a = p.parse_args()
-    stage(a.legacy.resolve(), a.out.resolve(), pins_path=a.pins, input_dir=a.input_dir)
+    stage(a.legacy.resolve(), a.out.resolve(), pins_path=a.pins, input_dir=a.input_dir, raw_pins_path=a.raw_pins)
