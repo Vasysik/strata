@@ -9,7 +9,7 @@ export const PILOT_PARCELS=Object.freeze({
  '2fdde0a8776593968085d820b3793c52865dcb6dc427e6bb33a60322e6870acb':'cb1086091b364c2631a408b972b55ca63393361e00f16eadab729d26f583231e'
 });
 const RENDER_DOMAIN='DEV-PRISM-v1';
-const MATERIAL_ID=Object.freeze({'concrete-plinth':1,'weathered-panel':2,'flat-dark-roof':3,'roof-fascia':3,'workshop-roof-monitor':4});
+const MATERIAL_ID=Object.freeze({'concrete-plinth':1,'weathered-panel':2,'flat-dark-roof':3,'roof-fascia':3,'workshop-roof-monitor':4,'poured-concrete':1,'pale-weathered-concrete':2,'aged-dark-roof':3,'stained-concrete':5});
 const parse=b=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(b));
 const require=(v,m)=>{if(!v)throw Error(m);};
 const id=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
@@ -86,7 +86,7 @@ export async function projectSuccessorPrism(w,spec,projectTerrain){
   verts,chunks:ranges,atlas:{...ground.atlas,pages},sourceHashes:[...Object.values(tileHashes),...rawHashes]};
 }
 
-function exterior(m){
+export function exterior(m){
  const points=m.positions_xzy_cm,faces=m.triangles_with_material;
  require(points.length>=3&&points.length<=10000&&faces.length>0&&faces.length<=4096,'Pilot exterior geometry bound');
  require(points.every(p=>Array.isArray(p)&&p.length===3&&p.every(safe)&&p[0]>=-110000&&p[0]<-70000&&
@@ -114,7 +114,7 @@ function exterior(m){
 
 // Local DEV material recipe, compatible with the renderer's A06 atlas ABI.
 // Source-bound and deterministic; this is not an A06 producer approval.
-async function materialPage(seed){
+export async function materialPage(seed){
  const rgba=new Uint8Array(408*204*4),rough=new Uint8Array(408*204);
  const salt=Number.parseInt(seed.slice(0,8),16)|0,gray=[132,151,82,110,101,142];
  const rand=(x,y,j)=>{let n=Math.imul(x^salt,0x9e3779b1)^Math.imul(y+101,0x85ebca6b)^Math.imul(j+13,0xc2b2ae35);n^=n>>>13;n=Math.imul(n,0x85ebca6b);return (n^(n>>>16))>>>0;};
@@ -136,7 +136,7 @@ export async function expectedPilotGpu(projection){
   const part=projection.verts.subarray(c.first*7,(c.first+c.count)*7),materials={};
   for(let i=6;i<part.length;i+=7)materials[part[i]]=(materials[part[i]]??0)+1;
   batches.push({kind:c.kind,sourceHash:c.sourceHash,origin:c.origin.map(String),count:c.count,sha256:await SHA(bytes(part)),
-   materials,...(c.kind==='successor-exterior'?{domain:RENDER_DOMAIN,parcel:c.parcel,materialPage:c.materialPage}:{})});
+   materials,...(c.kind==='successor-exterior'?{domain:c.domain,parcel:c.parcel,materialPage:c.materialPage}:{})});
  }
  const a=projection.atlas;
  return {batches,materialPages:a.pages.map((v,i)=>({page:i+1,albedoSha256:v.albedoSha256,roughnessSha256:v.roughnessSha256})),
