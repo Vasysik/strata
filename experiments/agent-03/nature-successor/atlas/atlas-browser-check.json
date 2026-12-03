@@ -1,0 +1,63 @@
+{
+  "scope": "Optional physical atlas; no game, player position, urban, transport or history overlay.",
+  "upstream": "cd0bf486c9d346fceda852c93ef284760960cb92",
+  "wasm": "80174742bf496cb80bb8f68145cf5d065a20ca96835281ef83cb5d2eb1895fa5",
+  "sampledHeightComparisons": 9600,
+  "seamRecords": 41,
+  "browser": "158.0.8127.0",
+  "west": {
+    "pointCm": [
+      1411670,
+      1793135
+    ],
+    "region": [
+      3,
+      4
+    ],
+    "heightCm": 55552,
+    "source": "a7c55ded38d30af9e04313e8370ceb1a925923e24b56cef467078825116d390f",
+    "water": "ac3119851f713d9d69da7c003a064007756c478a7308baa86c9f50c3587f74fe",
+    "waterFaces": 325,
+    "channels": 209
+  },
+  "dragCm": 365903.89016018296,
+  "east": {
+    "pointCm": [
+      1776201,
+      1806865
+    ],
+    "region": [
+      4,
+      4
+    ],
+    "heightCm": 66060,
+    "source": "9e6067182e268a541c36ce9498a7dde06709bc26e67d90b7413608781f1c8729",
+    "water": "7309ecee42a11ba11c930affe7ddee3661131548739fdf035a203e0a3bb200b3",
+    "waterFaces": 331,
+    "channels": 241
+  },
+  "wheelAnchorErrorCm": 0,
+  "sourceShorelinePixelTests": {
+    "exact": 118,
+    "probes": 118
+  },
+  "actualStandingWaterPixels": 24869,
+  "reverseOrder": true,
+  "mobile": {
+    "pointCm": [
+      1599000,
+      1809714
+    ],
+    "region": [
+      3,
+      4
+    ],
+    "heightCm": 63875,
+    "source": "a7c55ded38d30af9e04313e8370ceb1a925923e24b56cef467078825116d390f",
+    "water": "ac3119851f713d9d69da7c003a064007756c478a7308baa86c9f50c3587f74fe",
+    "waterFaces": 325,
+    "channels": 209
+  },
+  "rejectedMutatedWasm": true,
+  "pageErrors": []
+}
