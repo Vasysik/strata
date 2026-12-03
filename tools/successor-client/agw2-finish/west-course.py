@@ -76,7 +76,7 @@ with sync_playwright() as pw:
    page.keyboard.down('w')
    try:
     if l<21:page.wait_for_timeout(35)
-    else:page.wait_for_function('(s)=>{const q=STRATA_S1_QA();return !!document.querySelector('#error').textContent||q.feet[0]*s[0]+q.feet[2]*s[1]>=s[2]}',arg=[dx,dz,behind],polling='raf',timeout=38000)
+    else:page.wait_for_function('(s)=>{const q=STRATA_S1_QA();return !!document.getElementById("error").textContent||q.feet[0]*s[0]+q.feet[2]*s[1]>=s[2]}',arg=[dx,dz,behind],polling='raf',timeout=38000)
    finally:page.keyboard.up('w')
    page.wait_for_timeout(35)
   raise AssertionError((phase,(x,z),snap()['feet'],stream()))
