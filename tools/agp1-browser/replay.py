@@ -90,7 +90,32 @@ with sync_playwright() as pw:
   transfers=stream()['transfers'];assert len(transfers)>=14 and any((q['from'],q['to'])==(-10,-8) for q in transfers) and any((q['from'],q['to'])==(-8,-10) for q in transfers) and all(t['poseBefore']==t['poseAfter'] and t['latches']==[2,1,1,1] for t in transfers)
   assert not errors and not http,(errors,http)
   tr=pg.evaluate('STRATA_S1_TRACE(120000)');assert not tr['overflow'];samples=tr['samples'];assert len(samples)>500
-  pairs=list(zip(samples,samples[1:]));assert all(t['tick']>u['tick'] and math.hypot(t['feet'][0]-u['feet'][0],t['feet'][2]-u['feet'][2])<=8*(t['tick']-u['tick'])+2 and abs(t['feet'][1]-u['feet'][1])<=12*(t['tick']-u['tick'])+2 for u,t in pairs),'nonwalking discontinuity'
+  # The natural <=12 cm/tick bound does not describe the original tower's
+  # discrete 14/15 cm concrete treads. Admit a 15 cm single tick only when
+  # both measured XZ poses are on this exact stair's center route AND both
+  # measured feet heights match adjacent signed tread tops. No new allowance
+  # at any dry/mixed seam, nearby district, doorway, or unrelated obstacle.
+  pairs=list(zip(samples,samples[1:]));bad=[];allowed=[];stairXZ=[(x/1e6,z/1e6,y) for x,z,y,role in stair]
+  def stair_witness(u,t):
+   for j,((ax,az,ay),(bx,bz,by)) in enumerate(zip(stairXZ,stairXZ[1:])):
+    rise=abs(by-ay)
+    if not (0<rise<=15):continue
+    for v in (u,t):
+     x,y,z=v['feet']
+     if abs(x-ax)>31 or not(min(az,bz)-35<=z<=max(az,bz)+35):break
+    else:
+     y0=u['feet'][1];y1=t['feet'][1]
+     if min(abs(y0-ay)+abs(y1-by),abs(y0-by)+abs(y1-ay))<=2 and abs(abs(y1-y0)-rise)<=2:return [j,int(ay),int(by)]
+   return None
+  for i,(u,t) in enumerate(pairs):
+   ticks=t['tick']-u['tick'];dxz=math.hypot(t['feet'][0]-u['feet'][0],t['feet'][2]-u['feet'][2]);dy=abs(t['feet'][1]-u['feet'][1])
+   if ticks>0 and dxz<=8*ticks+2:
+    if dy<=12*ticks+2:continue
+    v=stair_witness(u,t) if ticks==1 else None
+    if v:allowed.append([i,u['tick'],u['feet'],t['feet'],v]);continue
+   bad.append([i,u,t,ticks,dxz,dy])
+  dump('source-checked-stair-steps',allowed);dump('out-of-envelope',bad)
+  assert not bad,('nonwalking discontinuity',bad[:4])
   dump('frame-origins',frames);dump('walk-bounds',{'samples':len(samples),'firstTick':samples[0]['tick'],'lastTick':samples[-1]['tick'],'noPoseDiscontinuity':True,'worstHorizontalCmPerTick':max(math.hypot(t['feet'][0]-u['feet'][0],t['feet'][2]-u['feet'][2])/(t['tick']-u['tick']) for u,t in pairs)})
   deny=br.new_page()
   def corrupt(route):
