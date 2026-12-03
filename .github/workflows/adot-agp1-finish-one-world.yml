@@ -65,6 +65,7 @@ jobs:
           cp "$d"/{inside-course.py,run_lane.py,route_inputs.py} courses
           cp "$n"/original-route.json courses
           python -B "$n/course.py" "$d/west-course.py" courses/west-course.py
+          python -B "$n/settle_test.py" courses/inside-course.py courses/west-course.py
           cp connectors/tools/metro/agw2-authored-connector.json historic/tools/metro/west-one-world-preflight.json witnesses
           python -B courses/route_inputs.py STRATA-West-and-Pond-local-dev
           xvfb-run -a -s '-screen 0 1600x1000x24' python -B courses/run_lane.py "$COURSE" "$BROWSER" witnesses STRATA-West-and-Pond-local-dev evidence
