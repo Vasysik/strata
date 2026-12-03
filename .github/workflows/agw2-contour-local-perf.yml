@@ -1,0 +1,157 @@
+name: STRATA exact finished-house paving candidate
+on:
+  push:
+    branches: [work/adot-agw2-contour-local-perf]
+    paths: ['tools/successor-client/agw2-contour-local-perf/**','.github/workflows/agw2-contour-local-perf.yml']
+permissions: {contents: read, actions: read}
+env:
+  OLD: 2e50b52e8d241e273a0c6f916edafce6d8f0e09b5286f1b71199e876f96bdc5f
+  NEW: 6c327bb588261fee6320c8c9843d228ca2e72e4f17a392fc3806d3de1966b492
+  D: tools/successor-client/agw2-contour-local-perf
+  PYTHONUTF8: '1'
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: client, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: e49c7f2b1aad7108c90ec65a86df22b2156f75b6, path: proof, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15670207181/zip" > visual.zip
+          echo "7626d5d687f94e7da013cf3f08b23c0628292385d773f587c2676983a92ab4eb  visual.zip" | sha256sum -c
+          mkdir artifact
+          unzip -p visual.zip STRATA-AGW2-contours-RC.zip > artifact/STRATA-AGW2-baseline.zip
+          echo "$OLD  artifact/STRATA-AGW2-baseline.zip" | sha256sum -c
+          python -B "client/$D/pack.py" artifact/STRATA-AGW2-baseline.zip proof/tools/successor-client/paving-contact-proof/build.py artifact/STRATA-AGW2-speed.zip
+          echo "$NEW  artifact/STRATA-AGW2-speed.zip" | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        with: {name: exact-unpublished-ab-pair, path: artifact/}
+  abba:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix: {browser: [chromium, firefox]}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: client, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: f06d1b9117eb9953aef361a0c332339360705379, path: profile, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: e49c7f2b1aad7108c90ec65a86df22b2156f75b6, path: original, persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with: {name: exact-unpublished-ab-pair}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: ABBA, equal plane bytes and exact GPU/body rollback
+        env:
+          BROWSER: ${{ matrix.browser }}
+        shell: bash
+        run: |
+          set -eu
+          echo "$OLD  STRATA-AGW2-baseline.zip" | sha256sum -c
+          echo "$NEW  STRATA-AGW2-speed.zip" | sha256sum -c
+          unzip -q STRATA-AGW2-baseline.zip -d old
+          unzip -q STRATA-AGW2-speed.zip -d new
+          pip install playwright==1.55.0
+          python -m playwright install --with-deps "$BROWSER"
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          export LIBGL_ALWAYS_SOFTWARE=1 INDOOR_PROFILE="$PWD/profile/tools/successor-client/indoor-profile/profile.mjs" DOOR_PERF_WORK="$PWD/evidence"
+          p=chrome; if test "$BROWSER" = firefox; then p=ff; fi
+          node original/tools/successor-client/paving-contact-proof/negative.mjs new/STRATA-AGW2-local-dev/unified/player/west-unified-paving.mjs
+          for variant in a-base a-candidate b-candidate b-base fault; do
+            n=new; if [[ "$variant" = *base ]]; then n=old; fi
+            xvfb-run -a -s '-screen 0 1600x1000x24' python -B "client/$D/run.py" "$p-agw2-$variant" "$n/STRATA-AGW2-local-dev/unified"
+          done
+          python "client/$D/measure.py" evidence "$BROWSER"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-perf-${{ matrix.browser }}
+          path: |
+            evidence/*.json
+            evidence/*.png
+            evidence/*.launch.log
+          if-no-files-found: warn
+  continuity:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix: {browser: [chromium, firefox], lane: [inside, west]}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: base, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: 841462fe1b2f35f2525c4e429981a97666460cd3, path: connectors, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: ab6e2a996f03bef01a5bb29dd420785fb6693be3, path: route, persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with: {name: exact-unpublished-ab-pair}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Original visual branch physical/real drawing course
+        env:
+          BROWSER: ${{ matrix.browser }}
+          COURSE: ${{ matrix.lane }}
+        run: |
+          set -eu
+          echo "$NEW  STRATA-AGW2-speed.zip" | sha256sum -c
+          pip install playwright==1.55.0 pillow
+          python -m playwright install --with-deps "$BROWSER"
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          unzip -q STRATA-AGW2-speed.zip
+          d=base/tools/successor-client/agw2-finish
+          mkdir witnesses
+          cp connectors/tools/metro/agw2-authored-connector.json route/tools/metro/west-one-world-preflight.json witnesses
+          python -B "$d/route_inputs.py" STRATA-AGW2-local-dev
+          xvfb-run -a -s '-screen 0 1600x1000x24' python -B "$d/run_lane.py" "$COURSE" "$BROWSER" witnesses STRATA-AGW2-local-dev evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-route-${{ matrix.lane }}-${{ matrix.browser }}
+          path: evidence
+          if-no-files-found: warn
+  portable:
+    needs: package
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix: {os: [windows-latest,ubuntu-24.04]}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: client, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: d8c7611c972feba1648ee78100c3f1dfe8fadc3f, path: independent, persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with: {name: exact-unpublished-ab-pair}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python -m pip install playwright==1.55.0 Pillow==11.3.0
+      - if: runner.os == 'Windows'
+        run: python -m playwright install chromium
+      - if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - name: Normal launch on loopback with input, exact assets and negative controls
+        shell: bash
+        run: python independent/qa/portable-gate/gate.py STRATA-AGW2-speed.zip "$NEW" agw2 evidence/http
+      - name: Same normal start through an ephemeral HTTPS loopback fixture
+        shell: bash
+        run: python "client/$D/tls.py" independent/qa/portable-gate/gate.py STRATA-AGW2-speed.zip "$NEW" evidence/tls
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-normal-${{ matrix.os }}
+          path: evidence/
+          if-no-files-found: warn
