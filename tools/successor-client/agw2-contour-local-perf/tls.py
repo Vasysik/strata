@@ -1,10 +1,10 @@
 """PRIVATE TEST ONLY: TLS at loopback forwards the exact unauthenticated local launcher bytes.
-No network deployment. Trust only the ephemeral test leaf's locally derived SPKI in this browser."""
+The game is expected to REFUSE TLS even on loopback; verify that unchanged guard. No network deployment. Trust only the ephemeral test leaf's locally derived SPKI in this browser."""
 import base64,contextlib,hashlib,http.client,http.server,importlib.util,json,ssl,subprocess,sys,tempfile,threading,zipfile
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
-from playwright.sync_api import BrowserType
+from playwright.sync_api import sync_playwright
 gate_mod, archive, expected, out=sys.argv[1:]; out=Path(out).resolve();out.mkdir(parents=True,exist_ok=True)
 spec=importlib.util.spec_from_file_location('portable_gate',gate_mod); gate=importlib.util.module_from_spec(spec);spec.loader.exec_module(gate)
 assert hashlib.sha256(Path(archive).read_bytes()).hexdigest()==expected
@@ -33,12 +33,22 @@ with tempfile.TemporaryDirectory() as td:
   thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
   try:
    url='https://127.0.0.1:%s/?world=dev-successor'%server.server_port
-   orig=BrowserType.launch
-   def trusted_once(self,*args,**kw):
-    kw['args']=[*kw.get('args',[]),'--ignore-certificate-errors-spki-list='+spki];return orig(self,*args,**kw)
-   with patch.object(BrowserType,'launch',trusted_once):result=gate.browser_gate(url,'agw2',out,None)
-   manifest=gate.inventory(link,'agw2')
-   assert all(p.removeprefix('/successor-input/') in manifest for p in result['post200CancelledJSON'])
-   assert result['ordinaryURL']==url and result['W_MAE']>result['idle_MAE']
-   (out/'https-result.json').write_text(json.dumps({'publicHosting':False,'track':'loopback-TLS','archiveSHA256':expected,'result':result},ensure_ascii=False,indent=2),encoding='utf-8')
+   with sync_playwright() as pw:
+    browser=pw.chromium.launch(args=['--ignore-certificate-errors-spki-list='+spki])
+    try:
+     ctx=browser.new_context(service_workers='block');page=ctx.new_page();requests=[];errors=[];foreign=[]
+     origin=url.split('/?')[0]
+     def visit(r):
+      if r.request.url.startswith(origin+'/'):r.continue_()
+      else:foreign.append(r.request.url);r.abort()
+     ctx.route('**/*',visit);page.on('request',lambda r:requests.append(r.url));page.on('pageerror',lambda e:errors.append(str(e)))
+     page.goto(url,wait_until='domcontentloaded');page.wait_for_function("document.querySelector('#error').textContent.length>0 || !document.querySelector('#play').disabled",timeout=60000)
+     msg=page.locator('#error').text_content()
+     assert msg.startswith('SUCCESSOR_DEV_ONLY: Новый мир доступен только на локальном DEV-сервере.'),msg
+     assert page.locator('#play').is_disabled() and page.locator('#hud').is_hidden() and page.url==url
+     assert not errors and not foreign and all('/successor-input/agw2.wasm' not in u for u in requests),(errors,foreign,requests)
+     assert page.evaluate("window.isSecureContext && typeof window.STRATA_S1_QA==='undefined'")
+     result={'refused':True,'exactMessage':msg,'playDisabled':True,'hudHidden':True,'noAGW2Wasm':True,'external':foreign}
+    finally:browser.close()
+   (out/'https-result.json').write_text(json.dumps({'publicHosting':False,'track':'loopback-TLS-deny','archiveSHA256':expected,'result':result},ensure_ascii=False,indent=2),encoding='utf-8')
   finally:server.shutdown();server.server_close()

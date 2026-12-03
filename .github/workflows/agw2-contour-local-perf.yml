@@ -146,9 +146,12 @@ jobs:
       - name: Normal launch on loopback with input, exact assets and negative controls
         shell: bash
         run: python independent/qa/portable-gate/gate.py STRATA-AGW2-speed.zip "$NEW" agw2 evidence/http
-      - name: Same normal start through an ephemeral HTTPS loopback fixture
+      - name: Unchanged local-only contract refuses HTTPS on baseline and candidate
         shell: bash
-        run: python "client/$D/tls.py" independent/qa/portable-gate/gate.py STRATA-AGW2-speed.zip "$NEW" evidence/tls
+        run: |
+          python "client/$D/tls.py" independent/qa/portable-gate/gate.py STRATA-AGW2-baseline.zip "$OLD" evidence/tls-old
+          python "client/$D/tls.py" independent/qa/portable-gate/gate.py STRATA-AGW2-speed.zip "$NEW" evidence/tls-new
+          python -c "import json;from pathlib import Path;r=lambda p:json.loads(Path(p).read_text(encoding='utf-8'))['result'];assert r('evidence/tls-old/https-result.json')==r('evidence/tls-new/https-result.json')"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
