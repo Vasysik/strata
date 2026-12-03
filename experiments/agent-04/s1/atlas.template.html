@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STRATA / historical atlas S1</title>
+<style>
+:root{color-scheme:dark;--bg:#181c20;--panel:#23282d;--line:#414b51;--text:#e3e1d9;--accent:#d1b785}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,sans-serif}
+main{max-width:1320px;margin:auto;padding:20px}header{border-bottom:1px solid var(--line);padding-bottom:14px}h1{font-size:clamp(24px,4vw,36px);margin:0;letter-spacing:.08em}h2{font-size:18px;margin:12px 0}p{line-height:1.55}.muted{color:#a7b0b4;font-size:13px}.warning{color:#e2c49a}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}button{background:#2c3338;color:var(--text);border:1px solid var(--line);border-radius:4px;padding:10px;cursor:pointer}button[aria-pressed=true]{border-color:var(--accent);background:#4b4539}button:focus-visible,input:focus-visible{outline:2px solid #e6ce91}input{width:100%;accent-color:var(--accent)}
+.layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(250px,1fr);gap:14px}.panel{background:var(--panel);border:1px solid var(--line);padding:14px;min-width:0}canvas{display:block;width:100%;height:auto;background:#111416;image-rendering:pixelated;cursor:crosshair}#metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.metric{border:1px solid var(--line);padding:9px;min-width:0}.metric b{font-size:21px;display:block;font-variant-numeric:tabular-nums}.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;margin:12px 0}.key{display:inline-block;width:11px;height:11px;margin-right:5px;border:1px solid #aeb0ac}ol{padding-left:22px;max-height:300px;overflow:auto}li{margin:8px 0}.ids{overflow-wrap:anywhere;font-family:monospace;font-size:11px}
+@media(max-width:780px){main{padding:10px}.layout{grid-template-columns:1fr}}
+</style>
+<main>
+<header><div class="muted">STRATA · DEVELOPMENT ATLAS / A04</div><h1>HISTORY IN STRATA</h1><p class="warning">Actual A03 terrain, C1 development IDs. Macro hydrology and fine-scale construction access remain provisional.</p><div id="world" class="ids"></div><button id="s1-parcel" type="button">Inspect selected S1 building</button></header>
+<nav id="eras" aria-label="Historical epochs"></nav>
+<label for="epoch">Timeline <span id="era-label"></span></label><input id="epoch" type="range" min="0" max="6" value="0">
+<div class="layout"><section class="panel"><h2>Regional map / 8 km × 4 km</h2><canvas id="map" width="990" height="510" aria-label="Terrain and historical parcels"></canvas>
+<div class="legend"><span><i class="key" style="background:#344f65"></i>Water / excluded</span><span><i class="key" style="background:#92948b"></i>Land</span><span><i class="key" style="background:#d1b785"></i>Road</span><span><i class="key" style="background:#aa7662"></i>Rail</span><span><i class="key" style="background:#ddd8c9"></i>Parcel</span><span><i class="key" style="background:#92534c"></i>Abandoned</span></div>
+<p class="muted">Click a parcel marker to inspect its actual event lineage. Markers are enlarged for readability; they do not represent building footprints to scale. Grid resolution 250 m.</p>
+<label for="parcel">Select parcel</label> <select id="parcel"><option value="">All parcels</option></select>
+<h2>Event log</h2><ol id="events"></ol></section>
+<aside class="panel"><h2>Population and economy</h2><nav><button id="west" aria-pressed="true">West</button><button id="east" aria-pressed="false">East</button></nav><div id="metrics"></div><h2>Parcel inspector</h2><div id="details" aria-live="polite"></div><div class="muted">Economic quantities are simulation units, not measured tonnes or census data.</div><p><a href="./history.json">History</a> · <a href="./handoff.json">Handoff</a> · <a href="./records.json">Records</a> · <a href="./manifest.bin">Manifest</a></p></aside></div>
+</main>
+<script id="graph" type="application/json">__GRAPH__</script>
+<script>
+"use strict";
+const g=JSON.parse(document.getElementById("graph").textContent);
+const el=id=>document.getElementById(id);
+const canvas=el("map"),ctx=canvas.getContext("2d");
+const xs=g.terrain.map(t=>t[0]),zs=g.terrain.map(t=>t[1]),minX=Math.min(...xs),minZ=Math.min(...zs),w=Math.max(...xs)-minX+1,h=Math.max(...zs)-minZ+1;
+const dx=canvas.width/w,dz=canvas.height/h;
+const pos=(x,z)=>[(x-minX+.5)*dx,(z-minZ+.5)*dz];
+const fmt=n=>n.toLocaleString("en");
+const kinds={1:"Settlement",2:"Industry",3:"Trunk transport",4:"Street",5:"Parcel",6:"Construction",7:"Renovation",8:"Closure",9:"Decay"};
+const causes={1:"Suitability",2:"Housing demand",3:"Resources",4:"Access",5:"Maintenance shock",6:"Depletion",7:"Replacement"};
+const types={1:"Nine-storey panel",2:"Cottages (experimental)",3:"Factory (experimental)",4:"Megastructure (experimental)"};
+let epoch=0,town=0,selected="";
+el("world").textContent="World ID: "+g.world+" · edge: "+g.edge+" · S1 parcel: "+g.selected_parcel; const byId=new Map(g.events.map(e=>[e.id,e]));
+function line(cells,color,width,dashed=false){if(!cells.length)return;ctx.beginPath();cells.forEach(([x,z],i)=>{const a=pos(x,z);if(i)ctx.lineTo(...a);else ctx.moveTo(...a)});ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dashed?[5,4]:[]);ctx.stroke();ctx.setLineDash([])}
+function marker(p){return pos((p.footprint[0][0]+p.footprint[1][0])/50000,(p.footprint[0][2]+p.footprint[1][2])/50000)}
+function render(){
+ const frame=g.epochs[epoch];el("epoch").value=epoch;el("era-label").textContent=frame.name+" · year "+frame.year;
+ for(const b of el("eras").children)b.setAttribute("aria-pressed",String(Number(b.dataset.epoch)===epoch));
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+ for(const [x,z,y,land,suit] of g.terrain){const [px,pz]=pos(x,z);const v=Math.round(Math.max(55,Math.min(170,75+y/400+suit/30)));ctx.fillStyle=land?"rgb("+v+","+v+","+(v-7)+")":"#344f65";ctx.fillRect(px-dx/2,pz-dz/2,dx+.5,dz+.5)}
+ line([[0,minZ-.5],[0,minZ+h-.5]],"#cad0cb",1,true);
+ if(epoch>=2)line(g.trunk.cells,"#d1b785",5);
+ if(epoch>=3)line(g.rail.cells,"#aa7662",2,true);
+ if(epoch>=1)g.sites.forEach(([x,z],i)=>{const [px,pz]=pos(x,z);ctx.beginPath();ctx.arc(px,pz,7,0,Math.PI*2);ctx.strokeStyle=i===town?"#fff1c1":"#b3b4ad";ctx.lineWidth=2;ctx.stroke()});
+ for(const p of frame.parcels){const [x,z]=marker(p);const [rx,rz]=pos(p.road_anchor[0]/25000,p.road_anchor[2]/25000);ctx.beginPath();ctx.moveTo(rx,rz);ctx.lineTo(x,z);ctx.strokeStyle="#b6a384";ctx.lineWidth=1.5;ctx.stroke();ctx.fillStyle=p.abandoned?"#92534c":p.typology===3?"#9e7f72":p.typology===4?"#bec4d0":"#ddd8c9";ctx.fillRect(x-6,z-6,12,12);if(p.id===selected){ctx.strokeStyle="#ffdf91";ctx.lineWidth=3;ctx.strokeRect(x-9,z-9,18,18)}}
+ const opts=el("parcel");opts.replaceChildren(new Option("All parcels",""));for(const p of frame.parcels)opts.add(new Option(types[p.typology]+" · "+p.id.slice(0,8),p.id));if(!frame.parcels.some(p=>p.id===selected))selected="";opts.value=selected;
+ const e=frame.economy[town];el("metrics").replaceChildren();
+ for(const [name,value] of [["Population",e.population],["Jobs",e.jobs],["Housing",e.housing],["Migration",e.migration],["Ore reserve",e.deposit],["Ore stock",e.ore_stock],["Extracted",e.mined],["Imported",e.imported],["Exported",e.exported],["Consumed",e.consumed]]){const box=document.createElement("div");box.className="metric";const title=document.createElement("span");title.textContent=name;const number=document.createElement("b");number.textContent=fmt(value);box.append(title,number);el("metrics").append(box)}
+ const p=frame.parcels.find(p=>p.id===selected);el("details").replaceChildren();const desc=document.createElement("p");desc.textContent=p?types[p.typology]+" · age "+p.age_years+" yr · maintenance "+p.maintenance+"/1000 · grade "+p.grade_delta_cm+" cm · "+(p.abandoned?"abandoned":"occupied"):"Select a parcel to inspect its construction and successor events.";el("details").append(desc);
+ if(p){const ids=document.createElement("p");ids.className="ids";ids.textContent="Parcel "+p.id+" / history "+p.history;el("details").append(ids)}
+ const list=el("events");list.replaceChildren();const ancestors=new Set();if(p){const stack=[p.history];while(stack.length){const id=stack.pop();if(ancestors.has(id))continue;const e=byId.get(id);if(!e)throw new Error("Missing causal event "+id);ancestors.add(id);stack.push(...e.predecessors)}}let events=g.events.filter(e=>e.epoch<=epoch&&(p?ancestors.has(e.id):e.region[0]===(town===0?-1:0)));
+ for(const ev of events){const li=document.createElement("li");li.textContent=g.epochs[ev.epoch].name+" · "+kinds[ev.kind]+" / "+causes[ev.cause]+" · "+ev.id.slice(0,8)+(ev.predecessors.length?" ← "+ev.predecessors.map(p=>p.slice(0,8)).join(", "):"");list.append(li)}
+}
+for(const f of g.epochs){const b=document.createElement("button");b.type="button";b.dataset.epoch=f.epoch;b.textContent=f.name;b.onclick=()=>{epoch=f.epoch;render()};el("eras").append(b)}
+el("s1-parcel").onclick=()=>{epoch=6;selected=g.selected_parcel;render()};
+el("epoch").oninput=e=>{epoch=Number(e.target.value);render()};
+el("parcel").onchange=e=>{selected=e.target.value;render()};
+for(const [id,index] of [["west",0],["east",1]])el(id).onclick=()=>{town=index;el("west").setAttribute("aria-pressed",String(town===0));el("east").setAttribute("aria-pressed",String(town===1));render()};
+canvas.onclick=e=>{const box=canvas.getBoundingClientRect();const x=(e.clientX-box.left)*canvas.width/box.width,z=(e.clientY-box.top)*canvas.height/box.height;let best=null,distance=18;for(const p of g.epochs[epoch].parcels){const [a,b]=marker(p),d=Math.hypot(a-x,b-z);if(d<distance){distance=d;best=p}}selected=best?best.id:"";render()};
+render();
+</script>
+</html>
