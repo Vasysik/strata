@@ -1,0 +1,73 @@
+name: STRATA AGP1 one-body pond browser
+on:
+  push:
+    branches: [work/adot-a10-agp1-city-pond-browser]
+    paths: [.github/workflows/adot-agp1-pond-browser.yml, tools/agp1-browser/**]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  browser:
+    if: github.repository == 'Vasysik/strata' && github.ref == 'refs/heads/work/adot-a10-agp1-city-pond-browser'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: {browser: [chromium, firefox]}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: client, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: 862219126234bac2ddcd6797bae5a6c2b7b7782d, path: controller, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: 880d5012119bff439c3379260afbcf6e119a9d4d, path: original-pond-views, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: 22330c952ba7deffeca7555ec4111adff3862a32, path: nature, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Fetch immutable portable AGW2 and reproduce common physics
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15668182567/zip" > outer.zip
+          echo 'a2b696a4fa7293cea04fd3d2cf808bdc5c10b6455b4c4ea199c65ba74f4b7579  outer.zip' | sha256sum --strict -c -
+          python - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          with ZipFile('outer.zip') as z:
+           keys=[k for k in z.namelist() if k.endswith('STRATA-AGW2-local-dev.zip')]
+           assert len(keys)==1; Path('base.zip').write_bytes(z.read(keys[0]))
+          with ZipFile('base.zip') as z:
+           for source,target in [('unified/source/source47.zip','source47.zip'),('unified/player/successor-input/dev-terrain.json','carrier.json')]:
+            Path(target).write_bytes(z.read('STRATA-AGW2-local-dev/'+source))
+          PY
+          echo '8779d1a9e773b36f7a93a3f7e79fa8562170ed4c28f739ebbcbe4370c260e161  base.zip' | sha256sum --strict -c -
+          rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+          d=/tmp/strata-agp1-repro-v1; mkdir "$d"; cp -a controller "$d/source"
+          (cd "$d/source"; export CARGO_HOME="$d/cargo" CARGO_TARGET_DIR="$d/target" CARGO_INCREMENTAL=0;
+           export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=/canonical/cargo --remap-path-prefix=$(pwd)=/canonical/strata";
+           cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown --manifest-path experiments/agent-07/integration/west-pond-handoff-v1/Cargo.toml)
+          cp "$d/target/wasm32-unknown-unknown/release/strata_a07_west_pond_handoff_v1.wasm" agp1.wasm
+          python -B nature/tools/metro/export_dev_west_pond_access.py source47.zip carrier.json > pond-line.json
+          python -c 'from pathlib import Path; Path("pond.json").write_bytes(Path("pond-line.json").read_bytes().removesuffix(bytes([10])))'
+          python client/tools/agp1-browser/build.py base.zip original-pond-views/tools/successor-client/west-pond-projection.mjs pond.json agp1.wasm served
+      - run: |
+          python -m pip install playwright pillow
+          python -m playwright install --with-deps ${{ matrix.browser }}
+      - name: Ordinary WASD/E one-shot tower to water, camera away, then return
+        run: |
+          set -euo pipefail
+          python -Bu served/START_UNIFIED.py --qa > server.log 2>&1 & host=$!; trap 'kill "$host" || true' EXIT
+          for i in {1..100}; do test -s server.log && break; sleep .1; done
+          url=$(head -1 server.log)
+          curl -fsS "${url}successor-input/agc3/6fed7568d29540731f18abeae745874b7033cbc63dde179d406d9d17f5b4b65f.json" -o tower.json
+          export LIBGL_ALWAYS_SOFTWARE=1 MOZ_WEBRENDER=1
+          xvfb-run -a python -Bu client/tools/agp1-browser/replay.py "$url" evidence client/tools/agp1-browser/original-route.json tower.json ${{ matrix.browser }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-agp1-pond-browser-${{ matrix.browser }}
+          path: |
+            evidence
+            server.log
