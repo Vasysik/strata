@@ -29,7 +29,9 @@ def stage(a):
  for k,h in BUNDLES.items():
   role='agw2-finish-'+k+'.json'
   m.ROLES[role]=['historic/emit_'+k+'.py',h,args,None]
-  b=m.generated_assets()(role);o=json.loads(b);i=o['interior'];f=o['facade'];assert sha(b)==h
+  b=m.generated_assets()(role)
+  from no_overlap import run as disjoint
+  receipts.append(disjoint(b));o=json.loads(b);i=o['interior'];f=o['facade'];assert sha(b)==h
   pts=[(x/1e6,y,z/1e6) for x,z,y in i['opaque']['vertices_xzy_mixed_cm']]+[tuple(float(Fraction(n)) for n in q) for q in f['positions_xyz_rational_cm']]
   lo,hi=[math.floor(min(p[j] for p in pts)) for j in range(3)],[math.ceil(max(p[j] for p in pts)) for j in range(3)]
   pins[k]=dict(n=len(b),bundle=h,inside=o['interior_raw_sha256'],outside=o['facade_raw_sha256'],base=i['base_raw_sha256'],house=i['house_raw_sha256'],parcel=i['parcel'],floor=i['verified_ground_top_plane_cm'],roof=i['roof_soffit_world_y_cm'],windows=len(i['measured_window_spans']),bounds=lo+hi,origin=[lo[0]//10000*10000,0,lo[2]//10000*10000],faces=[sum(len(x['triangles_with_material']) for x in [i['opaque'],i.get('service_door_reveals',{'triangles_with_material':[]})]),len(f['triangles_with_material'])])
@@ -52,6 +54,7 @@ def stage(a):
  read.write_text(s,encoding='utf-8',newline='\n')
  assert sha((player/'successor-input/agw2.wasm').read_bytes())=='c89a485de0b31435cec52042265f6472ee9f25124cfc86368b396bfef5ad5f73'
  assert not list((u/'source').rglob('__pycache__'))
+ print('cross-layer exact-area checks',receipts)
  print('source-only staged',pins)
 if __name__=='__main__':
  p=argparse.ArgumentParser(description=__doc__);p.add_argument('archive',type=Path);p.add_argument('out',type=Path);stage(p.parse_args())
