@@ -1,0 +1,142 @@
+name: STRATA same-byte atlas combined perf and play gates
+on:
+  push:
+    branches: [work/adot-combined-atlas-byte-pass]
+    paths: [.github/workflows/adot-agp1-atlas-byte-pass.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compose:
+    if: github.repository == 'Vasysik/strata' && github.ref == 'refs/heads/work/adot-combined-atlas-byte-pass'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Check immutable seven-gate combined game and build isolated pair
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          set -euxo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47005230303" --jq .conclusion)" = success
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15671009359/zip" > exact-artifact.zip
+          echo 'bdf41de2003db23fc8c876928417d628823786f502e77f65b6c737a405def15a  exact-artifact.zip' | sha256sum --strict -c -
+          unzip -p exact-artifact.zip STRATA-West-and-Pond-local-dev.zip > original.zip
+          python tools/agp1-atlas-byte-pass/build.py original.zip STRATA-West-and-Pond-local-dev.zip
+          echo '2b748e14e19ae8b1652d6852faeff1dfd5cd7ac852cc1e0e27923e414aa22c0a  STRATA-West-and-Pond-local-dev.zip' | sha256sum --strict -c -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: strata-atlas-bytes-input
+          path: |
+            original.zip
+            STRATA-West-and-Pond-local-dev.zip
+  real:
+    needs: compose
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: {browser: [chromium, firefox], lane: [inside, west]}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: client, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: 841462fe1b2f35f2525c4e429981a97666460cd3, path: connectors, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: ab6e2a996f03bef01a5bb29dd420785fb6693be3, path: historic, persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with: {name: strata-atlas-bytes-input}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Real single-avatar journey; no game-coordinate injection; interior and outdoor frame proofs
+        env:
+          BROWSER: ${{ matrix.browser }}
+          COURSE: ${{ matrix.lane }}
+        run: |
+          set -euxo pipefail
+          echo '2b748e14e19ae8b1652d6852faeff1dfd5cd7ac852cc1e0e27923e414aa22c0a  STRATA-West-and-Pond-local-dev.zip' | sha256sum --strict -c -
+          unzip -q STRATA-West-and-Pond-local-dev.zip
+          pip install playwright==1.55.0 pillow
+          python -m playwright install --with-deps "$BROWSER"
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          d=client/tools/successor-client/agw2-finish; n=client/tools/agp1-visual-one-world
+          mkdir courses witnesses
+          cp "$d"/{inside-course.py,run_lane.py,route_inputs.py} courses
+          cp "$n"/original-route.json courses
+          python -B "$n/course.py" "$d/west-course.py" courses/west-course.py
+          python -B "$n/settle_test.py" courses/inside-course.py courses/west-course.py
+          cp connectors/tools/metro/agw2-authored-connector.json historic/tools/metro/west-one-world-preflight.json witnesses
+          python -B courses/route_inputs.py STRATA-West-and-Pond-local-dev
+          xvfb-run -a -s '-screen 0 1600x1000x24' python -B courses/run_lane.py "$COURSE" "$BROWSER" witnesses STRATA-West-and-Pond-local-dev evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-atlas-bytes-${{ matrix.lane }}-${{ matrix.browser }}
+          path: evidence
+          if-no-files-found: warn
+  native:
+    needs: [compose, real]
+    strategy:
+      fail-fast: false
+      matrix: {os: [windows-latest, ubuntu-24.04]}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with: {name: strata-atlas-bytes-input}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python -m pip install playwright pillow
+      - if: runner.os == 'Windows'
+        run: python -m playwright install chromium
+      - if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - name: Exact ZIP in clean Unicode folder, no QA, real W response, original four alternate entries, physical and visual roles
+        run: python tools/agp1-atlas-byte-pass/native.py STRATA-West-and-Pond-local-dev.zip 2b748e14e19ae8b1652d6852faeff1dfd5cd7ac852cc1e0e27923e414aa22c0a agp1 evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-atlas-bytes-ordinary-native-${{ matrix.os }}
+          path: evidence
+  compare:
+    needs: compose
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix: {browser: [chromium, firefox]}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with: {name: strata-atlas-bytes-input}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: ABBA, repeated keyboard E, before-after fixed pose and identical 42 ranges
+        env: {BROWSER: '${{ matrix.browser }}'}
+        run: |
+          set -euxo pipefail
+          echo 'bc4aab31fd714f9af0225d53588f226b53bef5b19a050d2cf696b8e91d68ac3a  original.zip' | sha256sum -c -
+          echo '2b748e14e19ae8b1652d6852faeff1dfd5cd7ac852cc1e0e27923e414aa22c0a  STRATA-West-and-Pond-local-dev.zip' | sha256sum -c -
+          pip install playwright==1.55.0 pillow
+          python -m playwright install --with-deps "$BROWSER"
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          unzip -q original.zip -d base
+          unzip -q STRATA-West-and-Pond-local-dev.zip -d candidate
+          dir=tools/agp1-atlas-byte-pass
+          export INDOOR_PROFILE="$PWD/$dir/instrument.js" DOOR_PERF_WORK="$PWD/evidence"
+          prefix=c;test "$BROWSER" != firefox || prefix=ff
+          for i in 1-base 1-candidate 2-candidate 2-base;do
+            tag=${i#*-}
+            xvfb-run -a -s '-screen 0 1600x1000x24' python "$dir/probe.py" "$prefix-$i" "$tag/STRATA-West-and-Pond-local-dev/unified" > "$prefix-$i.log"
+          done
+          python "$dir/compare.py" evidence "$prefix"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-atlas-bytes-perf-${{ matrix.browser }}
+          path: |
+            evidence/*.json
+            evidence/*.png
+            evidence/*.log
+            *.log
