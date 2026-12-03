@@ -1,7 +1,7 @@
-name: STRATA independent portable acceptance
+name: STRATA independent finished-house portable acceptance
 on:
   push:
-    branches: [work/adot-qa-agw2-portable-gate]
+    branches: [work/adot-qa-agw2-contour-portable]
     paths: ['qa/portable-gate/**','.github/workflows/strata-independent-portable.yml']
 permissions: {contents: read, actions: read}
 jobs:
@@ -60,6 +60,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: strata-independent-portable-${{ matrix.os }}-${{ github.run_id }}
+          name: strata-independent-contours-${{ matrix.os }}-${{ github.run_id }}
           path: evidence/
           if-no-files-found: warn

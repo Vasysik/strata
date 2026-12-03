@@ -1,7 +1,7 @@
 {
   "track": "agw2",
-  "artifactId": 15668182567,
-  "artifactSha256": "a2b696a4fa7293cea04fd3d2cf808bdc5c10b6455b4c4ea199c65ba74f4b7579",
-  "member": "STRATA-AGW2-local-dev.zip",
-  "zipSha256": "8779d1a9e773b36f7a93a3f7e79fa8562170ed4c28f739ebbcbe4370c260e161"
+  "artifactId": 15670207181,
+  "artifactSha256": "7626d5d687f94e7da013cf3f08b23c0628292385d773f587c2676983a92ab4eb",
+  "member": "STRATA-AGW2-contours-RC.zip",
+  "zipSha256": "2e50b52e8d241e273a0c6f916edafce6d8f0e09b5286f1b71199e876f96bdc5f"
 }

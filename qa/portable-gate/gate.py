@@ -22,6 +22,10 @@ RETAINED = {
     'street-rational.json':'dfa3e13c9388561d19c2650a3228babb823b96a39a7faf491ba6f841f7b55c1c'}
 ADDED = {'agw2-house-b481.json':('6ecfce6eae87666e94a2908f8eacef65488c7b0aa50e5681dbb7606c1fbf1402',281857),
          'agw2-house-736c.json':('9f573b1e761840be4f779363792680e66d5c11db8e8dd1d9a5b07f93cf91ce89',307002)}
+ADDED.update({
+    'agw2-finish-08da.json':('a94e9689f2d3e88abee85416a3bf7681d236beae24aa59d8ad5e1c25ead8747a',384961),
+    'agw2-finish-b481.json':('36ebf3368c9ad07498e22f311b56de9bb6fc52555d9712e32b0cd67f7b5f1c96',705800),
+    'agw2-finish-736c.json':('77d8dd29e31b309cf951ebbe57e71a95d65d12c8ffde641237dd120620702535',686934)})
 ENV = dict(os.environ,PYTHONIOENCODING='utf-8',PYTHONUTF8='1',PYTHONDONTWRITEBYTECODE='1')
 PUBLIC = re.compile(r'^Единый западный район: (http://127\.0\.0\.1:[1-9]\d*/\?world=dev-successor)$')
 sha = lambda b: hashlib.sha256(b).hexdigest()
@@ -216,7 +220,7 @@ def main():
                      'cancelled source outside independent exact-byte preflight')
             rep['lineEndings']=line_endings(root,a.track)
             rep['missingSource']=[missing_source(root,out,n) for n in
-                ('source/source47.zip','source/historic/export_dev_historic_houses.py')]
+                ('source/source47.zip','source/historic/export_dev_historic_houses.py','source/historic/finish_bundle.py')]
             rep['result']='PASS'
     except Exception:
         rep['failure']=traceback.format_exc()
