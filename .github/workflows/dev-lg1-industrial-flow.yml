@@ -1,0 +1,20 @@
+name: STRATA-LG1 industrial supply
+on:
+  push:
+    branches: [work/adot-dev-lg1-industrial-flow]
+    paths: ['tools/industrial_lg1/**', '.github/workflows/dev-lg1-industrial-flow.yml']
+  pull_request:
+    paths: ['tools/industrial_lg1/**', '.github/workflows/dev-lg1-industrial-flow.yml']
+permissions:
+  contents: read
+jobs:
+  frozen-west:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Replay original source members and conservation/refusal gates
+        working-directory: tools/industrial_lg1
+        run: |
+          python3 -m unittest -v test_industrial_flow.Flow
+          python3 plan_dev_industrial_flow.py --enable-lg1 --escrow west-lg1-members.zip > "$RUNNER_TEMP/lg1.json"
+          cmp "$RUNNER_TEMP/lg1.json" west-lg1-receipt.json
