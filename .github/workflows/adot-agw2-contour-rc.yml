@@ -1,0 +1,99 @@
+name: STRATA AGW2 three source-bound opaque finishes
+on:
+  push:
+    branches: [work/adot-a10-agw2-contour-rc]
+    paths: [.github/workflows/adot-agw2-contour-rc.yml, 'tools/successor-client/agw2-finish/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: base
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 4fc35b577bf25d91debc1e6e1678120d2ff34349
+          path: inside08
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 4b85212476ce4c7ecaa396757feae02e359c9861
+          path: insidewest
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 540be1d4db71acd4a8af29079d63c081859d99e0
+          path: facade
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - shell: bash
+        env: {GH_TOKEN: ${{ github.token }}}
+        run: |
+          set -eu
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15668182567/zip" > upstream.zip
+          echo "a2b696a4fa7293cea04fd3d2cf808bdc5c10b6455b4c4ea199c65ba74f4b7579  upstream.zip" | sha256sum -c
+          unzip -q upstream.zip STRATA-AGW2-local-dev.zip
+          echo "8779d1a9e773b36f7a93a3f7e79fa8562170ed4c28f739ebbcbe4370c260e161  STRATA-AGW2-local-dev.zip" | sha256sum -c
+          d=base/tools/successor-client/agw2-finish
+          cp inside08/tools/metro/export_dev_08da_interior_contours.py "$d/"
+          cp insidewest/tools/metro/export_dev_west_interior_contours.py "$d/"
+          cp facade/tools/metro/{export_dev_west_block_coverage.py,export_dev_facade_relief.py} "$d/"
+          python -B "$d/prepare_finish.py" STRATA-AGW2-local-dev.zip staged > source-proof.txt
+          mkdir artifact
+          python -B "$d/pack_finish.py" staged STRATA-AGW2-local-dev.zip artifact/STRATA-AGW2-contours-RC.zip | tee artifact/checksum.txt
+          cp source-proof.txt artifact/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: strata-agw2-opaque-candidate-no-release
+          path: artifact
+  real-games:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix: {browser: [chromium, firefox], lane: [inside, west]}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: base, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with:
+          ref: 841462fe1b2f35f2525c4e429981a97666460cd3
+          path: connectors
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ab6e2a996f03bef01a5bb29dd420785fb6693be3
+          path: route
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with: {name: strata-agw2-opaque-candidate-no-release}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Same real browser, unchanged physics, drawing and movement gates
+        env:
+          BROWSER: ${{ matrix.browser }}
+          COURSE: ${{ matrix.lane }}
+        run: |
+          set -eu
+          pip install playwright==1.55.0 pillow
+          python -m playwright install --with-deps "$BROWSER"
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          unzip -q STRATA-AGW2-contours-RC.zip
+          d=base/tools/successor-client/agw2-finish
+          mkdir -p witnesses
+          cp connectors/tools/metro/agw2-authored-connector.json route/tools/metro/west-one-world-preflight.json witnesses
+          python -B "$d/route_inputs.py" STRATA-AGW2-local-dev
+          xvfb-run -a -s '-screen 0 1600x1000x24' python -B "$d/run_lane.py" "$COURSE" "$BROWSER" witnesses STRATA-AGW2-local-dev evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-agw2-contours-${{ matrix.lane }}-${{ matrix.browser }}
+          path: evidence
+          if-no-files-found: warn
