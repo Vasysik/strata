@@ -66,7 +66,11 @@ export function attach(base,tokens){
  for(const t of tokens){need(chunks.filter(x=>x.kind==='successor-exterior'&&x.parcel===t.parcel&&x.sourceHash===t.base).length===1&&chunks.filter(x=>x.kind==='successor-interior-static'&&x.sourceOverlaySha256===t.house).length===1,'unpaired exact live house');
   for(const {data,kind,sourceHash,page,origin,min,max} of t.groups){pages.push(page);chunks.push({kind,sourceHash,parcel:t.parcel,near:true,slot:chunks.length,first:len/7,count:data.length/7,materialPage:pages.length,origin,min,max});pieces.push(data);len+=data.length;}
  }
- need(len*4<=8*1024*1024&&pages.length<=32&&chunks.length<=96,'retained AGW2 budget');
+ // AGW2 reference 46997457258: the actual heavy+C band's complete pre-art working set has 130 ranges.
+ // The 96-range DEV_SCENE decoder belongs to a different format. Do not remove any original range.
+ const originalCounts={'08da':40,b481:53,'736c':130};
+ need(tokens.length===1&&base.chunks.length===originalCounts[tokens[0].key]&&chunks.length===base.chunks.length+2&&chunks.length<=132&&
+      len*4<=8*1024*1024&&pages.length<=32,'retained AGW2 per-band closure and memory budget');
  const verts=new Float32Array(len);let off=0;for(const p of pieces){verts.set(p,off);off+=p.length;}
  return {...base,verts,chunks,atlas:{...base.atlas,pages},sourceHashes:chunks.map(c=>c.sourceHash)};
 }

@@ -27,7 +27,7 @@ from PIL import Image,ImageChops
 def change(page,root,name,snapshot):
  s=snapshot();assert s['engine']['grounded'] and s['engine']['recoveries']=='0'
  page.evaluate('() => {window.__STRATA_FINISH_PAIR__=null;window.__STRATA_COMPARE_FRAME__=true;}')
- page.wait_for_function('!!window.__STRATA_FINISH_PAIR__',{ } if False else None,timeout=14000) if False else page.wait_for_function('!!window.__STRATA_FINISH_PAIR__',timeout=14000)
+ page.wait_for_function('!!window.__STRATA_FINISH_PAIR__',timeout=14000)
  pair=page.evaluate('window.__STRATA_FINISH_PAIR__');im=[]
  for k in ('before','after'):
   url=pair.pop(k);assert url.startswith('data:image/png;base64,')
@@ -76,7 +76,7 @@ with sync_playwright() as pw:
    page.keyboard.down('w')
    try:
     if l<21:page.wait_for_timeout(35)
-    else:page.wait_for_function('(s)=>{const q=STRATA_S1_QA();return !!q.error||q.feet[0]*s[0]+q.feet[2]*s[1]>=s[2]}',arg=[dx,dz,behind],polling='raf',timeout=38000)
+    else:page.wait_for_function('(s)=>{const q=STRATA_S1_QA();return !!document.querySelector('#error').textContent||q.feet[0]*s[0]+q.feet[2]*s[1]>=s[2]}',arg=[dx,dz,behind],polling='raf',timeout=38000)
    finally:page.keyboard.up('w')
    page.wait_for_timeout(35)
   raise AssertionError((phase,(x,z),snap()['feet'],stream()))
@@ -92,6 +92,7 @@ with sync_playwright() as pw:
   assert any(b['kind']=='road' for b in v['batches'])
   eligible=[b for b in v['batches'] if b['kind'] in ('agw2-exterior-finish','agw2-interior-finish')]
   assert len(eligible)==({-12:2,-11:2,-10:2,-9:0}[w]),(w,[(b['kind'],b['sourceHash']) for b in eligible])
+  assert len(v['batches'])=={-12:55,-11:42,-10:132,-9:19}[w],(w,len(v['batches']))
   dump(n+'-gpu',v);audits[n]=w
   return v
  def house(key,obj,window,field,prisms):
