@@ -1,0 +1,10 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>STRATA · Восточный цех · ELG1</title><style>
+*{box-sizing:border-box}body{margin:0;color:#e3e3d8;background:#131918;font:15px/1.5 system-ui,sans-serif}
+main{width:min(100%,1080px);margin:auto;padding:16px}header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{font:500 clamp(20px,3vw,34px)/1.2 Georgia,serif;margin:3px 0 12px}small,.hint{color:#a7b4ab}select,button{background:#26332e;border:1px solid #728279;color:inherit;padding:.45em;font:inherit}
+canvas{display:block;width:100%;height:auto;outline:none;cursor:crosshair;image-rendering:pixelated}.scene{position:relative;background:#35433e}
+#mark{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#e1e3cc;pointer-events:none;font-size:.8rem}#status{margin-top:8px}#error{color:#ff997d}#view{display:flex;justify-content:space-between}
+</style><main><small>STRATA / АРХИВ НЕОБИТАЕМЫХ ТЕРРИТОРИЙ / ИССЛЕДОВАНИЕ ELG1</small><header><h1>Восточная мастерская</h1>
+<form><select id="policy" aria-label="Сценарий"><option value="continue">Достроенная пристройка</option><option value="freeze-annex">Замороженная стройка</option><option value="retire">Закрытая территория</option></select> <button type="submit">Войти с улицы</button></form></header>
+<div class="scene"><canvas tabindex="0" width="640" height="360" aria-label="Вид от первого лица"></canvas><span id="mark">·</span></div><div id="view"><span id="status">Выбери один из трёх исходов.</span><small>ОБРАЗЕЦ ВОСТОЧНОГО УЧАСТКА · НЕ ОБЩАЯ КАРТА</small></div>
+<p class="hint">WASD: движение · потяни мышью: осмотр · Shift: бег · C: пригнуться · пробел: прыжок. Каждый вход начинает отдельную историю на исходной оси улицы.</p><div id="error" role="alert"></div></main><script type="module" src="./walk.mjs"></script></html>

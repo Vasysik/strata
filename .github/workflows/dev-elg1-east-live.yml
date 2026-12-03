@@ -1,0 +1,37 @@
+name: ELG1 east workshop browser
+on:
+  push:
+    branches: ['work/adot-a10-east-lifecycle-live-elg1']
+    paths: ['experiments/agent-07/integration/east-life-elg1/**','.github/workflows/dev-elg1-east-live.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox]
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      P: experiments/agent-07/integration/east-life-elg1
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/elg-live
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      MOZ_WEBRENDER: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+      - run: |
+          cargo +1.85.1 build --lib --locked --release --target wasm32-unknown-unknown --manifest-path "$P/Cargo.toml"
+          python "$P/browser/stage.py" "$P/browser/test-ELP1.zip" "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/strata_a07_east_life_elg1.wasm" "$RUNNER_TEMP/served"
+          mkdir -p "$RUNNER_TEMP/proof"
+          node "$P/browser/check_live.mjs" "$RUNNER_TEMP/served" "$P/proof-receipt.json" | tee "$RUNNER_TEMP/proof/live-reference.json"
+      - run: python -m pip install playwright==1.59.0 && python -m playwright install --with-deps ${{ matrix.engine }}
+      - run: xvfb-run -a python "$P/browser/check_walk.py" "$RUNNER_TEMP/served" "$RUNNER_TEMP/proof" ${{ matrix.engine }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 'ELG1-east-${{ matrix.engine }}-evidence'
+          path: ${{ runner.temp }}/proof
+          if-no-files-found: error

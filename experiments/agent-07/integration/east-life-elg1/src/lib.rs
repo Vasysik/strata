@@ -39,7 +39,8 @@ fn terrain(manifest:&[u8],raw:[&[u8];2])->R<World>{
  World::from_verified_successor_terrain(FRAME,&tiles).map_err(|_|"terrain not admitted")
 }
 fn pos(V(x,y,z):V)->[f64;3]{[x,y,z]}
-fn proof(manifest:&[u8],tiles:[&[u8];2],data:&[u8])->R<Value>{
+type Stop = Option<(String,Value,f64,[i64;2])>;
+fn admit(manifest:&[u8],tiles:[&[u8];2],data:&[u8])->R<(World,Controller,&'static str,usize,Stop)>{
  let (p,_,count)=*MODELS.iter().find(|q|id(q.1)==Ok(commitment(data))).ok_or("unknown ELG1 model")?;
  let d:Value=serde_json::from_slice(data).map_err(|_|"bad ELG1")?;
  if d["policy"]!=p||d["parcel"]!="08e1e087f1291b219f19a4ab8bb5a46c565dd1c0014b2685f3ce39ffa4447179"||
@@ -62,8 +63,12 @@ fn proof(manifest:&[u8],tiles:[&[u8];2],data:&[u8])->R<Value>{
  let w=terrain(manifest,tiles)?.with_verified_rational_vertical_prisms(FRAME,ctx,&source,&prisms).map_err(|_|"typed prism admission rejected")?;
  // Fresh run starts at the native street line on untouched terrain, not at/inside an obstruction.
  let anchor=V(500.,748.25+0.12,287.50);
- let mut c=Controller::spawn_successor_near(&w,anchor).ok_or("natural road spawn failed")?;
+ let c=Controller::spawn_successor_near(&w,anchor).ok_or("natural road spawn failed")?;
  if !c.grounded()||c.contact_material(&w)!=1||(c.position().0-500.).abs()>0.012||(c.position().1-748.25).abs()>0.025{return Err("wrong original road contact");}
+ Ok((w,c,p,prisms.len(),contact))
+}
+fn proof(manifest:&[u8],tiles:[&[u8];2],data:&[u8])->R<Value>{
+ let (w,mut c,p,count,contact)=admit(manifest,tiles,data)?;
  let mut reached=vec![];let mut denial=None;let mut travel=0.;let mut max_y=0f64;let mut max_xz=0f64;
  let samples=[("road",500.,748.25),("frontage-mid",492.25512,748.05),("outside-gate",490.85,748.05),("old-hall",484.24,748.05),("annex",475.888,748.05)];
  for (i,(name,x,y)) in samples.iter().enumerate(){
@@ -90,15 +95,20 @@ fn proof(manifest:&[u8],tiles:[&[u8];2],data:&[u8])->R<Value>{
   }
  }
  if denial.is_none()!=(p=="continue"){return Err("wrong terminal condition");}
- Ok(json!({"status":"PASS","policy":p,"prisms":prisms.len(),"reached":reached,"denial":denial,"travel_m":travel,
+ Ok(json!({"status":"PASS","policy":p,"prisms":count,"reached":reached,"denial":denial,"travel_m":travel,
            "last_tick":c.ticks(),"max_y_step_m":max_y,"max_xz_step_m":max_xz,"recoveries":c.recovery_count(),"final_feet":pos(c.position())}))
 }
-pub fn packet(bytes:&[u8])->R<Value>{
+fn fields(bytes:&[u8])->R<[&[u8];4]>{
  if bytes.len()>MAX_PACKET||bytes.get(..4)!=Some(b"ELP1"){return Err("invalid packet");}
  let mut tail=&bytes[4..];let mut fs=vec![];
  for _ in 0..4{let n=u32::from_le_bytes(tail.get(..4).ok_or("missing length")?.try_into().map_err(|_|"field length")?) as usize;
   tail=&tail[4..];fs.push(tail.get(..n).ok_or("short field")?);tail=&tail[n..];}
- if !tail.is_empty(){return Err("trailing bytes");}proof(fs[0],[fs[1],fs[2]],fs[3])
+ if !tail.is_empty(){return Err("trailing bytes");}Ok([fs[0],fs[1],fs[2],fs[3]])
 }
 #[cfg(target_arch="wasm32")]
 mod wasm;
+#[cfg(target_arch="wasm32")]
+mod live;
+pub fn packet(bytes:&[u8])->R<Value>{
+ let [m,a,b,d]=fields(bytes)?;proof(m,[a,b],d)
+}
