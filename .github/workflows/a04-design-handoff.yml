@@ -1,0 +1,78 @@
+name: A04 causal design and access handoff
+on:
+  pull_request:
+    paths:
+      - 'experiments/agent-04/urban-growth/**'
+      - '.github/workflows/a04-design-handoff.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  designs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 30b7557e287988408071870514564a3f9a379524
+          path: a05
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Pinned Rust
+        run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy
+      - name: Fetch immutable city and A03 receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for pair in '15557725673 city' '15556991807 support' '15558111452 engineering'; do
+            read -r id name <<< "$pair"
+            curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/vnd.github+json' "https://api.github.com/repos/Vasysik/strata/actions/artifacts/$id/zip" --output "$RUNNER_TEMP/$name.zip"
+          done
+      - name: Exact A05 selection and checked source handoff
+        run: |
+          set -euo pipefail
+          dir=experiments/agent-04/urban-growth
+          out="$RUNNER_TEMP/designs"
+          mkdir -p "$out"
+          python "$dir/design_handoff.py" prepare "$RUNNER_TEMP/city.zip" "$RUNNER_TEMP/support.zip" "$RUNNER_TEMP/engineering.zip" "$out"
+          rustup run 1.85.1 rustfmt --edition 2021 --emit stdout "$dir/choose_briefs.rs" > "$out/choose_briefs.formatted.rs"
+          set +e
+          rustup run 1.85.1 rustfmt --edition 2021 --check "$dir/choose_briefs.rs" > "$out/choose-fmt.log" 2>&1
+          fmt=$?
+          set -e
+          cd a05
+          test "$(git rev-parse HEAD)" = 30b7557e287988408071870514564a3f9a379524
+          cargo +1.85.1 test --locked -p strata-architecture 2>&1 | tee "$out/a05-tests.log"
+          CARGO_PROFILE_RELEASE_LTO=false cargo +1.85.1 build --locked --release -p strata-architecture -p strata-core -p strata-math --target-dir "$RUNNER_TEMP/target"
+          cd ..
+          target="$RUNNER_TEMP/target/release"
+          args=(--edition=2021 -L "dependency=$target/deps" --extern "strata_architecture=$target/libstrata_architecture.rlib" --extern "strata_math=$target/libstrata_math.rlib")
+          rustup run 1.85.1 rustc "${args[@]}" -D warnings "$dir/choose_briefs.rs" -o "$RUNNER_TEMP/choose"
+          rustup run 1.85.1 clippy-driver "${args[@]}" -D warnings "$dir/choose_briefs.rs" -o "$RUNNER_TEMP/choose-lint"
+          "$RUNNER_TEMP/choose" "$out/requests.tsv" "$out/designs.tsv"
+          "$RUNNER_TEMP/choose" "$out/requests.tsv" "$out/repeat.tsv"
+          cmp "$out/designs.tsv" "$out/repeat.tsv"
+          python "$dir/design_handoff.py" finish "$out"
+          test "$fmt" = 0
+      - name: Evidence receipt
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/designs"
+          cd "$RUNNER_TEMP/designs"
+          git -C "$GITHUB_WORKSPACE" rev-parse HEAD > source-sha.txt
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-city-design-handoff-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/designs
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,78 @@
+name: A04 urban growth development
+on:
+  pull_request:
+    paths:
+      - 'crates/strata-history/**'
+      - 'experiments/agent-04/urban-growth/**'
+      - '.github/workflows/a04-urban-growth.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  city:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Pinned toolchain
+        run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy
+      - name: Download exact regression input
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/city"
+          curl --fail --silent --show-error --location \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' \
+            'https://api.github.com/repos/Vasysik/strata/actions/artifacts/15547627902/zip' \
+            --output "$RUNNER_TEMP/history.zip"
+          python experiments/agent-04/urban-growth/prepare.py "$RUNNER_TEMP/history.zip" "$RUNNER_TEMP/input"
+      - name: Build and verify actual city
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/city"
+          dir=experiments/agent-04/urban-growth
+          rustup run 1.85.1 rustfmt --edition 2021 --emit stdout crates/strata-history/src/urban.rs > "$out/urban.formatted.rs"
+          rustup run 1.85.1 rustfmt --edition 2021 --emit stdout "$dir/main.rs" > "$out/adapter.formatted.rs"
+          set +e
+          cargo +1.85.1 fmt -p strata-history -- --check > "$out/history-fmt.log" 2>&1
+          fmt=$?
+          rustup run 1.85.1 rustfmt --edition 2021 --check "$dir/main.rs" > "$out/adapter-fmt.log" 2>&1
+          afmt=$?
+          set -e
+          cargo +1.85.1 test --locked -p strata-history 2>&1 | tee "$out/tests.log"
+          cargo +1.85.1 clippy --locked -p strata-history --all-targets -- -D warnings 2>&1 | tee "$out/clippy.log"
+          CARGO_PROFILE_RELEASE_LTO=false cargo +1.85.1 build --locked --release --target-dir "$RUNNER_TEMP/target" -p strata-history -p strata-terrain -p strata-core 2>&1 | tee "$out/build.log"
+          target="$RUNNER_TEMP/target/release"
+          args=(--edition=2021 -L "dependency=$target/deps" --extern "strata_history=$target/libstrata_history.rlib" --extern "strata_terrain=$target/libstrata_terrain.rlib" --extern "strata_core=$target/libstrata_core.rlib")
+          rustup run 1.85.1 rustc "${args[@]}" -C opt-level=3 -D warnings "$dir/main.rs" -o "$RUNNER_TEMP/grow"
+          rustup run 1.85.1 clippy-driver "${args[@]}" -D warnings "$dir/main.rs" -o "$RUNNER_TEMP/grow-lint"
+          "$RUNNER_TEMP/grow" "$RUNNER_TEMP/input" "$out/forward.tsv" forward
+          "$RUNNER_TEMP/grow" "$RUNNER_TEMP/input" "$out/reverse.tsv" reverse
+          cmp "$out/forward.tsv" "$out/reverse.tsv"
+          python "$dir/pack.py" "$RUNNER_TEMP/input" "$out/forward.tsv" "$out"
+          git diff --exit-code
+          printf 'history_fmt\t%s\nadapter_fmt\t%s\n' "$fmt" "$afmt" | tee "$out/strict-status.tsv"
+          test "$fmt" = 0 && test "$afmt" = 0
+      - name: Record evidence
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/city"
+          cd "$RUNNER_TEMP/city"
+          git -C "$GITHUB_WORKSPACE" rev-parse HEAD > source-sha.txt
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-urban-development-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/city
+          if-no-files-found: error
+          retention-days: 14
