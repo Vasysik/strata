@@ -162,3 +162,9 @@ pub mod fixture;
 
 /// Shared canonical S1 record types and codecs.
 pub mod records;
+
+/// Non-authoritative chunk streaming and canonical record admission.
+pub mod runtime;
+
+/// Separate development golden vectors (never a release genesis).
+pub mod fixture_development;
