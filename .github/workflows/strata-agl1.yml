@@ -1,0 +1,58 @@
+name: STRATA AGL1 lived local game
+on:
+  push:
+    branches: [work/adot-a10-agl1-lived-inspections]
+    paths: ['tools/successor-client/agl1/**','.github/workflows/strata-agl1.yml']
+permissions: {contents: read, actions: read}
+jobs:
+  source-and-game:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: {browser: [chromium, firefox]}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: base, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: 841462fe1b2f35f2525c4e429981a97666460cd3, path: west, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: ab6e2a996f03bef01a5bb29dd420785fb6693be3, path: route, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: e80c22fb3363a1debfe7ed6821d1b5543f8c9ab8, path: history, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Reproduce the exact previous game and trace receipts
+        env: {GH_TOKEN: ${{ github.token }}}
+        run: |
+          set -eu
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15670207181/zip" > upstream.zip
+          echo '7626d5d687f94e7da013cf3f08b23c0628292385d773f587c2676983a92ab4eb  upstream.zip' | sha256sum -c
+          unzip -q upstream.zip STRATA-AGW2-contours-RC.zip
+          d=base/tools/successor-client/agl1
+          python -B "$d/stage.py" STRATA-AGW2-contours-RC.zip stage
+          python -B "$d/inputs.py" stage/STRATA-AGW2-local-dev fixtures
+          python -B history/tools/metro/west_lived_history.py fixtures/b481-base.json fixtures/b481-route-input.json fixtures/736c-base.json fixtures/736c-route-input.json --verify-tamper > regenerated.json
+          cmp regenerated.json "$d/clues.json"
+          node "$d/guards.mjs" stage/STRATA-AGW2-local-dev fixtures
+          mkdir -p witnesses result
+          cp west/tools/metro/agw2-authored-connector.json route/tools/metro/west-one-world-preflight.json witnesses
+          python -B "$d/pack.py" stage/STRATA-AGW2-local-dev result/STRATA-AGL1-local.zip > result/checksum.txt
+      - name: Actual ordinary actor with WASD, E latch, two surface inspections on F
+        env: {BROWSER: ${{ matrix.browser }}}
+        run: |
+          set -eu
+          pip install playwright==1.55.0
+          python -m playwright install --with-deps "$BROWSER"
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          xvfb-run -a -s '-screen 0 1600x1000x24' python -B base/tools/successor-client/agl1/run-local.py stage/STRATA-AGW2-local-dev witnesses fixtures proof "$BROWSER"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-agl1-${{ matrix.browser }}-proof
+          path: proof
+      - uses: actions/upload-artifact@v4
+        if: success() && matrix.browser == 'chromium'
+        with: {name: strata-agl1-isolated-local-zip, path: result}

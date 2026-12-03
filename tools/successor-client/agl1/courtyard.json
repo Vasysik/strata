@@ -1,0 +1,123 @@
+{
+  "declined": {},
+  "door": "aabe65a51d4df18310813ef607b112f1235a8882c82b4955153f601bfc95fc72",
+  "event": "5be9587aaa3f72967409637f9b47caff1d24008fd01d2259e944134573193b0e",
+  "model_only": {
+    "maintenance": "abandoned",
+    "time_basis": "design scenario, not source history",
+    "years_without_care": 12
+  },
+  "no_wire": "two compatible source-backed building endpoints and an era-valid circuit/connection are absent",
+  "objects": [
+    {
+      "cause": "resting beside the path from street to 40-slot residential entrance; neither carriageway, stoop nor passage occupied",
+      "condition": "weathered",
+      "faces_xz": [
+        0,
+        1
+      ],
+      "footprint_xz_cm": [
+        -103250,
+        50997,
+        -103094,
+        51051
+      ],
+      "free_margin_beyond_protected_corridor_cm": 38,
+      "ground_y_cm": 76900,
+      "id": "e622cbfd63dd869817610c582d95374d3f5cf9112b891841b785bf0f2c05a270",
+      "role": "rest-seat",
+      "size_cm": [
+        156,
+        54,
+        45
+      ],
+      "xz_cm": [
+        -103172,
+        51024
+      ]
+    },
+    {
+      "cause": "unsealed verge outside pedestrian traffic; source substrate and dampness, host shade, care history govern growth",
+      "footprint_xz_cm": [
+        -103226,
+        50843,
+        -103118,
+        50951
+      ],
+      "form": "uncut-herb-margin",
+      "ground_y_cm": 76902,
+      "height_cm": 65,
+      "host_sky_rays_clear_of_3": 2,
+      "id": "759a8b1143b74620ba76d45fe51849ae94771e29c2050435c326fca130143cd6",
+      "natural_sample": {
+        "flood_max": 133,
+        "hazard": false,
+        "height_cm": 76902,
+        "moisture_permille": 724,
+        "raw_triangle": [
+          [
+            29,
+            5,
+            2275
+          ],
+          [
+            30,
+            5,
+            6828
+          ],
+          [
+            29,
+            6,
+            897
+          ]
+        ],
+        "soil_classes": [
+          2,
+          3
+        ]
+      },
+      "role": "margin-patch",
+      "xz_cm": [
+        -103172,
+        50897
+      ]
+    },
+    {
+      "cause": "illuminate the actual entry threshold when served; no source circuit or supply authorizes light emission",
+      "condition": "disused",
+      "id": "dc25708ee39b2ea119ca54501d64d960f0e07c80c98a1a40afe29645f2e7a183",
+      "operation": "off",
+      "outward_xz": [
+        1,
+        0
+      ],
+      "role": "door-luminaire",
+      "size_cm": [
+        8,
+        12,
+        16
+      ],
+      "supply": "unverified",
+      "support": "external-door-fixed-reveal",
+      "xyz_cm": [
+        -103577,
+        77166,
+        51354
+      ]
+    }
+  ],
+  "parcel": "b4814ec6a268fc4a812365d40ce0fdfc4a92f125a650d7d004b14be05f27f18f",
+  "parcel_birth_epoch": 2,
+  "plan_context": "93a79fb3fc71d693c5590dc91251e578e56de805f0d7da2f8450bf3472a3b7d0",
+  "scenario_epoch": 6,
+  "schema": "STRATA_DEV_CYL1",
+  "source_sha256": {
+    "archive": "1b3d72ae124ba2fb871f1c0491a7fa7917b1568ffc4ce4440e3db254124b4c17",
+    "assignments": "941f6c874369ad999f7a02a90fef3839bad7102dd9eabb970fd5a07a1d3b6e63",
+    "house": "6ecfce6eae87666e94a2908f8eacef65488c7b0aa50e5681dbb7606c1fbf1402",
+    "north": "f63791c830fad8a515213106ca675b0c1452844c6fc291a21da87f8e28ab6ddf",
+    "streets": "dfa3e13c9388561d19c2650a3228babb823b96a39a7faf491ba6f841f7b55c1c"
+  },
+  "status": "placement records only; not rendered / collision-admitted",
+  "street": "b04c8114bc9375a6def456dfed2dc1dda4aaee938c9378a5b31456c0ce69c109"
+}
