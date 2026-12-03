@@ -1,0 +1,19 @@
+name: STRATA-WW1 municipal water survey
+on:
+  push:
+    branches: [work/adot-dev-ww1-water-survey]
+    paths: ['tools/waterworks_ww1/**', '.github/workflows/dev-ww1-water-survey.yml']
+  pull_request:
+    paths: ['tools/waterworks_ww1/**', '.github/workflows/dev-ww1-water-survey.yml']
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Replay original water, terrain, historical capacities and refusal gates
+        working-directory: tools/waterworks_ww1
+        run: |
+          python3 -m unittest -v test_survey
+          python3 survey.py --enable-ww1 | cmp - receipt.json
