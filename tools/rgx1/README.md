@@ -11,3 +11,11 @@ Same offline A10 page, menu, HUD, settings, WASD, pointer/drag, frame loop, city
 
 Inputs: previous [A07 RGW1](../../experiments/agent-07/integration/region-walk-v1/README.md), [A03 ground](../../experiments/agent-03/nature-successor/REGION-GROUND.md), actual AGW2 8779d1a9…260e161. Physics and package are built by the **RGX1 A10 two-phase first-person terrain** workflow. It reproduces WASM using Rust 1.85.1, replays expected native trace and independently runs Chromium/Firefox on the exact unpacked portable ZIP. Install Python 3.10+ and use python START_UNIFIED.py after extraction; local services only. Discard the optional ZIP/branch for rollback.
 
+
+### Why not put this terrain under the existing west street now?
+
+Exact sampled west edge (X = −1100 m, Z = 400..600 m) has 21 unique old 10 m vertices. Comparing its original integer-centimetre values to rational heights on the unchanged A03 100 m face: 16 differ; maximum 0.8 cm. They are consistent **after rounding down**, not identical planes. See west-edge.mjs / CI evidence. The test only addresses that one edge, not the C1 retained window, wet/engineered overlays or transfer ABI.
+
+Minimal next test (not implemented here): preserve both hash-bound sources; build an independently named, deterministic transitional **render and physics** strip between distinct boundaries, or use explicit, attested shared refinement, with fixed ownership for every face. Disallow coplanar duplicate floors and wet/drainage conflicts. Validate continuous footprint overlaps of original and successor surfaces in both directions with the unmodified actor; use the signed source-seed/origin mapping and original A03 hydrology on each edge. Confirm the eye/foot trajectory, no startup/teleport, collider parity and renderer readback in one actual west game. Never silently round source faces to fit.
+
+View: A02 camera orientation, perspective and 60° FOV are unchanged. Only the regional projection depth uses a 6 km far plane instead of the bounded city's 750 m plane, so the real more distant source ridges aren't clipped into steps. The first-person start looks northwest across the valley, compass V (В) is east.

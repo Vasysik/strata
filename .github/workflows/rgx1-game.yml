@@ -48,8 +48,9 @@ jobs:
           (cd "$d/source/experiments/agent-07"; cargo +1.85.1 test --locked --offline --features dev-region-walk; cargo +1.85.1 build --release --locked --offline --features dev-region-walk --target wasm32-unknown-unknown --lib)
           python -B tools/rgx1/build.py base.zip nature/nature_wasm.wasm "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/strata_a07_controller.wasm" "$GITHUB_WORKSPACE" staged
           node tools/rgx1/check.mjs staged/player | tee evidence/native-continuity.json
+          node tools/rgx1/west-edge.mjs staged/player | tee evidence/west-edge.json
           python -B tools/rgx1/package.py staged portable.zip
-          echo '497cadfd7e89439ead6696623f473b54ca20de3e6c37d4e818694ebe30b02a17  portable.zip' | sha256sum --strict -c -
+          echo '452e091276d1327463f721ccbc5e5299f329e09ba117e954ec224af147ed365f  portable.zip' | sha256sum --strict -c -
           mkdir exact
           (cd exact; unzip -q ../portable.zip)
       - run: |

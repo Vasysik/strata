@@ -10,7 +10,7 @@ with sync_playwright() as pw:
  br=(pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']) if browser=='chromium' else pw.firefox.launch(executable_path=os.environ.get('FIREFOX'),headless=False,firefox_user_prefs={'webgl.force-enabled':True,'gfx.webrender.software':True,'webgl.disable-fail-if-major-performance-caveat':True}))
  pg=br.new_page(viewport={'width':1024,'height':640});pg.on('pageerror',lambda e: errors.append(str(e)));pg.on('response',lambda r:http.append([r.status,r.url]) if r.status>=400 else None)
  try:
-  pg.goto(url+'?world=dev-successor');pg.locator('#regional').click();pg.wait_for_function("!document.querySelector('#play').disabled || !!document.querySelector('#error').textContent",timeout=60000)
+  pg.goto(url+'?world=dev-successor');pg.locator('#regional').click(timeout=90000);pg.wait_for_function("!document.querySelector('#play').disabled || !!document.querySelector('#error').textContent",timeout=60000)
   assert not pg.locator('#error').inner_text(),pg.locator('#error').inner_text()
   assert pg.url.endswith('?world=dev-region') and pg.evaluate("typeof window.STRATA_S1_QA==='undefined'")
   pg.locator('#play').click();pg.keyboard.down('w');pg.wait_for_timeout(1800);pg.keyboard.up('w');assert pg.locator('#hud').is_visible() and pg.locator('#objective').inner_text()
@@ -40,6 +40,7 @@ with sync_playwright() as pw:
    finally:pg.keyboard.up(key)
    s=state();assert not s['engine']['failure'] and not pg.locator('#error').inner_text(),s
   show('home');assert len(gpu()['pages'])==1 and state()['engine']['loads']==[{'k':'home','tick':0}]
+  aim(math.pi/2,-.035) # ordinary drag from the opening view of the valley to the eastern path
   walk('w',"q.engine.phase==='ready'",60000);show('two-pages');eng=state()['engine'];assert eng['loads'][1]['tick']>0 and eng['swaps'][0]['from']==0 and eng['swaps'][0]['to']==1 and eng['local'][0]<0
   walk('w','q.engine.local[0]>=215',240000);show('east');eng=state()['engine'];assert eng['cross']==1 and eng['grounded'] and eng['stage']==2
   # Look over the source valley with normal mouse input. No camera or pose hooks.

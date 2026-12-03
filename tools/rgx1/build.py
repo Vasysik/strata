@@ -38,11 +38,17 @@ edit(app,"  if(successorRequested){\n   if(actual.stage", """  if(regionalReques
    if(actual.stage""")
 edit(app,"status(prismPilot?'Локальный DEV","status(regionalRequested?'Склон готов · WASD и мышь · соседняя область рассчитывается при подходе':prismPilot?'Локальный DEV")
 edit(app,"$('objective').textContent=canDiscover()?", "$('objective').textContent=regionalRequested?runtime.regionCaption():canDiscover()?")
-edit(app,"$('route-status').textContent='Исследуйте город", "$('route-status').textContent=regionalRequested?'Маршрут идёт на восток по естественному склону. Вне сухого коридора движение ограничено.':'Исследуйте город")
+edit(app,"$('route-status').textContent='Исследуйте город", "$('route-status').textContent=regionalRequested?'Повернитесь на восток (В на компасе) и поднимайтесь по естественному склону. Вне сухого коридора движение ограничено.':'Исследуйте город")
 edit(app,"status('Единый западный район не запустился.')","status(regionalRequested?'Дальний рельеф не запустился.':'Единый западный район не запустился.')")
 edit(pp/'index.html','<p id="status"', '<a id="regional" style="color:inherit;display:inline-block;margin:8px" href="/?world=dev-region">Пешком по дальнему рельефу ↗</a><p id="status"')
 launch=out/'START_UNIFIED.py'
 edit(launch,"allowed={'world=dev-successor'}|({'world=dev-successor&qa=1'} if a.qa else set())","allowed={'world=dev-successor','world=dev-region'}|({'world=dev-successor&qa=1','world=dev-region&qa=1'} if a.qa else set())")
+# Static mode changes should not queue behind an unrelated expensive old-city source
+# emission. Keep all existing mutable source generator calls serialized as before.
+edit(launch,'from http.server import HTTPServer,SimpleHTTPRequestHandler','from http.server import ThreadingHTTPServer as HTTPServer,SimpleHTTPRequestHandler\nfrom threading import Lock')
+edit(launch,'verify();lot=get_sources();asset=generated_assets()', 'verify();lot=get_sources();asset=generated_assets();source_lock=Lock()')
+edit(launch,'if match:self.body(lot(match.group(1)),head);return', 'if match:\n     with source_lock: data=lot(match.group(1))\n     self.body(data,head);return')
+edit(launch,"if u.path=='/successor-input/'+tag and tag in ROLES:self.body(asset(tag),head);return", "if u.path=='/successor-input/'+tag and tag in ROLES:\n     with source_lock: data=asset(tag)\n     self.body(data,head);return")
 s=launch.read_text();m=re.search(r'^PINS=(.*)$',s,flags=re.M);pins=ast.literal_eval(m[1])
 for k in sorted(pp.rglob('*')):
  if k.is_file():pins[k.relative_to(out).as_posix()]=sha(k.read_bytes())

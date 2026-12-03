@@ -15,7 +15,10 @@ export async function makeView(canvas){
  const h='#version 300 es\n';
  const land=prog(h+`layout(location=0) in ivec3 p;
  uniform vec3 delta,origin;uniform mat4 vp;out vec3 local;out vec3 ray;
- void main(){local=vec3(p)*.01+origin;ray=vec3(p)*.01+delta;gl_Position=vp*vec4(ray,1.);}`,
+ void main(){local=vec3(p)*.01+origin;ray=vec3(p)*.01+delta;gl_Position=vp*vec4(ray,1.);
+ // Keep original A02 eye, FOV, pitch and yaw. City camera clips at 750 m;
+ // replace DEPTH ONLY with 0.2..6000 m, enough for both 4 km source pages.
+ gl_Position.z=((6000.+.2)/(6000.-.2))*gl_Position.w-2.*6000.*.2/(6000.-.2);}`,
  h+`precision highp float;in vec3 local;in vec3 ray;out vec4 col;
  float noise2(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);vec4 h=fract(sin(mod(vec4(dot(i,vec2(17.31,41.73)))+vec4(0.,17.31,41.73,59.04),433.))*4571.17);return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);}
  void main(){vec3 n=normalize(cross(dFdx(ray),dFdy(ray)));if(n.y<0.)n=-n;

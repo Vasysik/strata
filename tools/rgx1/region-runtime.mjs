@@ -13,7 +13,7 @@ export async function openRegion({canvas}){
  const get=()=>Array.from({length:8},(_,i)=>e.rgw_sample(i));const getEye=()=>[e.rgx_eye(0),e.rgx_eye(1),e.rgx_eye(2)];
  const west=await render.stage(home.page);copy(home.packet);need(e.rgw_open()===0,'Home physics rejected');render.commit(west);
  const meta={contextId:C,sourceWorld:C,canonicalWorld:false,manifestVerified:true,stage:'dev-regional-ground'};
- let state=get(),paused=true,phase='home',failure='',wall=0,remainder=0,dist=0,cross=0,maxDy=0,minY=state[1],maxY=state[1],draw=0;const swaps=[];
+ let yawNow=-1.05;let state=get(),paused=true,phase='home',failure='',wall=0,remainder=0,dist=0,cross=0,maxDy=0,minY=state[1],maxY=state[1],draw=0;const swaps=[];
  function changed(old,kind){const n=get();need(same(old.slice(0,7),n.slice(0,7)),'Changed actor during region transaction');swaps.push({kind,tick:n[3],feet:n.slice(0,3),from:old[7],to:n[7]});state=n;}
  async function next(){
   if(phase!=='home')return;phase='loading';
@@ -41,11 +41,11 @@ export async function openRegion({canvas}){
   if((state[0]<0)!==(old[0]<0))cross++;
   dist+=Math.hypot(state[0]-old[0],state[2]-old[2]);maxDy=Math.max(maxDy,Math.abs(state[1]-old[1]));minY=Math.min(minY,state[1]);maxY=Math.max(maxY,state[1]);
  }
- const api={metadata:()=>meta,initialView:()=>({yaw:Math.PI/2,pitch:-.035}),pause(){paused=true;remainder=0},resume(){paused=false;remainder=0},
+ const api={metadata:()=>meta,initialView:()=>({yaw:-1.05,pitch:-.10}),pause(){paused=true;remainder=0},resume(){paused=false;remainder=0},
  setQuality:q=>render.quality(q),advance(s){if(failure)throw Error(failure);if(!paused){
  remainder+=s.ns*60;while(remainder>=1000000000){tick(s.x,s.z);remainder-=1000000000}
- }return sample()},draw({yaw,pitch}){render.draw(getEye(),yaw,pitch);draw++},auditGpu:()=>render.audit(),evidence:()=>({phase,loads:loads.map(v=>({...v})),swaps:structuredClone(swaps),recoveries:state[4],grounded:!!state[5],stage:state[7],dist,cross,maxDy,heightRange:[minY,maxY],edgeRefusals:wall,draw,local:state.slice(0,3),failure}),
- regionCaption:()=>phase==='failed'?'Ошибка проверки соседнего региона':phase==='loading'?'Вычисляется рельеф за гребнем…':state[0]>=0?'Восточный склон · сектор 4:4':'Западный склон · сектор 3:4',
+ }return sample()},draw({yaw,pitch}){yawNow=yaw;render.draw(getEye(),yaw,pitch);draw++},auditGpu:()=>render.audit(),evidence:()=>({phase,loads:loads.map(v=>({...v})),swaps:structuredClone(swaps),recoveries:state[4],grounded:!!state[5],stage:state[7],dist,cross,maxDy,heightRange:[minY,maxY],edgeRefusals:wall,draw,local:state.slice(0,3),failure}),
+ regionCaption:()=>['С','СВ','В','ЮВ','Ю','ЮЗ','З','СЗ'][(Math.round(yawNow*4/Math.PI)+8)%8]+' · '+(phase==='failed'?'Ошибка проверки соседнего региона':phase==='loading'?'Вычисляется рельеф за гребнем…':state[0]>=0?'Восточный склон · сектор 4:4':'Западный склон · сектор 3:4'),
  };
  return api;
 }
