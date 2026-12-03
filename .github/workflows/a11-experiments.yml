@@ -1,0 +1,140 @@
+name: A11 isolated experiment snapshots
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: a11-experiments-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  experiment:
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'work/a11-')
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - agent: '00'
+            pr: 22
+            sha: '59dbd3e67d64ed12bf04ce5429fb415f247a61ff'
+            runner: ubuntu-24.04
+          - agent: '01'
+            pr: 29
+            sha: 'f6e3785e0c19d67ff539d3f21e2144ff99407418'
+            runner: ubuntu-24.04
+          - agent: '02'
+            pr: 28
+            sha: '18a398a3ff513790b8057f233fba9f854c0cb143'
+            runner: ubuntu-24.04
+          - agent: '03'
+            pr: 17
+            sha: 'dfecc6c43ab816c336d2f0ae506b355b4b5ae56d'
+            runner: ubuntu-24.04
+          - agent: '04'
+            pr: 13
+            sha: 'c9f80fcafe6042b4bff0cfdc94149ec36a44284b'
+            runner: ubuntu-24.04
+          - agent: '05'
+            pr: 24
+            sha: 'b28790586e00073453e8ab3e2eacd76d9af3a2af'
+            runner: ubuntu-24.04
+          - agent: '06'
+            pr: 18
+            sha: 'b9e83e4e26656b4faaa7b3ee7dfa9416689067b5'
+            runner: ubuntu-24.04
+          - agent: '07'
+            pr: 20
+            sha: 'f8aee56bf7686a0b277de67567821b6c39860531'
+            runner: ubuntu-24.04
+          - agent: '08'
+            pr: 23
+            sha: '12c835d262aea46dc48de0163f7fa5cfbb4707ba'
+            runner: ubuntu-24.04
+          - agent: '09'
+            pr: 19
+            sha: 'eb5dce26048a5244f3135b7b0ac47738c75f62ea'
+            runner: ubuntu-24.04
+          - agent: '10'
+            pr: 15
+            sha: '7c12d38599bd7d8af071663dcfb3fb026a4ae676'
+            runner: ubuntu-24.04
+          - agent: '01'
+            pr: 29
+            sha: 'f6e3785e0c19d67ff539d3f21e2144ff99407418'
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: qa
+      - uses: actions/checkout@v4
+        with:
+          repository: Vasysik/strata
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+          path: subject
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install agreed C1 toolchain
+        run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown
+      - name: Browser prerequisites
+        if: contains(fromJSON('["02","03","04","05","06","07","08","09","10"]'), matrix.agent) || (matrix.agent == '01' && matrix.runner == 'ubuntu-24.04')
+        run: |
+          if [[ '${{ matrix.agent }}' == '08' ]]; then
+            python -m pip install -r subject/experiments/agent-08/requirements-ci.txt pillow==11.1.0
+          elif [[ '${{ matrix.agent }}' == '09' ]]; then
+            python -m pip install playwright==1.55.0 pillow==11.1.0
+          else
+            python -m pip install playwright==1.51.0 pillow==11.1.0
+          fi
+          python -m pip show playwright
+          python -m playwright install --with-deps chromium firefox
+      - name: Verify snapshot and run actual checks
+        env:
+          RUSTUP_TOOLCHAIN: '1.85.1'
+          AGENT: ${{ matrix.agent }}
+          SNAPSHOT: ${{ matrix.sha }}
+          PR: ${{ matrix.pr }}
+          EXPECT_ARCH: ${{ matrix.runner == 'ubuntu-24.04-arm' && 'aarch64' || 'x86_64' }}
+        run: |
+          mkdir -p evidence
+          printf 'agent=%s\npr=%s\nsha=%s\n' "$AGENT" "$PR" "$SNAPSHOT" > evidence/source.txt
+          test "$(git -C subject rev-parse HEAD)" = "$SNAPSHOT"
+          test "$(uname -m)" = "$EXPECT_ARCH"
+          bash qa/tools/qa/run-experiment.sh "$AGENT" subject evidence
+      - name: Stage successful browser candidate (not public)
+        if: success() && matrix.runner == 'ubuntu-24.04' && contains(fromJSON('["01","02","04","06","07","10"]'), matrix.agent)
+        env:
+          AGENT: ${{ matrix.agent }}
+        run: python qa/tools/qa/stage_candidate.py "$AGENT" subject evidence evidence/candidate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a${{ matrix.agent }}-pr${{ matrix.pr }}-${{ matrix.sha }}-${{ matrix.runner }}
+          path: evidence/
+          if-no-files-found: warn
+
+  catalog:
+    needs: experiment
+    if: always() && !cancelled() && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'work/a11-'))
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: a*-pr*
+          path: evidence
+      - run: python3 tools/qa/demo_catalog.py evidence catalog
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a11-demo-catalog
+          path: catalog/

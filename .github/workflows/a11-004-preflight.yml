@@ -1,0 +1,27 @@
+name: A11 004 independent preflight
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tools/qa/s1_preflight.py'
+      - '.github/workflows/a11-004-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    if: github.event_name != 'pull_request' || github.head_ref == 'work/a11-baseline-qa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.85.1 --profile minimal
+      - name: Exact A00 inventory and full locked graph (no genesis)
+        run: python3 tools/qa/s1_preflight.py 584f09e01725af1969a90e923d016855ee5e784e "$RUNNER_TEMP/preflight" evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s1-004-preflight
+          path: evidence/

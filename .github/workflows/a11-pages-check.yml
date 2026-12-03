@@ -1,0 +1,98 @@
+name: A11 Pages package acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tools/qa/pages_acceptance.py'
+      - 'tools/qa/pages_live.py'
+      - 'tools/qa/pages_live_catalog.py'
+      - 'tools/qa/select_pages_deployment.py'
+      - '.github/workflows/a11-pages-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: a11-pages-check-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'work/a11-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: strata-browser-preview
+          run-id: 46753837585
+          github-token: ${{ github.token }}
+          path: staging/strata
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install playwright==1.51.0 pillow==11.1.0
+          python -m playwright install --with-deps chromium firefox
+      - run: |
+          python tools/qa/pages_acceptance.py staging fc656a743de5530d79c27ee7afd678b790e2ff16 evidence --exact-commit
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a11-pages-main-package-evidence
+          path: evidence/
+          if-no-files-found: warn
+
+  live:
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'work/a11-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium firefox
+      - name: Pin latest completed owner-main Pages deployment from Actions
+        id: deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/qa/select_pages_deployment.py live-evidence/deployment.json
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.deployment.outputs.sha }}
+          path: publication
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: strata-browser-preview
+          run-id: 46753837585
+          github-token: ${{ github.token }}
+          path: reference/strata
+      - name: Verify live legacy root against independently pinned deployment
+        env:
+          EXPECTED_DEPLOY_SHA: ${{ steps.deployment.outputs.sha }}
+        run: python tools/qa/pages_live.py "$EXPECTED_DEPLOY_SHA" live-evidence
+      - name: Live catalog byte integrity and twelve actual browser cases
+        if: ${{ always() && steps.deployment.outcome == 'success' }}
+        env:
+          EXPECTED_DEPLOY_SHA: ${{ steps.deployment.outputs.sha }}
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          MOZ_WEBRENDER: "1"
+          PYTHONPATH: publication/tools/qa
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri mesa-utils
+          xvfb-run -a -s "-screen 0 1600x1000x24" python tools/qa/pages_live_catalog.py reference/strata "$EXPECTED_DEPLOY_SHA" live-evidence/catalog
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a11-live-pages-evidence
+          path: live-evidence/
+          if-no-files-found: warn

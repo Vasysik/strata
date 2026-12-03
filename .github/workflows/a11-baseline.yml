@@ -1,0 +1,84 @@
+name: A11 executable baseline QA
+on:
+  pull_request:
+  push:
+    branches: [main, 'work/a11-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --check prototype/game.js
+          python3 tools/check_baseline.py
+          rustc --version
+          cargo --version
+          cargo test --manifest-path prototype/core/Cargo.toml
+          cargo build --manifest-path prototype/core/Cargo.toml
+          sh prototype/build-wasm.sh
+          node tests/qa/prototype-golden.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a11-prototype-wasm
+          path: prototype/core/strata_core.wasm
+          if-no-files-found: error
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo fmt --manifest-path prototype/core/Cargo.toml -- --check
+      - if: always()
+        run: cargo clippy --manifest-path prototype/core/Cargo.toml --all-targets -- -D warnings
+  browser:
+    needs: native-wasm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: chromium
+            mode: auto
+          - browser: firefox
+            mode: auto
+          - browser: webkit
+            mode: auto
+          - browser: chromium
+            mode: cpu
+          - browser: chromium
+            mode: offline
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: a11-prototype-wasm
+          path: prototype/core
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python3 -m pip install playwright==1.51.0
+          python3 -m playwright install --with-deps ${{ matrix.browser }}
+      - run: |
+          mkdir -p qa-results
+          python3 tests/qa/browser_smoke.py --browser ${{ matrix.browser }} --mode ${{ matrix.mode }} --out qa-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a11-${{ matrix.browser }}-${{ matrix.mode }}
+          path: qa-results/
+          if-no-files-found: warn
