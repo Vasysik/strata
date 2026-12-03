@@ -1,5 +1,5 @@
 // Browser API glue only: Rust owns fixture vertices and perspective/view matrix.
-import {projectScene} from "./records.mjs";
+import {projectScene,sha,worldUvPhase} from "./records.mjs";
 
 // One backend implementation used by the legacy test fixture and A10 S1.
 export async function createRenderer(initialCanvas, options={}) {
@@ -50,6 +50,7 @@ layout(location=0) in vec3 p;
 layout(location=1) in vec3 n;
 layout(location=2) in float a;
 uniform mat4 vp;
+uniform vec3 uvPhase;
 out float gray;out float distanceZ;out vec2 uv;out float light;
 flat out int material;
 void main(){
@@ -59,26 +60,29 @@ void main(){
  gray=a*light;
  material=a>=1.?int(a):0;
  vec3 q=abs(n);
- uv=q.y>=max(q.x,q.z)?p.xz:(q.x>q.z?p.zy:p.xy);
+ vec3 worldPhase=p+uvPhase;
+ uv=q.y>=max(q.x,q.z)?worldPhase.xz:(q.x>q.z?worldPhase.zy:worldPhase.xy);
 }`;
 const glFS=`#version 300 es
 precision highp float;
 in float gray;in float distanceZ;in vec2 uv;in float light;flat in int material;
 uniform float sky;uniform int atlasRow;uniform sampler2D albedo;uniform sampler2D roughness;
 out vec4 color;
+vec3 decodeSrgb(vec3 v){return mix(v/12.92,pow((v+.055)/1.055,vec3(2.4)),greaterThan(v,vec3(.04045)));}
+vec3 encodeSrgb(vec3 v){v=max(v,vec3(0.));return mix(v*12.92,1.055*pow(v,vec3(1./2.4))-.055,greaterThan(v,vec3(.0031308)));}
 void main(){
  float f=1.-exp(-max(0.,distanceZ)*.012);
  if(material==0){
   float g=floor(mix(gray,sky,f)*31.+.5)/31.;color=vec4(g,g,g,1.);return;
  }
  ivec2 at=ivec2((material-1)*68+2,atlasRow*68+2)+ivec2(floor(fract(uv)*64.));
- vec3 base=pow(texelFetch(albedo,at,0).rgb,vec3(2.2));
+ vec3 base=decodeSrgb(texelFetch(albedo,at,0).rgb);
  float rough=texelFetch(roughness,at,0).r;
- vec3 linear=mix(base*light*(1.-.1*rough),vec3(pow(sky,2.2)),f);
- color=vec4(floor(pow(max(linear,vec3(0.)),vec3(1./2.2))*31.+.5)/31.,1.);
+ vec3 linear=mix(base*light*(1.-.1*rough),decodeSrgb(vec3(sky)),f);
+ color=vec4(floor(encodeSrgb(linear)*31.+.5)/31.,1.);
 }`;
 const wgsl=`
-struct Uniforms { vp:mat4x4<f32>, sky:vec4<f32> }
+struct Uniforms { vp:mat4x4<f32>, sky:vec4<f32>, uvPhase:vec4<f32> }
 @group(0) @binding(0) var<uniform> u:Uniforms;
 @group(0) @binding(1) var albedo:texture_2d<f32>;
 @group(0) @binding(2) var roughness:texture_2d<f32>;
@@ -92,8 +96,16 @@ struct Out { @builtin(position) pos:vec4<f32>, @location(0) gray:f32, @location(
  o.gray=a*o.light;
  o.material=select(0u,u32(a),a>=1.);
  let q=abs(n);
- o.uv=select(select(p.xy,p.zy,q.x>q.z),p.xz,q.y>=max(q.x,q.z));
+ let phase=p+u.uvPhase.xyz;
+ o.uv=select(select(phase.xy,phase.zy,q.x>q.z),phase.xz,q.y>=max(q.x,q.z));
  return o;
+}
+fn decodeSrgb(v:vec3<f32>)->vec3<f32>{
+ return select(v/12.92,pow((v+0.055)/1.055,vec3<f32>(2.4)),v>vec3<f32>(0.04045));
+}
+fn encodeSrgb(value:vec3<f32>)->vec3<f32>{
+ let v=max(value,vec3<f32>(0.));
+ return select(v*12.92,1.055*pow(v,vec3<f32>(1./2.4))-0.055,v>vec3<f32>(0.0031308));
 }
 @fragment fn fs(o:Out)->@location(0) vec4<f32>{
  let f=1.-exp(-max(0.,o.distanceZ)*0.012);
@@ -101,10 +113,10 @@ struct Out { @builtin(position) pos:vec4<f32>, @location(0) gray:f32, @location(
   let g=floor(mix(o.gray,u.sky.x,f)*31.+0.5)/31.;return vec4<f32>(g,g,g,1.);
  }
  let at=vec2<i32>(i32(o.material-1u)*68+2,i32(u.sky.y)*68+2)+vec2<i32>(floor(fract(o.uv)*64.));
- let base=pow(textureLoad(albedo,at,0).rgb,vec3<f32>(2.2));
+ let base=decodeSrgb(textureLoad(albedo,at,0).rgb);
  let rough=textureLoad(roughness,at,0).r;
- let linear=mix(base*o.light*(1.-0.1*rough),vec3<f32>(pow(u.sky.x,2.2)),f);
- let color=floor(pow(max(linear,vec3<f32>(0.)),vec3<f32>(1./2.2))*31.+0.5)/31.;
+ let linear=mix(base*o.light*(1.-0.1*rough),decodeSrgb(vec3<f32>(u.sky.x)),f);
+ let color=floor(encodeSrgb(linear)*31.+0.5)/31.;
  return vec4<f32>(color,1.);
 }`;
 function webgl(){
@@ -121,7 +133,7 @@ function webgl(){
  const prog=gl.createProgram();gl.attachShader(prog,vs);gl.attachShader(prog,fs);gl.linkProgram(prog);
  gl.deleteShader(vs);gl.deleteShader(fs);
  if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
- gl.useProgram(prog);const vp=gl.getUniformLocation(prog,"vp");
+ gl.useProgram(prog);const vp=gl.getUniformLocation(prog,"vp"), phase=gl.getUniformLocation(prog,"uvPhase");
  gl.uniform1f(gl.getUniformLocation(prog,"sky"),sky);
  gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LESS);gl.clearDepth(1);gl.clearColor(sky,sky,sky,1);
  function upload(data){
@@ -155,12 +167,12 @@ function webgl(){
  function draw(m,b=null){
   gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   if(b){
-   gl.uniformMatrix4fv(vp,false,m);gl.bindVertexArray(b.vao);gl.drawArrays(gl.TRIANGLES,0,b.count);
+   gl.uniformMatrix4fv(vp,false,m);gl.uniform3f(phase,0,0,0);gl.bindVertexArray(b.vao);gl.drawArrays(gl.TRIANGLES,0,b.count);
    return;
   }
   gl.bindVertexArray(batch.vao);
   for(const c of drawList(m)){
-   gl.uniformMatrix4fv(vp,false,c.matrix);gl.drawArrays(gl.TRIANGLES,c.first,c.count);
+   gl.uniformMatrix4fv(vp,false,c.matrix);gl.uniform3fv(phase,c.origin?worldUvPhase(c.origin):[0,0,0]);gl.drawArrays(gl.TRIANGLES,c.first,c.count);
   }
  }
  // Actual GPU depth test, same program: near white triangle vs far dark triangle,
@@ -177,7 +189,28 @@ function webgl(){
  if(!state.depthTest.passed)throw Error("WebGL2 depth self-test failed");
  const lost=e=>{e.preventDefault();fail("WebGL2 context lost; recreate renderer");};
  canvas.addEventListener("webglcontextlost",lost);
- return {name:"WebGL2",draw,replace,resize(){},dispose(){canvas.removeEventListener("webglcontextlost",lost);textures.forEach(t=>gl.deleteTexture(t));gl.deleteBuffer(batch.buf);gl.deleteVertexArray(batch.vao);gl.deleteProgram(prog);}};
+ // Explicit actual WebGL2 readback, not a scene-level self-declared hash.
+ function readback(){
+  if(!atlas)throw Error("GPU audit requires an external scene");
+  const data=new Uint8Array(verts.byteLength);
+  gl.bindBuffer(gl.ARRAY_BUFFER,batch.buf);
+  gl.getBufferSubData(gl.ARRAY_BUFFER,0,data);
+  const old=gl.getParameter(gl.FRAMEBUFFER_BINDING), fbo=gl.createFramebuffer();
+  const raw=[];
+  try{
+   gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+   for(let i=0;i<2;i++){
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,textures[i],0);
+    if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error("Atlas readback framebuffer incomplete");
+    const rgba=new Uint8Array(408*204*4);
+    gl.readPixels(0,0,408,204,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
+    raw.push(i===0?rgba:rgba.filter((_,k)=>k%4===0));
+   }
+   if(gl.getError()!==gl.NO_ERROR)throw Error("GPU readback failed");
+  }finally{gl.bindFramebuffer(gl.FRAMEBUFFER,old);gl.deleteFramebuffer(fbo);}
+  return {data,albedo:raw[0],roughness:raw[1]};
+ }
+ return {name:"WebGL2",draw,replace,readback,resize(){},dispose(){canvas.removeEventListener("webglcontextlost",lost);textures.forEach(t=>gl.deleteTexture(t));gl.deleteBuffer(batch.buf);gl.deleteVertexArray(batch.vao);gl.deleteProgram(prog);}};
 }
 async function webgpu(){
  if(!navigator.gpu)throw Error("WebGPU API unavailable");
@@ -200,7 +233,7 @@ async function webgpu(){
  });
  let buffer,uniforms,binds=[],textures=[];
  const alignment=device.limits.minUniformBufferOffsetAlignment;
- const stride=Math.ceil(80/alignment)*alignment;
+ const stride=Math.ceil(96/alignment)*alignment;
  async function replace(data,nextChunks,nextAtlas){
   device.pushErrorScope("validation");
   const nextBuffer=device.createBuffer({size:data.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
@@ -216,7 +249,7 @@ async function webgpu(){
     device.queue.writeTexture({texture},raw??new Uint8Array(bpp).fill(255),{bytesPerRow:width*bpp,rowsPerImage:height},[width,height]);
    }
    nextBinds=nextChunks.map((_,i)=>device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
-    {binding:0,resource:{buffer:nextUniform,offset:i*stride,size:80}},
+    {binding:0,resource:{buffer:nextUniform,offset:i*stride,size:96}},
     {binding:1,resource:nextTextures[0].createView()},
     {binding:2,resource:nextTextures[1].createView()}
    ]}));
@@ -232,9 +265,9 @@ async function webgpu(){
  resize();
  function draw(m){
   const list=drawList(m);
-  const data=new Float32Array(20);data[16]=sky;data[17]=atlas?.row??0;
+  const data=new Float32Array(24);data[16]=sky;data[17]=atlas?.row??0;
   for(const c of list){
-   data.set(c.matrix);device.queue.writeBuffer(uniforms,c.slot*stride,data);
+   data.set(c.matrix);data.set(c.origin?worldUvPhase(c.origin):[0,0,0],20);device.queue.writeBuffer(uniforms,c.slot*stride,data);
   }
   const encoder=device.createCommandEncoder();
   const pass=encoder.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(),
@@ -253,7 +286,7 @@ async function webgpu(){
   const read=device.createBuffer({size:256,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
   const geometry=device.createBuffer({size:6*28,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
   const triangle=(z,g)=>[-.8,-.8,z,0,1,0,g,.8,-.8,z,0,1,0,g,0,.8,z,0,1,0,g];
-  const ident=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1,sky,0,0,0]);
+  const ident=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1,sky,0,0,0,0,0,0,0]);
   const samples=[];
   try{
    device.queue.writeBuffer(uniforms,0,ident);
@@ -423,6 +456,44 @@ function setCamera(pose){
 const api={
  get canvas(){return canvas;},
  getStats(){return structuredClone(state);},
+ async auditGpu(){
+  if(fixture||disposed||updating||!state.ready||!backend?.readback)throw Error("Actual GPU audit unavailable on this backend");
+  const target=backend, revision=state.sceneRevision??0;
+  const snapshot=chunks.slice(), worldId=manifest.worldId;
+  const raw=target.readback();
+  const expectedAtlas=atlas, expectedVerts=verts;
+  const batches=[];
+  for(const c of snapshot){
+   const bytes=raw.data.subarray(c.first*28,(c.first+c.count)*28);
+   const hash=await sha(bytes);
+   const materials={};
+   const dv=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+   for(let i=24;i<bytes.length;i+=28){
+    const material=dv.getFloat32(i,true);
+    if(!Number.isInteger(material)||material<1||material>6)throw Error("GPU material ID");
+    materials[material]=(materials[material]??0)+1;
+   }
+   batches.push({kind:c.kind,sourceHash:c.sourceHash,origin:c.origin.map(String),count:c.count,sha256:hash,materials});
+  }
+  const albedoSha256=await sha(raw.albedo),roughnessSha256=await sha(raw.roughness);
+  if(albedoSha256!==await sha(expectedAtlas.albedo)||roughnessSha256!==await sha(expectedAtlas.roughness)||
+     await sha(raw.data)!==await sha(new Uint8Array(expectedVerts.buffer)))throw Error("GPU readback differs from upload");
+  if(disposed||updating||backend!==target||(state.sceneRevision??0)!==revision)throw Error("Stale GPU audit");
+  const planHashes=new Set(batches.filter(b=>b.kind===4).map(b=>b.sourceHash));
+  if(planHashes.size!==1)throw Error("S1 GPU audit requires exactly one BuildingPlan");
+  const tileHashes={};
+  for(const b of batches.filter(b=>b.kind===10)){
+   const [x,y,z]=b.origin.map(BigInt);
+   if(y!==0n||x%10000n||z%10000n)throw Error("GPU terrain origin");
+   const key=(x/10000n)+","+(z/10000n);
+   if(key in tileHashes)throw Error("Duplicate GPU terrain tile");
+   tileHashes[key]=b.sourceHash;
+  }
+  if(!Object.keys(tileHashes).length)throw Error("GPU terrain missing");
+  return {worldId,backend:target.name,revision,meshBytes:raw.data.length,batches,albedoSha256,roughnessSha256,
+          sourceCatalog:{worldId,planHash:[...planHashes][0],tileHashes}};
+
+ },
  setCamera,
  setQuality(width){
   if(![320,640].includes(width)||disposed)throw Error("Unsupported quality");
