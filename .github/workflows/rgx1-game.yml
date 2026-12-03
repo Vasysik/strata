@@ -1,0 +1,74 @@
+name: RGX1 A10 two-phase first-person terrain
+on:
+  push:
+    branches: [work/adot-a10-first-person-region]
+    paths: ['tools/rgx1/**', '.github/workflows/rgx1-game.yml', 'experiments/agent-07/src/region_walk.rs']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  game:
+    if: github.repository == 'Vasysik/strata' && github.ref == 'refs/heads/work/adot-a10-first-person-region'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: {browser: [chromium, firefox]}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - uses: dtolnay/rust-toolchain@1.85.1
+        with: {targets: wasm32-unknown-unknown}
+      - uses: actions/download-artifact@v4
+        with:
+          name: a03-nature-runtime-ubuntu-24.04
+          run-id: 46893581618
+          github-token: ${{ github.token }}
+          path: nature
+      - name: Reproduce A07 optional controller, A10 actual client and original trace
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15668182567/zip" > outer.zip
+          echo 'a2b696a4fa7293cea04fd3d2cf808bdc5c10b6455b4c4ea199c65ba74f4b7579  outer.zip' | sha256sum --strict -c -
+          python - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          with ZipFile('outer.zip') as z:
+           ks=[k for k in z.namelist() if k.endswith('STRATA-AGW2-local-dev.zip')];assert len(ks)==1;Path('base.zip').write_bytes(z.read(ks[0]))
+          PY
+          d=/tmp/strata-rgx1-adot; mkdir -p "$d/source/experiments"
+          cp -a experiments/agent-07 "$d/source/experiments/"
+          export CARGO_HOME="$d/cargo" CARGO_TARGET_DIR="$d/target" CARGO_INCREMENTAL=0
+          export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=/canonical/cargo --remap-path-prefix=$d/source=/canonical/strata"
+          (cd "$d/source/experiments/agent-07"; cargo +1.85.1 test --locked --offline --features dev-region-walk; cargo +1.85.1 build --release --locked --offline --features dev-region-walk --target wasm32-unknown-unknown --lib)
+          python -B tools/rgx1/build.py base.zip nature/nature_wasm.wasm "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/strata_a07_controller.wasm" "$GITHUB_WORKSPACE" staged
+          node tools/rgx1/check.mjs staged/player | tee evidence/native-continuity.json
+          python -B tools/rgx1/package.py staged portable.zip
+          echo '497cadfd7e89439ead6696623f473b54ca20de3e6c37d4e818694ebe30b02a17  portable.zip' | sha256sum --strict -c -
+          mkdir exact
+          (cd exact; unzip -q ../portable.zip)
+      - run: |
+          python -m pip install playwright pillow
+          python -m playwright install --with-deps ${{ matrix.browser }}
+      - name: Open ordinary menu then cross both ways with WASD in same A10 view
+        run: |
+          set -euo pipefail
+          python -Bu exact/STRATA-RGX1/START_UNIFIED.py --qa > server.log 2>&1 & h=$!
+          trap 'kill "$h" || true' EXIT
+          for i in {1..100}; do test -s server.log && break; sleep .1; done
+          export LIBGL_ALWAYS_SOFTWARE=1 MOZ_WEBRENDER=1
+          xvfb-run -a python -Bu tools/rgx1/replay.py "$(head -1 server.log)" evidence ${{ matrix.browser }}
+          cp portable.zip evidence/STRATA-RGX1.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: first-person-ground-${{ matrix.browser }}
+          path: |
+            evidence
+            server.log
+

@@ -52,7 +52,10 @@ struct Window {
 }
 impl Window {
     fn parse(b: &[u8]) -> R<Self> {
-        check(b.len() >= 20 && &b[..4] == b"RGW1", Reject::Packet)?;
+        check(b.len() >= 20, Reject::Packet)?;
+        let home = &b[..4] == b"RGH1";
+        check(home || &b[..4] == b"RGW1", Reject::Packet)?;
+        let np = if home {1} else {2};
         let axis = b[4] as usize;
         let row = b[5] as usize;
         let h = b[6] as usize;
@@ -62,12 +65,15 @@ impl Window {
                 && (1..=4).contains(&h)
                 && b[7] == 0
                 && i32l(b, 16) == RAW as i32
-                && b.len() == 20 + 2 * RAW + 2 * h,
+                && b.len() == 20 + np * (RAW + h),
             Reject::Packet,
         )?;
         let rx = i64::from(i32l(b, 8));
         let rz = i64::from(i32l(b, 12));
-        let p = [&b[20..20 + RAW], &b[20 + RAW..20 + 2 * RAW]];
+        // Only this receipt has independent, already proven negative-side water clearance
+        // including possible positive-side geometry on the otherwise-unloaded page.
+        if home {check((rx,rz,axis,row,h) == (3,4,0,9,3), Reject::Header)?;}
+        let p: Vec<_> = (0..np).map(|i| &b[20+i*RAW..20+(i+1)*RAW]).collect();
         for (i, s) in p.iter().enumerate() {
             let x = rx + if axis == 0 { i as i64 } else { 0 };
             let z = rz + if axis == 1 { i as i64 } else { 0 };
@@ -89,7 +95,7 @@ impl Window {
             )?;
         }
         let rec = |page: usize, i: usize| &p[page][68 + 32 * i..100 + 32 * i];
-        for i in 0..41 {
+        for i in 0..if home {0} else {41} {
             let (a, b) = if axis == 0 {
                 (i * 41 + 40, i * 41)
             } else {
@@ -98,12 +104,12 @@ impl Window {
             check(rec(0, a) == rec(1, b), Reject::Seam)?;
         }
         let mut cells = Vec::new();
-        for j in 0..2 * h {
+        for j in 0..np * h {
             let n = j as i32 - h as i32;
             let side = usize::from(n >= 0);
             let lon = if side == 0 { 40 + n } else { n } as usize;
             let (cx, cz) = if axis == 0 { (lon, row) } else { (row, lon) };
-            check(b[20 + 2 * RAW + j] == 1, Reject::Wet)?; // worker's conservative actual water triangles + channels veto
+            check(b[20 + np * RAW + j] == 1, Reject::Wet)?; // worker's conservative actual water triangles + channels veto
             let mut corners = [V::default(); 4];
             for (k, v) in corners.iter_mut().enumerate() {
                 let dx = k % 2;
@@ -134,6 +140,7 @@ impl Window {
         })
     }
     fn bounds(&self, stage: u8) -> R<(f64, f64)> {
+        check(stage == 0 || self.cells.len() == 2*self.half as usize, Reject::Packet)?;
         let d = f64::from(self.half) * 100.;
         match stage {
             0 => Ok((-d, 0.)),
@@ -190,6 +197,7 @@ pub struct Walker {
     world: World,
     actor: Controller,
     stage: u8,
+    home: Option<Vec<u8>>,
 }
 impl Walker {
     pub fn from_verified_packet(packet: &[u8]) -> R<Self> {
@@ -205,7 +213,19 @@ impl Walker {
             world,
             actor,
             stage: 0,
+            home: (&packet[..4] == b"RGH1").then(||packet.to_vec()),
         })
+    }
+    pub fn attach(&mut self, full:&[u8])->R<()>{
+        let h=self.home.as_ref().ok_or(Reject::Occupied)?;
+        let w=Window::parse(full)?;
+        check(&full[..4]==b"RGW1" && self.stage==0 && h[4..20+RAW]==full[4..20+RAW],Reject::Header)?;
+        check(h[20+RAW..]==full[20+2*RAW..20+2*RAW+w.half as usize],Reject::Wet)?;
+        let staged=w.build(1)?;
+        check(w.supports(1,self.actor.position())
+          && staged.free(self.actor.position(),self.actor.height)
+          && self.actor.contact_material(&staged)==1,Reject::Support)?;
+        self.world=staged;self.w=w;self.home=None;self.stage=1;Ok(())
     }
     pub fn switch(&mut self, stage: u8) -> R<()> {
         self.w.bounds(stage)?;
@@ -316,4 +336,15 @@ pub extern "C" fn rgw_sample(i: usize) -> f64 {
             .and_then(|w| w.sample().get(i).copied())
             .unwrap_or(f64::NAN)
     })
+}
+
+#[cfg(target_arch="wasm32")]
+#[no_mangle]
+pub extern "C" fn rgx_attach()->i32 {
+ rc(LIVE.with(|s| BUF.with(|b| s.borrow_mut().as_mut().ok_or(Reject::Packet)?.attach(&b.borrow()))))
+}
+#[cfg(target_arch="wasm32")]
+#[no_mangle]
+pub extern "C" fn rgx_eye(i:usize)->f64{
+ LIVE.with(|s| s.borrow().as_ref().and_then(|w|{let v=w.actor.eye();[v.0,v.1,v.2].get(i).copied()}).unwrap_or(f64::NAN))
 }
