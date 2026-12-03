@@ -1,0 +1,92 @@
+{
+  "candidate": "dev-city-integration-001-inputs",
+  "official_world_id": null,
+  "status": "BLOCKED_NOT_GAME",
+  "verified_archives": 9,
+  "receipts": {
+    "terrain": 277,
+    "materials": 262,
+    "city": 15,
+    "gpu": 3256,
+    "game": 45
+  },
+  "city_sha256": "94f0f42761ae6a3e0b3b259f5785c41c80789dd6f20210d68532fe1655dc994c",
+  "lots": 63,
+  "lot_snapshots": 273,
+  "engineering_lot_join": 273,
+  "engineering_street_join": 218,
+  "engineering_source_tiles": 45,
+  "material_profiles": 63,
+  "material_plan_bindings": 0,
+  "max_threshold_rise_cm": 32,
+  "blockers": {
+    "missing_briefs": 63,
+    "missing_access_snapshots": 273,
+    "threshold_above_boundary_snapshots": 273,
+    "threshold_above_boundary_final": 63,
+    "rail_unresolved": 19,
+    "dev_codec": "pending",
+    "actual_city_plan_bindings": 0,
+    "live_combined_gpu_physics": "pending"
+  },
+  "node": {
+    "scope": "actual A01/A03/A07 WASM + A02 Rust projection; Node only; no live GPU",
+    "independentNativeProjectionBatches": 6,
+    "actualPhysicsTransition": {
+      "admitted": 49,
+      "selected": 5,
+      "projectionBatches": 7,
+      "revision": 2,
+      "continuity": true,
+      "catalogEvidence": "source bytes and CPU Rust projection, not live GPU"
+    },
+    "rejectMissingSupport": {
+      "error": "Error: prepare district: A07 error 2",
+      "oldStatePreserved": true
+    },
+    "nature": {
+      "admitted": 25,
+      "planCount": 0,
+      "plannedBuildings": 0,
+      "physicsRevision": 1,
+      "grounded": true,
+      "a02ProjectionError": "Error: Atlas WorldId/source_hash mismatch",
+      "a02ProjectionAccepted": false
+    },
+    "provider": {
+      "pageCache": 8,
+      "pageCacheBytes": 211400,
+      "peakPages": 8,
+      "pendingPages": 0,
+      "peakPendingPages": 4,
+      "pagesFetched": 13,
+      "pageHits": 61
+    }
+  },
+  "browser_evidence": {
+    "artifact": 15556799428,
+    "scope": "existing A02 GPU-only transaction, original fixed physics; not combined transaction",
+    "both_browsers": {
+      "rejected": true,
+      "oldRevision": 2,
+      "preparedRevision": 3,
+      "afterRevision": 2,
+      "oldBytes": 2110080,
+      "preparedBytes": 1354080,
+      "afterBytes": 2110080,
+      "fullTiles": 49,
+      "nearTiles": 4,
+      "nearBatchesUnchanged": 6,
+      "legacySinglePlanScalar": true
+    }
+  },
+  "local_browser_attempt": "ERR_BLOCKED_BY_ADMINISTRATOR; no live combined GPU/physics claim",
+  "commands": [
+    "python candidate-intake.py candidate-inputs.json /mnt/data /mnt/data/a00-candidate-stage (exit 1 intentional)",
+    "copy candidate-runtime-review.mjs into stage; node candidate-runtime-review.mjs (exit 1: actual empty-plan failure)"
+  ],
+  "tested_blobs": {
+    "intake": "1145f2122457802bfe18a2dde1543a1067badc37",
+    "runtime": "28bc730e97b6073978197ea27b3d02c90981f222"
+  }
+}

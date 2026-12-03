@@ -1,0 +1,40 @@
+{
+  "contextId": "23a6d3a44ca451e1e46b65852574c137bed4176beb9a1d92b5285d999bce5a70",
+  "citySha256": "d7febb6aeb0c09bdc5192dfd6ba35c753b40d75b6cfd7bdbe361c2818e037a7c",
+  "grammarSha256": "8668af7ef9d259fea360f58518ab768b3a66041b75ddd24ceee9d5932c67f09d",
+  "sourceWorld": "347321482b9cdf11462e106f343e8999c2f50c80b43db196adb5db752b96733b",
+  "archives": {
+    "baseline": {
+      "artifact": 15595213517,
+      "sha256": "1dbf80af7c78ecce5b7795f44b21b98dc50c9d0edf5b2efe5ff9c6f72748146a"
+    },
+    "baseline-chromium": {
+      "artifact": 15596550112,
+      "sha256": "24b10579778fd368f345791c22bc1806254967fc78628fc9c47e2d7f1359230a"
+    },
+    "baseline-firefox": {
+      "artifact": 15594564921,
+      "sha256": "99d0850d93f1f907011499a652fea5389708ca3d9e9eff92e7d4f3a06bd7bba8"
+    },
+    "art": {
+      "artifact": 15608733154,
+      "sha256": "af65ebc312448a761dc4bc3229cba27c73d91686232151df68e53f5b21dad7ec"
+    },
+    "art-chromium": {
+      "artifact": 15606164323,
+      "sha256": "66e22ed36d862800c5b75bed4e42d118c6c7c9ec31757d8cfd44b76ae070b8bc"
+    },
+    "art-firefox": {
+      "artifact": 15605998775,
+      "sha256": "b0c14b9a90439df51dc2f37b08f24594509aa92ea86a512379ac03d01cee34e2"
+    },
+    "geometry": {
+      "artifact": 15591599822,
+      "sha256": "f87392f3143797d47b139d4be0f0379b442069841931e5e74890743430110a8c"
+    },
+    "successor": {
+      "artifact": 15608021988,
+      "sha256": "a64cef5003a10fccbc66dfa36471efa674d792b2e8e67087bfdce460e7188429"
+    }
+  }
+}

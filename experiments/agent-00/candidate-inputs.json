@@ -1,0 +1,83 @@
+{
+  "schema": "strata-a00-development-intake-v1",
+  "candidate": "dev-city-integration-001-inputs",
+  "base_main": "e9ac86ffd86c4799d0252cb822b9cf9f2e681a9a",
+  "source_world": "347321482b9cdf11462e106f343e8999c2f50c80b43db196adb5db752b96733b",
+  "source_city_sha256": "94f0f42761ae6a3e0b3b259f5785c41c80789dd6f20210d68532fe1655dc994c",
+  "official_world_id": null,
+  "status": "BLOCKED_NOT_GAME",
+  "artifacts": [
+    {
+      "role": "a01-x86",
+      "pr": 40,
+      "head": "f888600d76a99569b3b8666d86a56a1425385125",
+      "run": 46779977826,
+      "artifact": 15557215846,
+      "sha256": "313e5eac7e79b89e80fb5d31b840853084d497f59e5a3e94780617faf2bc61e7"
+    },
+    {
+      "role": "a01-arm",
+      "pr": 40,
+      "head": "f888600d76a99569b3b8666d86a56a1425385125",
+      "run": 46779977826,
+      "artifact": 15556666254,
+      "sha256": "1d76d7c87ff25777fe65eb6b9f81de9c0896fadcdab0dac0155e23dda4253451"
+    },
+    {
+      "role": "terrain",
+      "pr": 37,
+      "head": "e3ae742a9b0fb60af4fa270429aa25c88fe28cf9",
+      "run": 46781327489,
+      "artifact": 15556991807,
+      "sha256": "ec820a1597d852de4be6ca26aa376c034f0cc35a7aab00d49cf2ea2d443f17d2"
+    },
+    {
+      "role": "city",
+      "pr": 41,
+      "head": "cb8bde8fd83374b3b122d8a8261af069f8cf7ca8",
+      "run": 46780678530,
+      "artifact": 15557725673,
+      "sha256": "43bf8d02e023dd7c287368e219fc64df4343b29060735df3983ae41acd9a2a77"
+    },
+    {
+      "role": "arch",
+      "pr": 39,
+      "head": "30b7557e287988408071870514564a3f9a379524",
+      "run": 46781513296,
+      "artifact": 15556707554,
+      "sha256": "1ea33534fa4b975cfaa850df0fa293cb5afda9b90da2829159a9539520213f20"
+    },
+    {
+      "role": "materials",
+      "pr": 18,
+      "head": "9309ae6484638be3c68966c82b4cccc15cef6b8f",
+      "run": 46783002176,
+      "artifact": 15556729317,
+      "sha256": "7f873a8350cb6df380d9c71e5054bf45b1fd8eb7dc7c3d9fc0806620f1d3993b"
+    },
+    {
+      "role": "gpu",
+      "pr": 38,
+      "head": "2a9454dce2c9524713b254ee45e3f31e29013e8b",
+      "run": 46781706475,
+      "artifact": 15556799428,
+      "sha256": "e1244ae2f76619014e4c698495ba6600e55c20ef068b0e305c2465d85b2c74ed"
+    },
+    {
+      "role": "physics",
+      "pr": 43,
+      "head": "bde3edff4603b2811162d73a6c5457e349dfe683",
+      "run": 46781497850,
+      "artifact": 15556238166,
+      "sha256": "c5428dc32acfba88a80e97c74cf57f1bddf54c3e41d615cb3ebaef2038cac44e"
+    },
+    {
+      "role": "game",
+      "pr": 15,
+      "head": "3904fc5e5e7b8ea21262d17da7f6aa4b4fa7a43f",
+      "run": 46780837055,
+      "artifact": 15557151520,
+      "sha256": "46cd9f77930bf0a9ad2db9375048ff6cf4b932f448ba61c9cc03d0f47d9b948e"
+    }
+  ]
+}
