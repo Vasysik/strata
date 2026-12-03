@@ -1,0 +1,62 @@
+name: A05 exact-head compile diagnostic
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experiments/agent-05/**'
+      - '.github/workflows/a05-compile-diagnostic.yml'
+permissions:
+  contents: read
+concurrency:
+  group: a05-compile
+  cancel-in-progress: true
+jobs:
+  compile:
+    if: github.head_ref == 'work/a05-panel-nine'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify committed production workspace and A05 adapters
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD | tee evidence/head.txt
+          rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown || exit 1
+          rustc +1.85.1 -Vv
+          fail=0
+          gate() {
+            local name="$1"
+            shift
+            cargo +1.85.1 "$@" 2>&1 | tee "evidence/$name.log" || fail=1
+          }
+          # Never replace the committed lock or import older production sources.
+          gate root-metadata metadata --locked --format-version 1
+          gate architecture-build build --locked -p strata-architecture
+          gate architecture-test test --locked -p strata-architecture
+          gate architecture-fmt fmt -p strata-architecture -- --check
+          gate architecture-clippy clippy --locked -p strata-architecture --all-targets -- -D warnings
+          gate architecture-wasm build --locked -p strata-architecture --target wasm32-unknown-unknown
+          s1=experiments/agent-05/s1/Cargo.toml
+          gate s1-build build --locked --manifest-path "$s1"
+          gate s1-test test --locked --manifest-path "$s1"
+          gate s1-fmt fmt --manifest-path "$s1" -- --check
+          gate s1-clippy clippy --locked --manifest-path "$s1" --all-targets -- -D warnings
+          legacy=experiments/agent-05/Cargo.toml
+          gate legacy-test test --locked --manifest-path "$legacy"
+          gate legacy-fmt fmt --manifest-path "$legacy" -- --check
+          gate legacy-clippy clippy --locked --manifest-path "$legacy" --all-targets -- -D warnings
+          gate legacy-wasm build --locked --manifest-path "$legacy" --lib --target wasm32-unknown-unknown
+          cp Cargo.toml evidence/root-Cargo.toml
+          cp Cargo.lock evidence/root-Cargo.lock
+          exit "$fail"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a05-compile-diagnostic
+          path: evidence/
+          if-no-files-found: warn
