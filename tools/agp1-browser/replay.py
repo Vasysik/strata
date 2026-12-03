@@ -10,7 +10,7 @@ assert hashlib.sha256(Path(a.fixture).read_bytes()).hexdigest()=='0a6c17d6c11f79
 assert hashlib.sha256(Path(a.tower).read_bytes()).hexdigest()=='2c61c0e04dc7a8779a68b32972179bf6da5a7b3523c3d740d787c57dc08e7f14'
 fixture=json.loads(Path(a.fixture).read_bytes());tower=json.loads(Path(a.tower).read_bytes())
 dump=lambda n,x:(out/(n+'.json')).write_text(json.dumps(x,ensure_ascii=False,indent=2))
-steps=[];errors=[];http=[]
+steps=[];errors=[];http=[];frames={}
 def pixels(b):
  im=Image.open(io.BytesIO(b)).convert('RGB').crop((100,120,1180,720))
  return sum(1 for r,g,b in im.getdata() if b-g>=9 and g-r>=18 and r<121 and 60<g<160 and b<188)
@@ -44,6 +44,10 @@ with sync_playwright() as pw:
    finally:pg.keyboard.up('w')
    pg.wait_for_timeout(35)
   raise AssertionError(('unreached',x,z,tol,snap()['feet'],stream()))
+ def photo(name,yaw,pitch):
+  aim(yaw,pitch);pg.wait_for_timeout(240)
+  st=snap();pg.screenshot(path=str(out/(name+'.png')))
+  frames[name]={k:st.get(k) for k in ('feet','tick','view')};frames[name]['engine']={k:st['engine'].get(k) for k in ('windowWest','mixedRecords','standingFaces','doorNonce','heavyLatch','recoveries','gpuAuditRevision')}
  def assert_water(p,m):
   assert (p['engine']['mixedRecords'],p['engine']['standingFaces'],p['engine']['windowWest'])==((8,21,-8) if m else (0,0,-10))
  def audit(name):
@@ -66,6 +70,9 @@ with sync_playwright() as pw:
   print('CLOSED',closed['feet'],flush=True);go(-96250,46228,13);go(-96250,45000,18)
   for x,z,w in fixture['actual_proof_commands_from_tower_cm'][:-2]:
    p=go(x,z);print('OUT',x,z,p['feet'],p['engine']['windowWest'],flush=True)
+   if (x,z)==(-97500,45000):photo('01-tower-and-neighborhood',2.62,.24)
+   if (x,z)==(-100000,45000):photo('01b-wide-origin-streets',2.02,.105)
+   if (x,z)==(-92500,47500):photo('01c-west-district-to-tower',-1.42,.09)
   # Normal player leaves diagonal onto a broad dry street, rather than needing
   # to target the 14 cm overlap. Cross toward the pond with W held from 3m out.
   go(-92500,40310,24);go(-91200,40300,24);pre=snap();go(-91200,39975,12);post=snap();assert_water(post,True);audit('first-mixed');print('CROSSED',post['feet'],flush=True)
@@ -73,6 +80,7 @@ with sync_playwright() as pw:
   bank=go(-90000,31565,12);assert bank['engine']['supportMaterial']==3 and bank['engine']['grounded'];audit('bank')
   aim(math.pi,-.10);pg.wait_for_timeout(220);away=pixels(pg.screenshot(path=str(out/'away.png')))
   aim(0,-.166);pg.wait_for_timeout(220);wet=pixels(pg.screenshot(path=str(out/'pond-bank.png')));assert wet>=200 and wet>away*8+120,(wet,away)
+  photo('02-bank-and-original-shore',.40,-.095);photo('03-same-bank-looking-back-to-city',2.99,-.025)
   print('BANK',bank['feet'],wet,away,flush=True)
   go(-90012,39954,7);go(-90048,39956,5);go(-91200,39976,11);go(-91200,40300,24);back=snap();assert_water(back,False)
   go(-92500,40310,24)
@@ -81,6 +89,15 @@ with sync_playwright() as pw:
   end=snap();assert end['engine']['heavyLatch']==2 and end['engine']['doorNonce']==1
   transfers=stream()['transfers'];assert len(transfers)>=14 and any((q['from'],q['to'])==(-10,-8) for q in transfers) and any((q['from'],q['to'])==(-8,-10) for q in transfers) and all(t['poseBefore']==t['poseAfter'] and t['latches']==[2,1,1,1] for t in transfers)
   assert not errors and not http,(errors,http)
+  tr=pg.evaluate('STRATA_S1_TRACE(120000)');assert not tr['overflow'];samples=tr['samples'];assert len(samples)>500
+  pairs=list(zip(samples,samples[1:]));assert all(t['tick']>u['tick'] and math.hypot(t['feet'][0]-u['feet'][0],t['feet'][2]-u['feet'][2])<=8*(t['tick']-u['tick'])+2 and abs(t['feet'][1]-u['feet'][1])<=12*(t['tick']-u['tick'])+2 for u,t in pairs),'nonwalking discontinuity'
+  dump('frame-origins',frames);dump('walk-bounds',{'samples':len(samples),'firstTick':samples[0]['tick'],'lastTick':samples[-1]['tick'],'noPoseDiscontinuity':True,'worstHorizontalCmPerTick':max(math.hypot(t['feet'][0]-u['feet'][0],t['feet'][2]-u['feet'][2])/(t['tick']-u['tick']) for u,t in pairs)})
+  deny=br.new_page()
+  def corrupt(route):
+   response=route.fetch();body=response.body();assert b'75598' in body;route.fulfill(response=response,body=body.replace(b'75598',b'75597',1))
+  deny.route('**/west-pond.json',corrupt);deny.goto(a.url+'?world=dev-successor&qa=1')
+  deny.wait_for_function('document.querySelector("#error")?.textContent',timeout=20000);assert not deny.evaluate('STRATA_S1_QA().ready');deny.close()
+  dump('fail-closed',{'wrongTerrainPacketDeniedBeforePlay':True})
   dump('pass',{'start':start,'closed':closed,'before':pre,'after':post,'bank':bank,'back':back,'end':end,'pixels':[wet,away],'transfers':transfers,'metres':sum(math.hypot(b[2][0]-c[2][0],b[2][2]-c[2][2])/100 for b,c in zip(steps,steps[1:]))})
  finally:
   dump('route',steps);dump('errors',{'http':http,'page':errors})

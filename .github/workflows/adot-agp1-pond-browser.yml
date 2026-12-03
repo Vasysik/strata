@@ -64,6 +64,10 @@ jobs:
           curl -fsS "${url}successor-input/agc3/6fed7568d29540731f18abeae745874b7033cbc63dde179d406d9d17f5b4b65f.json" -o tower.json
           export LIBGL_ALWAYS_SOFTWARE=1 MOZ_WEBRENDER=1
           xvfb-run -a python -Bu client/tools/agp1-browser/replay.py "$url" evidence client/tools/agp1-browser/original-route.json tower.json ${{ matrix.browser }}
+      - name: Portable offline opt-in, only after the actual route returned
+        run: |
+          python client/tools/agp1-browser/deliver.py served evidence/STRATA-AGP1-city-to-pond.zip
+          echo '7ff375c8ddee2c44b0e59ece9e526608bdb17b9473f03ed7a638f5cee3641478  evidence/STRATA-AGP1-city-to-pond.zip' | sha256sum --strict -c -
       - uses: actions/upload-artifact@v4
         if: always()
         with:
