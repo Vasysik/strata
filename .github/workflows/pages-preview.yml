@@ -8,10 +8,12 @@ on:
       - 'tools/check_baseline.py'
       - 'tools/qa/diagnostic_pages_*.py'
       - 'tools/qa/diagnostic-pages-pins.json'
+      - 'tools/world-preview/**'
       - '.github/workflows/pages-preview.yml'
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: strata-preview-${{ github.ref }}
   cancel-in-progress: true
@@ -85,6 +87,26 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb xauth libgl1-mesa-dri mesa-utils
           xvfb-run -a -s "-screen 0 1600x1000x24" sh -c 'glxinfo -B > evidence/diagnostic-glx.txt && python publication/tools/qa/diagnostic_pages_smoke.py staging evidence/diagnostics'
+      # The existing legacy + catalog acceptance above runs unchanged.
+      # Append only the immutable 004 preview, then exercise the exact
+      # composed artifact under the project prefix. No deployment on PRs.
+      - name: Fetch World Preview 004 immutable inputs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash publication/tools/world-preview/fetch_inputs.sh world-inputs
+      - name: Append verified World Preview 004 after legacy acceptance
+        run: python3 publication/tools/world-preview/stage.py world-inputs staging/strata/preview/004
+      - name: Exercise composed Pages preview in Chromium and Firefox
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          MOZ_WEBRENDER: "1"
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" python3 publication/tools/world-preview/smoke.py staging evidence/world-preview-004
+      - uses: actions/upload-artifact@v4
+        with:
+          name: strata-reviewed-full-preview
+          path: staging/strata/
+          include-hidden-files: true
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
