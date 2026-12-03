@@ -1,0 +1,68 @@
+name: On-demand A04 RHP1 regional history
+on:
+  push:
+    branches: [work/adot-rhp1-regional-history-worker]
+    paths: ['tools/rhp1/**', '.github/workflows/rhp1-history.yml']
+  workflow_dispatch:
+permissions: {contents: read, actions: read}
+jobs:
+  exact:
+    if: github.repository == 'Vasysik/strata' && github.ref == 'refs/heads/work/adot-rhp1-regional-history-worker'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: {browser: [chromium, firefox]}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: abb22b4b014b0c7b4fa5cf1818a21738b3a61c8d, path: a03, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: 1ff6e77ad485a3d9fae6f1e2a154e15536ecf074, path: a04, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: cd0bf486c9d346fceda852c93ef284760960cb92, path: page, persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with:
+          name: a03-nature-runtime-ubuntu-24.04
+          run-id: 46893581618
+          github-token: ${{ github.token }}
+          path: nature
+      - uses: dtolnay/rust-toolchain@1.85.1
+        with: {targets: wasm32-unknown-unknown}
+      - uses: actions/setup-node@v4
+        with: {node-version: '24'}
+      - name: Compose original producers plus in-memory invocation adapter
+        run: |
+          set -euxo pipefail
+          d=/tmp/strata-rhp1
+          mkdir -p "$d/source" stage proof native
+          cp -a a03/{Cargo.toml,Cargo.lock,crates,rust-toolchain.toml} "$d/source/"
+          cp a04/crates/strata-history/src/organic.rs "$d/source/crates/strata-history/src/organic.rs"
+          cp tools/metro/hq_metro.rs "$d/source/crates/strata-terrain/examples/hq_metro.rs"
+          cp tools/metro/economy.rs "$d/source/crates/strata-terrain/examples/hq_economy.rs"
+          python tools/rhp1/compose.py "$d/source"
+          export CARGO_HOME="$d/cargo" CARGO_TARGET_DIR="$d/target" CARGO_INCREMENTAL=0
+          export RUSTFLAGS="--remap-path-prefix=$d/source=/strata/rhp1/source --remap-path-prefix=$d/cargo=/strata/rhp1/cargo"
+          (cd "$d/source"; cargo +1.85.1 build --locked --release -p strata-terrain --example rhp1 --target wasm32-unknown-unknown)
+          (cd "$d/source"; cargo +1.85.1 build --locked --release -p strata-terrain --example hq_metro)
+          cp "$d/target/wasm32-unknown-unknown/release/examples/rhp1.wasm" stage/
+          cp nature/nature_wasm.wasm stage/
+          cp page/experiments/agent-03/nature-successor/{nature-regions.mjs,region-ground.mjs} stage/
+          cp tools/rhp1/{regional-history.mjs,history-worker.mjs,native-check.mjs} stage/
+          for key in '-1,0' '-2,0' '-2,1' '3,4' '4,4' '-2500,2499' '2499,-2500'; do
+            "$d/target/release/examples/hq_metro" "native/$key" reverse "${key%,*}" "${key#*,}" economy
+          done
+          node stage/native-check.mjs native stage proof/native.json
+      - run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps ${{ matrix.browser }}
+      - name: Fresh actual workers in both request orders; no prebaked city files served
+        run: python tools/rhp1/browser.py stage ${{ matrix.browser }} proof/${{ matrix.browser }}.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rhp1-regional-history-${{ matrix.browser }}
+          path: |
+            proof
+            stage
