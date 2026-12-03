@@ -24,7 +24,7 @@ jobs:
         env: {GH_TOKEN: '${{ github.token }}'}
         run: |
           set -euo pipefail
-          run=47001434921
+          run=47002620032
           prefix="repos/$GITHUB_REPOSITORY/actions"
           for i in {1..100}; do
             state=$(gh api "$prefix/runs/$run" --jq .status)
@@ -32,7 +32,7 @@ jobs:
             sleep 7
           done
           test "$(gh api "$prefix/runs/$run" --jq .conclusion)" = success
-          test "$(gh api "$prefix/runs/$run" --jq .head_sha)" = 1aee430fd731bc1953121c4d5dcdffcca5b9fad8
+          test "$(gh api "$prefix/runs/$run" --jq .head_sha)" = 2f5507a4f4a8af04ee2834c5dec2149eb4629bda
           jobset=$(gh api "$prefix/runs/$run/jobs" --jq '[.jobs[]|select(.conclusion=="success")|.name]|sort|join("|")')
           test "$jobset" = 'browser (chromium)|browser (firefox)'
           gh api "$prefix/runs/$run/artifacts?per_page=30" > routes.json
@@ -44,7 +44,7 @@ jobs:
           rows=json.loads(Path('routes.json').read_bytes())['artifacts'];rows=[r for r in rows if r['name'] in ('strata-agp1-pond-browser-chromium','strata-agp1-pond-browser-firefox')]
           assert len(rows)==len({r['name'] for r in rows})==2
           for row in rows:
-           assert not row['expired'] and row['workflow_run']['head_sha']=='1aee430fd731bc1953121c4d5dcdffcca5b9fad8'
+           assert not row['expired'] and row['workflow_run']['head_sha']=='2f5507a4f4a8af04ee2834c5dec2149eb4629bda'
            b=subprocess.check_output(['gh','api',f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/artifacts/{row['id']}/zip"])
            assert hashlib.sha256(b).hexdigest()==row['digest'].removeprefix('sha256:')
            with zipfile.ZipFile(io.BytesIO(b)) as z:
