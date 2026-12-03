@@ -1,0 +1,114 @@
+name: WJC1 walk out of the playable city onto procedural terrain
+on:
+  push:
+    branches: [work/adot-a10-wjc1-city-gate]
+    paths: ['tools/wjc1/**','.github/workflows/adot-wjc1-city.yml']
+permissions: {contents: read, actions: read}
+jobs:
+  compose:
+    if: github.repository == 'Vasysik/strata' && github.ref == 'refs/heads/work/adot-a10-wjc1-city-gate'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, ref: cd0bf486c9d346fceda852c93ef284760960cb92, path: a03}
+      - uses: actions/download-artifact@v4
+        with: {name: strata-08da-to-pond-candidate-awaits-gates, run-id: 47005230303, github-token: '${{ github.token }}', path: baseline}
+      - uses: actions/download-artifact@v4
+        with: {name: a03-nature-runtime-ubuntu-24.04, run-id: 46893581618, github-token: '${{ github.token }}', path: nature}
+      - uses: actions/download-artifact@v4
+        with: {name: wtc1-controller-native-wasm, run-id: 47014590141, github-token: '${{ github.token }}', path: physics}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Pin both exact real gameplay and controller inputs; derive portable offline package
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          set -euxo pipefail
+          for run in 47005230303 47014590141 47005362709; do test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .conclusion)" = success; done
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47014590141" --jq .head_sha)" = c7e48ee789c4fc33d22471587d81691b8731be87
+          mkdir region
+          cp a03/experiments/agent-03/nature-successor/{region-ground,nature-regions}.mjs region/
+          cp nature/nature_wasm.wasm region/nature.wasm
+          echo 'e755316e19af2392b8a00e70b45e10b43e38ea10fd29feb3d8abfa869ec197da  region/nature-regions.mjs' | sha256sum --strict -c -
+          echo 'a1c63c77e85ed230c8c41d917715ff88c8f7cbea80888e1fb1174123b49ea80b  region/region-ground.mjs' | sha256sum --strict -c -
+          python -B tools/wjc1/compose.py baseline/STRATA-West-and-Pond-local-dev.zip region physics/wtc1.wasm game 8f11a189dcd52b11319b17b85b566a6155c78545318b3ad1cfdce67ce8fa5097
+          echo '37cd58383d4ca49b98894eea6f6b9727ff7bf801a54ef5760e4cfd95f76f79d9  STRATA-west-frontier.zip' | sha256sum --strict -c -
+          node tools/wjc1/source-test.mjs game > frontier-source.json
+      - uses: actions/upload-artifact@v4
+        with: {name: wjc1-game-candidate, path: STRATA-west-frontier.zip}
+  real:
+    needs: compose
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: {browser: [chromium, firefox], lane: [inside, west, frontier]}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: client, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: 841462fe1b2f35f2525c4e429981a97666460cd3, path: connectors, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: ab6e2a996f03bef01a5bb29dd420785fb6693be3, path: historic, persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with: {name: wjc1-game-candidate}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Real single-avatar journey; no game-coordinate injection; interior and outdoor frame proofs
+        env:
+          BROWSER: ${{ matrix.browser }}
+          COURSE: ${{ matrix.lane }}
+        run: |
+          set -euxo pipefail
+          echo '37cd58383d4ca49b98894eea6f6b9727ff7bf801a54ef5760e4cfd95f76f79d9  STRATA-west-frontier.zip' | sha256sum --strict -c -
+          unzip -q STRATA-west-frontier.zip
+          pip install playwright==1.55.0 pillow
+          python -m playwright install --with-deps "$BROWSER"
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          d=client/tools/successor-client/agw2-finish; n=client/tools/agp1-visual-one-world
+          if test "$COURSE" = frontier; then
+            xvfb-run -a -s '-screen 0 1600x1000x24' python -B client/tools/wjc1/run-route.py "$BROWSER" STRATA-west-frontier evidence
+            exit 0
+          fi
+          mkdir courses witnesses
+          cp "$d"/{inside-course.py,run_lane.py,route_inputs.py} courses
+          cp "$n"/original-route.json courses
+          python -B "$n/course.py" "$d/west-course.py" courses/west-course.py
+          python -B "$n/settle_test.py" courses/inside-course.py courses/west-course.py
+          cp connectors/tools/metro/agw2-authored-connector.json historic/tools/metro/west-one-world-preflight.json witnesses
+          python -B courses/route_inputs.py STRATA-west-frontier
+          xvfb-run -a -s '-screen 0 1600x1000x24' python -B courses/run_lane.py "$COURSE" "$BROWSER" witnesses STRATA-west-frontier evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wjc1-retained-${{ matrix.lane }}-${{ matrix.browser }}
+          path: evidence
+          if-no-files-found: warn
+  native:
+    needs: [compose, real]
+    strategy:
+      fail-fast: false
+      matrix: {os: [windows-latest, ubuntu-24.04]}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with: {name: wjc1-game-candidate}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python -m pip install playwright pillow
+      - if: runner.os == 'Windows'
+        run: python -m playwright install chromium
+      - if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - name: Exact ZIP in clean Unicode folder, no QA, real W response, original four alternate entries, physical and visual roles
+        run: python tools/wjc1/portable.py tools/agp1-visual-one-world/gate.py STRATA-west-frontier.zip 37cd58383d4ca49b98894eea6f6b9727ff7bf801a54ef5760e4cfd95f76f79d9 wtc1 evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wjc1-retained-ordinary-native-${{ matrix.os }}
+          path: evidence
