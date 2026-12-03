@@ -1,0 +1,68 @@
+name: STRATA AGP1 clean public start from route-verified ZIP
+on:
+  push:
+    branches: [work/adot-a10-agp1-city-pond-browser]
+    paths: [.github/workflows/adot-agp1-portable-gate.yml, tools/portable-proof/agp1-standalone.py]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  portable:
+    if: github.repository == 'Vasysik/strata' && github.ref == 'refs/heads/work/adot-a10-agp1-city-pond-browser'
+    strategy:
+      fail-fast: false
+      matrix: {os: [windows-latest, ubuntu-24.04]}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Fetch exact archive only after both source-bound one-body routes pass
+        shell: bash
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          set -euo pipefail
+          run=47001434921
+          prefix="repos/$GITHUB_REPOSITORY/actions"
+          for i in {1..100}; do
+            state=$(gh api "$prefix/runs/$run" --jq .status)
+            if [[ "$state" == completed ]]; then break; fi
+            sleep 7
+          done
+          test "$(gh api "$prefix/runs/$run" --jq .conclusion)" = success
+          test "$(gh api "$prefix/runs/$run" --jq .head_sha)" = 1aee430fd731bc1953121c4d5dcdffcca5b9fad8
+          jobset=$(gh api "$prefix/runs/$run/jobs" --jq '[.jobs[]|select(.conclusion=="success")|.name]|sort|join("|")')
+          test "$jobset" = 'browser (chromium)|browser (firefox)'
+          gh api "$prefix/runs/$run/artifacts?per_page=30" > routes.json
+          python - <<'PY'
+          import json,subprocess,hashlib,zipfile,io
+          from pathlib import Path
+          code='7ff375c8ddee2c44b0e59ece9e526608bdb17b9473f03ed7a638f5cee3641478'
+          import os
+          rows=json.loads(Path('routes.json').read_bytes())['artifacts'];rows=[r for r in rows if r['name'] in ('strata-agp1-pond-browser-chromium','strata-agp1-pond-browser-firefox')]
+          assert len(rows)==len({r['name'] for r in rows})==2
+          for row in rows:
+           assert not row['expired'] and row['workflow_run']['head_sha']=='1aee430fd731bc1953121c4d5dcdffcca5b9fad8'
+           b=subprocess.check_output(['gh','api',f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/artifacts/{row['id']}/zip"])
+           assert hashlib.sha256(b).hexdigest()==row['digest'].removeprefix('sha256:')
+           with zipfile.ZipFile(io.BytesIO(b)) as z:
+            p=z.read('evidence/STRATA-AGP1-city-to-pond.zip');assert hashlib.sha256(p).hexdigest()==code
+            r=json.loads(z.read('evidence/pass.json')); assert len(r['transfers'])>=14 and r['end']['engine']['heavyLatch']==2
+            assert json.loads(z.read('evidence/walk-bounds.json'))['noPoseDiscontinuity']
+            assert json.loads(z.read('evidence/fail-closed.json'))['wrongTerrainPacketDeniedBeforePlay']
+          Path('AGP1.zip').write_bytes(p)
+          PY
+      - run: python -m pip install playwright pillow
+      - if: runner.os == 'Windows'
+        run: python -m playwright install chromium
+      - if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - name: Fresh Unicode path, public start and W movement without QA; bytes, water and fail-closed checks
+        run: python tools/portable-proof/agp1-standalone.py AGP1.zip 7ff375c8ddee2c44b0e59ece9e526608bdb17b9473f03ed7a638f5cee3641478 agp1 evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-agp1-standalone-clean-${{ matrix.os }}
+          path: evidence
