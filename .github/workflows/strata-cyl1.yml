@@ -1,0 +1,15 @@
+name: STRATA west frontage placement
+on:
+  push:
+    branches: ['work/cyl1-west-frontage']
+  pull_request:
+    paths: ['tools/metro/cyl1/**','.github/workflows/strata-cyl1.yml']
+permissions:
+  contents: read
+jobs:
+  source-replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -B -m unittest -v test_west_frontage
+        working-directory: tools/metro/cyl1
