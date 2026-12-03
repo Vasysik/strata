@@ -1,0 +1,201 @@
+name: A10 city release candidate
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experiments/agent-10/**'
+      - '.github/workflows/a10-city-game.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: a10-actual-city-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  compose:
+    if: github.event.pull_request.head.ref == 'work/a10-exploration' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b491562414cd4696a18fc6bf6072bee543a6eee3
+          path: a02-src
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 1e8ba1031ef0d5b471fe7bbef9e510e2839c71fa
+          path: a05-src
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 1814d355598d458ae67105aa8ad0a9e65fb524cd
+          path: a08-src
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b10d1cf283fc936ee3e3c2b36e004a495b2fd455
+          path: upstream/a01
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f8aee56bf7686a0b277de67567821b6c39860531
+          path: upstream/a07
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: eb5dce26048a5244f3135b7b0ac47738c75f62ea
+          path: upstream/a09
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Download exact green city, A06 v5 and final A04 transport
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          gh api repos/Vasysik/strata/actions/artifacts/15595213517/zip > base.zip
+          gh api repos/Vasysik/strata/actions/artifacts/15608733154/zip > art.zip
+          gh api repos/Vasysik/strata/actions/artifacts/15594041356/zip > transport.zip
+          echo "1dbf80af7c78ecce5b7795f44b21b98dc50c9d0edf5b2efe5ff9c6f72748146a  base.zip" | sha256sum -c
+          echo "af65ebc312448a761dc4bc3229cba27c73d91686232151df68e53f5b21dad7ec  art.zip" | sha256sum -c
+          echo "732d42399ca21c7a7297b6dedbacc6f8c79c4f8f839785eb8b1cdca9c97f83c8  transport.zip" | sha256sum -c
+          unzip -q base.zip -d base
+          unzip -q art.zip -d art
+      - run: rustup toolchain install 1.85.1 --profile minimal --target wasm32-unknown-unknown
+      - name: Build pinned A02 horizon and A08 exact bridge
+        run: |
+          set -euxo pipefail
+          cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown --manifest-path a02-src/experiments/agent-02/Cargo.toml
+          python a08-src/experiments/agent-08/integration/stage.py --a01 upstream/a01 --a07 upstream/a07 --a09 upstream/a09 --out "$RUNNER_TEMP/a08-stage"
+      - name: Stage one release candidate
+        run: |
+          set -euxo pipefail
+          python experiments/agent-10/stage-rc.py base art transport.zip a02-src/experiments/agent-02 a05-src/experiments/agent-05/city a08-src/experiments/agent-08 "$RUNNER_TEMP/a08-stage/target/wasm32-unknown-unknown/release/strata_a08_canonical_bridge.wasm" city-site
+          find city-site -name '*.mjs' -print0 | xargs -0 -n1 node --check
+          node --experimental-default-type=module --check city-site/render/renderer.js
+          python -m py_compile experiments/agent-10/{stage-rc,transport_pages,city_tour,city-soak}.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a10-city-rc-${{ github.event.pull_request.head.sha }}
+          path: city-site
+  browser:
+    needs: compose
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: a10-city-rc-${{ github.event.pull_request.head.sha }}
+          path: city-site
+      - run: |
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps ${{ matrix.browser }}
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+      - name: Exact RC keyboard route, signed notebook, horizon and transport
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
+        run: |
+          set -o pipefail
+          mkdir -p evidence
+          xvfb-run -a -s "-screen 0 1600x1000x24" python experiments/agent-10/city-smoke.py city-site evidence --browser ${{ matrix.browser }} 2>&1 | tee evidence/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a10-city-rc-${{ matrix.browser }}-${{ github.event.pull_request.head.sha }}
+          path: evidence
+          if-no-files-found: warn
+  soak:
+    needs: browser
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: a10-city-rc-${{ github.event.pull_request.head.sha }}
+          path: city-site
+      - run: |
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps ${{ matrix.browser }}
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+      - name: At least 30 real minutes, actual road tour and performance
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
+        run: |
+          set -o pipefail
+          mkdir -p evidence
+          xvfb-run -a -s "-screen 0 1600x1000x24" python experiments/agent-10/city-soak.py city-site evidence --browser ${{ matrix.browser }} 2>&1 | tee evidence/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a10-city-rc-soak-${{ matrix.browser }}-${{ github.event.pull_request.head.sha }}
+          path: evidence
+          if-no-files-found: warn
+  closed-presence:
+    needs: compose
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 1814d355598d458ae67105aa8ad0a9e65fb524cd
+          path: a08-src
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: a10-city-rc-${{ github.event.pull_request.head.sha }}
+          path: city-site
+      - run: |
+          rustup toolchain install 1.85.1 --profile minimal
+          cargo +1.85.1 build --locked --manifest-path a08-src/experiments/agent-08/Cargo.toml
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps ${{ matrix.browser }}
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+      - name: Real closed DEV peer parity, selected RTC and offline continuation
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
+        run: |
+          set -o pipefail
+          mkdir -p evidence
+          python experiments/agent-10/closed-dev-test.py city-site evidence a08-src/experiments/agent-08 --browser ${{ matrix.browser }} 2>&1 | tee evidence/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a10-city-rc-presence-${{ matrix.browser }}-${{ github.event.pull_request.head.sha }}
+          path: evidence
+          if-no-files-found: warn
