@@ -1,0 +1,102 @@
+name: STRATA connected 08da homes basement and pond
+on:
+  push:
+    branches: [work/adot-a10-agp1-visual-one-world]
+    paths: [.github/workflows/adot-agp1-finish-one-world.yml, tools/agp1-visual-one-world/**]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compose:
+    if: github.repository == 'Vasysik/strata' && github.ref == 'refs/heads/work/adot-a10-agp1-visual-one-world'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Require BOTH native independently accepted exact, immutable archives
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          set -euxo pipefail
+          for run in 47001753380 47003086005 47002620032 47002701067; do
+            test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .conclusion)" = success
+          done
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15670207181/zip" > visual-wrap.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15671350083/zip" > pond-wrap.zip
+          echo '7626d5d687f94e7da013cf3f08b23c0628292385d773f587c2676983a92ab4eb  visual-wrap.zip' | sha256sum --strict -c -
+          echo 'f339b13909e9ada207457e557e46c44344a19380a19d86dd65c1ae2660e4e803  pond-wrap.zip' | sha256sum --strict -c -
+          unzip -p visual-wrap.zip STRATA-AGW2-contours-RC.zip > visual.zip
+          unzip -p pond-wrap.zip evidence/STRATA-AGP1-city-to-pond.zip > pond.zip
+          python -B tools/agp1-visual-one-world/compose.py visual.zip pond.zip scene --pack STRATA-West-and-Pond-local-dev.zip
+          sha256sum STRATA-West-and-Pond-local-dev.zip
+          echo 'bc4aab31fd714f9af0225d53588f226b53bef5b19a050d2cf696b8e91d68ac3a  STRATA-West-and-Pond-local-dev.zip' | sha256sum --strict -c -
+      - uses: actions/upload-artifact@v4
+        with: {name: strata-08da-to-pond-candidate-awaits-gates, path: STRATA-West-and-Pond-local-dev.zip}
+  real:
+    needs: compose
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: {browser: [chromium, firefox], lane: [inside, west]}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: client, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: 841462fe1b2f35f2525c4e429981a97666460cd3, path: connectors, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: ab6e2a996f03bef01a5bb29dd420785fb6693be3, path: historic, persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with: {name: strata-08da-to-pond-candidate-awaits-gates}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Real single-avatar journey; no game-coordinate injection; interior and outdoor frame proofs
+        env:
+          BROWSER: ${{ matrix.browser }}
+          COURSE: ${{ matrix.lane }}
+        run: |
+          set -euxo pipefail
+          echo 'bc4aab31fd714f9af0225d53588f226b53bef5b19a050d2cf696b8e91d68ac3a  STRATA-West-and-Pond-local-dev.zip' | sha256sum --strict -c -
+          unzip -q STRATA-West-and-Pond-local-dev.zip
+          pip install playwright==1.55.0 pillow
+          python -m playwright install --with-deps "$BROWSER"
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          d=client/tools/successor-client/agw2-finish; n=client/tools/agp1-visual-one-world
+          mkdir courses witnesses
+          cp "$d"/{inside-course.py,run_lane.py,route_inputs.py} courses
+          cp "$n"/original-route.json courses
+          python -B "$n/course.py" "$d/west-course.py" courses/west-course.py
+          cp connectors/tools/metro/agw2-authored-connector.json historic/tools/metro/west-one-world-preflight.json witnesses
+          python -B courses/route_inputs.py STRATA-West-and-Pond-local-dev
+          xvfb-run -a -s '-screen 0 1600x1000x24' python -B courses/run_lane.py "$COURSE" "$BROWSER" witnesses STRATA-West-and-Pond-local-dev evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-08da-to-pond-${{ matrix.lane }}-${{ matrix.browser }}
+          path: evidence
+          if-no-files-found: warn
+  native:
+    needs: [compose, real]
+    strategy:
+      fail-fast: false
+      matrix: {os: [windows-latest, ubuntu-24.04]}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with: {name: strata-08da-to-pond-candidate-awaits-gates}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python -m pip install playwright pillow
+      - if: runner.os == 'Windows'
+        run: python -m playwright install chromium
+      - if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - name: Exact ZIP in clean Unicode folder, no QA, real W response, original four alternate entries, physical and visual roles
+        run: python tools/agp1-visual-one-world/gate.py STRATA-West-and-Pond-local-dev.zip bc4aab31fd714f9af0225d53588f226b53bef5b19a050d2cf696b8e91d68ac3a agp1 evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-08da-to-pond-ordinary-native-${{ matrix.os }}
+          path: evidence

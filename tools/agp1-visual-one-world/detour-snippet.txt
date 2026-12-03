@@ -1,0 +1,54 @@
+ def aim(y,pitch):
+  orient(y)
+  for _ in range(10):
+   v=snap()['view'];dy=pitch-v['pitch']
+   if abs(dy)<.009:return
+   q=page.locator('canvas').bounding_box();cx=q['width']*.52;cy=q['height']*.43
+   page.mouse.move(cx,cy);page.mouse.down()
+   try:page.mouse.move(cx,cy+max(-180,min(180,round(-dy/.0028))),steps=2)
+   finally:page.mouse.up()
+   page.wait_for_timeout(40)
+  raise AssertionError(('camera pitch',snap()['view'],pitch))
+ def panorama(name,y,pitch):
+  aim(y,pitch);page.wait_for_timeout(180);shot(name);p=snap();dump(name+'-pose',{'feet':p['feet'],'tick':p['tick'],'view':p['view'],'engine':p['engine']})
+ def water_pixels(path):
+  from PIL import Image
+  im=Image.open(path).convert('RGB').crop((100,120,1180,720))
+  return sum(1 for r,g,b in im.getdata() if b-g>=9 and g-r>=18 and r<121 and 60<g<160 and b<188)
+ def detour():
+  # Join at B interior, not at a fragile window boundary or a replacement spawn.
+  assert snap()['engine']['windowWest']==-11; mark('retained-08da-to-accepted-tower-door')
+  for x,z in [(-101000,49000),(-102500,47500),(-101000,46000),(-100000,45000),(-97500,45000),(-96250,45000),(-96250,46228),(-96416,46228)]:go(x,z,10 if z==46228 else 17)
+  orient(-math.pi/2);page.locator('#physical-door').wait_for(state='visible',timeout=8000)
+  assert page.locator('#physical-door').is_enabled();page.keyboard.press('e')
+  page.wait_for_function("STRATA_S1_QA().engine.doorNonce===2||!!document.getElementById('error').textContent",timeout=30000)
+  e=snap()['engine']; assert (e['heavyLatch'],e['historicalLatch'],e['doorTag'])==(2,2,1)
+  go(-96250,46228,10);go(-96250,45000,17);mark('signed-city-streets-to-pond')
+  for x,z,w in pond_route['actual_proof_commands_from_tower_cm'][:-2]:
+   go(x,z,17)
+   if (x,z)==(-92500,47500):panorama('district-on-pond-journey',-1.42,.09);aim(-1.42,0)
+  go(-92500,40310,20);go(-91200,40300,20);before=snap()
+  go(-91200,39975,12);after=snap();e=after['engine'];assert(e['windowWest'],e['mixedRecords'],e['standingFaces'],e['doorNonce'])==(-8,8,21,2)
+  g=page.evaluate('STRATA_S1_GPU_AUDIT()');b=g['batches'];assert g['backend']=='WebGL2' and len(g['sourceCatalog']['rawHashes'])==15 and len(g['sourceCatalog']['tileHashes'])==3 and len(b)==148
+  assert sum(v['count'] for v in b if v['kind']=='pond-natural')==4800 and sum(v['count'] for v in b if v['kind']=='pond-water')==63 and len([v for v in b if v['kind']=='pond-water'])==8
+  assert g['meshBytes']<=8*1024*1024 and len(g['materialPages'])<=32 and stream()['effectivePrisms']==3113
+  assert len([r for r in b if r['kind'] in ('agw2-exterior-finish','agw2-interior-finish')])==2
+  dump('combined-pond-gpu',g)
+  go(-90048,39970,6);go(-90048,39956,5);go(-90012,39954,5);go(-90000,39880,8)
+  bank=go(-90000,31565,12);assert bank['engine']['supportMaterial']==3 and bank['engine']['grounded']
+  panorama('shore-real-water',0,-.166);wet=water_pixels(a.out/'shore-real-water.png')
+  panorama('shore-looking-back-to-district',math.pi,-.10);away=water_pixels(a.out/'shore-looking-back-to-district.png')
+  assert wet>=200 and wet>away*8+120,(wet,away)
+  panorama('wider-real-bank',.40,-.095);aim(math.pi,0)
+  go(-90012,39954,7);go(-90048,39956,5);go(-91200,39976,11);go(-91200,40300,20)
+  assert snap()['engine']['windowWest']==-10;go(-92500,40310,20)
+  for x,z,w in pond_route['actual_proof_commands_return_cm'][1:]:
+   go(x,z,17)
+   if(x,z)==(-100000,50000):break
+  at=snap();assert at['engine']['windowWest']==-11 and at['engine']['doorNonce']==2 and at['engine']['heavyLatch']==2 and at['engine']['historicalLatch']==2 and at['engine']['recoveries']=='0'
+  dump('pond-excursion',{'before':before,'mixed':after,'bank':bank,'backAtJunction':at,'waterPixels':[wet,away],'oneBody':True})
+ def leg(i):
+  f=connector['authored_fragments_in_visit_order'][i];mark(f['from']+'-to-'+f['to'])
+  for x,z,y in f['exact_c1_ground_waypoints_xzy_cm']:
+   go(x,z)
+   if i==1 and (x,z)==(-100000,50000):detour();mark(f['from']+'-to-'+f['to'])
