@@ -362,3 +362,8 @@ mod tests {
         ));
     }
 }
+
+// Isolated, opt-in A03 natural-region triangle admission. No C1 records are made.
+#[cfg(feature = "dev-region-walk")]
+#[path = "region_walk.rs"]
+pub mod region_walk;

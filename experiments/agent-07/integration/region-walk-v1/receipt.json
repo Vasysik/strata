@@ -1,0 +1,147 @@
+{
+  "schema": "RGW1/proof",
+  "sourceRevision": "cd0bf486c9d346fceda852c93ef284760960cb92",
+  "natureWasm": "80174742bf496cb80bb8f68145cf5d065a20ca96835281ef83cb5d2eb1895fa5",
+  "physicsWasm": "d6a3149e82b8c03fd96e7b82102bd9b0df320c45aa1344e332ad6a2b295516a4",
+  "reports": [
+    {
+      "name": "east",
+      "regions": [
+        {
+          "coordinate": [
+            3,
+            4
+          ],
+          "nature": "a7c55ded38d30af9e04313e8370ceb1a925923e24b56cef467078825116d390f",
+          "water": "ac3119851f713d9d69da7c003a064007756c478a7308baa86c9f50c3587f74fe"
+        },
+        {
+          "coordinate": [
+            4,
+            4
+          ],
+          "nature": "9e6067182e268a541c36ce9498a7dde06709bc26e67d90b7413608781f1c8729",
+          "water": "7309ecee42a11ba11c930affe7ddee3661131548739fdf035a203e0a3bb200b3"
+        }
+      ],
+      "axis": 0,
+      "row": 9,
+      "half": 3,
+      "sourceTriangles": 12,
+      "edgeRecordsCompared": 41,
+      "packetBytes": 107746,
+      "packetSha256": "4d3644913ef819f988d745296d8712e29523dbb45df59cb1e3263f48880cba1c",
+      "tapeSha256": "9ec56d2db87447116adfa67d91003a516105c20a2a994345b36f276594abf3c4",
+      "nativeWasmPoseTraceSha256": "6718e90ae841535739336aea5a807b6e932d0bdf47b6a1054527f38ade05c208",
+      "traceBytes": 1273024,
+      "edgeStopAfter": 166,
+      "ticks": 19887,
+      "swaps": 4,
+      "crossings": 2,
+      "distanceMeters": 1160.0858178181213,
+      "heightRangeM": [
+        510.9894799999999,
+        567.4398692010142
+      ],
+      "maxStepM": 0.05834603111416318,
+      "maxVerticalStepM": 0.0686612018686219,
+      "maxFootVsExactTriangleCenterM": 0.13699120186856817,
+      "maxIndependentSupportErrorM": 0.00010000000020227162,
+      "conservativeCenterEnvelopeM": 0.27513999999999994,
+      "start": [
+        -290,
+        510.9894799999999,
+        50,
+        0,
+        0,
+        1,
+        1,
+        0
+      ],
+      "end": [
+        -290.04762384654896,
+        510.9901483763775,
+        50.22928491323738,
+        19887,
+        0,
+        1,
+        1,
+        0
+      ]
+    },
+    {
+      "name": "south",
+      "regions": [
+        {
+          "coordinate": [
+            -7,
+            2
+          ],
+          "nature": "fb03f59b3912313069cc1d6c6e919fffd845c8f5085221e7b34854a555088396",
+          "water": "c35686a43e0c69ceecd8a7ec00225bb782837b844e95e471c0a52a263103cc23"
+        },
+        {
+          "coordinate": [
+            -7,
+            3
+          ],
+          "nature": "1d8fa83aa5739e497d27286cb6ff0d618a70ca556c7fbefb6d3f231a58386fab",
+          "water": "fd921c1075f51c730ab08fae03682d307d01d7abf304c78d17443e481758e3cc"
+        }
+      ],
+      "axis": 1,
+      "row": 9,
+      "half": 1,
+      "sourceTriangles": 4,
+      "edgeRecordsCompared": 41,
+      "packetBytes": 107742,
+      "packetSha256": "440c98c602d3711123b6782c06765c96354beb7c8d6035e96614b9c387373d80",
+      "tapeSha256": "b81aea3f1a3e926281620f5e036bb35eb1b9e425f43e2883575ec2fbd7465cc8",
+      "nativeWasmPoseTraceSha256": "7e9148625f8f3400d01957be493a24681dba70804fe01cc17f5145f058847a8e",
+      "traceBytes": 395328,
+      "edgeStopAfter": 166,
+      "ticks": 6173,
+      "swaps": 4,
+      "crossings": 2,
+      "distanceMeters": 360.05135399396806,
+      "heightRangeM": [
+        324.351661278471,
+        332.61903
+      ],
+      "maxStepM": 0.0583649651643743,
+      "maxVerticalStepM": 0.03515016408812244,
+      "maxFootVsExactTriangleCenterM": 0.08802599742148232,
+      "maxIndependentSupportErrorM": 0.00010000000008858478,
+      "conservativeCenterEnvelopeM": 0.21087999999999998,
+      "start": [
+        50,
+        332.61903,
+        -90,
+        0,
+        0,
+        1,
+        1,
+        0
+      ],
+      "end": [
+        48.71424341663785,
+        332.42013644537536,
+        -90.04406981862651,
+        6173,
+        0,
+        1,
+        1,
+        0
+      ]
+    }
+  ],
+  "negativeCodes": {
+    "seamHydrologyByte": 4,
+    "projectedWetFlag": 5,
+    "sourceWaterHeight": 5,
+    "wrongOrigin": 3,
+    "wrongContext": 2,
+    "truncated": 1
+  },
+  "scope": "offline worker/controller ABI; not a linked player release, arbitrary walking, globally completed water, or infinite world"
+}

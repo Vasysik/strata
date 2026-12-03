@@ -1,0 +1,40 @@
+{
+  "browser": "Chromium 158.0.8127.0",
+  "worker": true,
+  "nativeWasmPoseTraceSha256": "6718e90ae841535739336aea5a807b6e932d0bdf47b6a1054527f38ade05c208",
+  "packetSha256": "4d3644913ef819f988d745296d8712e29523dbb45df59cb1e3263f48880cba1c",
+  "ticks": 19887,
+  "swaps": 4,
+  "crossings": 2,
+  "distanceMeters": 1160.0858178181213,
+  "heightRangeM": [
+    510.9894799999999,
+    567.4398692010142
+  ],
+  "maxStepM": 0.05834603111416318,
+  "maxVerticalStepM": 0.0686612018686219,
+  "maxFootVsExactTriangleCenterM": 0.13699120186856817,
+  "maxIndependentSupportErrorM": 0.00010000000020227162,
+  "conservativeCenterEnvelopeM": 0.27513999999999994,
+  "start": [
+    -290,
+    510.9894799999999,
+    50,
+    0,
+    0,
+    1,
+    1,
+    0
+  ],
+  "end": [
+    -290.04762384654896,
+    510.9901483763775,
+    50.22928491323738,
+    19887,
+    0,
+    1,
+    1,
+    0
+  ],
+  "scope": "two original WASMs in a real browser worker, ordinary A07 axis input; no A10 game UI/screenshot/frame-time claim"
+}

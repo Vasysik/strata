@@ -1,0 +1,52 @@
+name: A07 source-bound generated region walk (DEV)
+on:
+  push:
+    branches: [work/adot-a07-region-walk]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  route:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@1.85.1
+        with:
+          components: rustfmt
+          targets: wasm32-unknown-unknown
+      - uses: actions/download-artifact@v4
+        with:
+          name: a03-nature-runtime-ubuntu-24.04
+          run-id: 46893581618
+          github-token: ${{ github.token }}
+          path: source-nature
+      - name: Native and WASM replay, opposite order, rejection and original solver regression
+        run: |
+          set -euo pipefail
+          echo '80174742bf496cb80bb8f68145cf5d065a20ca96835281ef83cb5d2eb1895fa5  source-nature/nature_wasm.wasm' | sha256sum -c
+          base=/tmp/strata-region-walk-repro-v1
+          mkdir -p "$base/source/experiments" "$GITHUB_WORKSPACE/evidence"
+          cp -a experiments/agent-03 experiments/agent-07 "$base/source/experiments/"
+          cd "$base/source/experiments/agent-07"
+          export CARGO_HOME="$base/cargo" CARGO_TARGET_DIR="$base/target" CARGO_INCREMENTAL=0
+          export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=/canonical/cargo --remap-path-prefix=$base/source=/canonical/strata"
+          rustfmt +1.85.1 --check --edition 2021 src/region_walk.rs examples/region_walk.rs
+          cargo +1.85.1 test --locked --offline --features dev-region-walk
+          cargo +1.85.1 build --release --locked --offline --features dev-region-walk --target wasm32-unknown-unknown --lib
+          cargo +1.85.1 build --release --locked --offline --features dev-region-walk --example region_walk
+          cp "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/strata_a07_controller.wasm" "$GITHUB_WORKSPACE/evidence/region-walk.wasm"
+          node integration/region-walk-v1/check.mjs "$GITHUB_WORKSPACE/source-nature/nature_wasm.wasm" "$GITHUB_WORKSPACE/evidence/region-walk.wasm" "$CARGO_TARGET_DIR/release/examples/region_walk" "$base/io" > "$GITHUB_WORKSPACE/evidence/receipt.json"
+          node -e 'const a=require(process.argv[1]), b=require(process.argv[2]); for (const [i,r] of a.reports.entries()) for(const k of ["packetSha256","nativeWasmPoseTraceSha256","tapeSha256","ticks","crossings","swaps"]) require("node:assert/strict").deepEqual(r[k],b.reports[i][k]);' "$GITHUB_WORKSPACE/evidence/receipt.json" "$PWD/integration/region-walk-v1/receipt.json"
+      - name: Real browser worker replays native trace
+        run: |
+          npm install --prefix "$RUNNER_TEMP/rgw-chromium" --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          NODE_PATH="$RUNNER_TEMP/rgw-chromium/node_modules" node experiments/agent-07/integration/region-walk-v1/check-browser.cjs source-nature/nature_wasm.wasm evidence/region-walk.wasm evidence/receipt.json "$(command -v google-chrome)" > evidence/browser.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a07-region-walk-dev
+          path: evidence
