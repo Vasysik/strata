@@ -1,0 +1,97 @@
+name: A08 actual game presence review
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experiments/agent-08/**'
+      - '.github/workflows/a08-game-presence.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: a08-game-presence-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  integration:
+    if: github.event.pull_request.head.ref == 'work/a08-game-presence' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b10d1cf283fc936ee3e3c2b36e004a495b2fd455
+          path: upstream/a01
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f8aee56bf7686a0b277de67567821b6c39860531
+          path: upstream/a07
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: eb5dce26048a5244f3135b7b0ac47738c75f62ea
+          path: upstream/a09
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Pinned tools
+        run: |
+          mkdir -p evidence
+          git rev-parse HEAD | tee evidence/source.txt
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          rustup toolchain install 1.85.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
+          python -m pip install -r experiments/agent-08/requirements-ci.txt
+          python -m playwright install --with-deps ${{ matrix.browser }}
+      - name: Strict A08 build and canonical codec
+        shell: bash
+        run: |
+          cd experiments/agent-08
+          cargo +1.85.1 fmt --check
+          cargo +1.85.1 test --locked
+          cargo +1.85.1 clippy --locked --all-targets -- -D warnings
+          cargo +1.85.1 build --locked
+          node --check web/client.js
+          node --check game-presence/presence.mjs
+          node game-presence/rtc-stats-test.cjs
+          node e1-test.cjs
+          python integration/stage.py --a01 "$GITHUB_WORKSPACE/upstream/a01" --a07 "$GITHUB_WORKSPACE/upstream/a07" --a09 "$GITHUB_WORKSPACE/upstream/a09" --out "$RUNNER_TEMP/a08-stage" 2>&1 | tee "$GITHUB_WORKSPACE/evidence/codec.log"
+          cp "$RUNNER_TEMP/a08-stage/Cargo.lock" "$GITHUB_WORKSPACE/evidence/bridge.Cargo.lock"
+          sha256sum "$RUNNER_TEMP/a08-stage/target/wasm32-unknown-unknown/release/strata_a08_canonical_bridge.wasm" | tee "$GITHUB_WORKSPACE/evidence/bridge.sha256"
+      - name: Download exact immutable A10 artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/actions/artifacts/15554383794/zip" > "$RUNNER_TEMP/a10.zip"
+          echo "cc0f7f91b69677a2ecb9300a12b17f18916b4333ce550b4793c49c282dc97dd7  $RUNNER_TEMP/a10.zip" | sha256sum --check
+      - name: Actual A10 composition and A07 movement
+        shell: bash
+        run: |
+          cd experiments/agent-08
+          python game-presence/stage.py "$RUNNER_TEMP/a10.zip" "$RUNNER_TEMP/a08-stage/target/wasm32-unknown-unknown/release/strata_a08_canonical_bridge.wasm" "$RUNNER_TEMP/connected" | tee "$GITHUB_WORKSPACE/evidence/stage.log"
+          cp "$RUNNER_TEMP/connected/a08-local-overlay.json" "$GITHUB_WORKSPACE/evidence/"
+          node --check "$RUNNER_TEMP/connected/runtime.mjs"
+          node --check "$RUNNER_TEMP/connected/s1-app.mjs"
+          node game-presence/pose-check.mjs "$RUNNER_TEMP/connected" | tee "$GITHUB_WORKSPACE/evidence/actual-pose.json"
+      - name: Two real games, actual controller movement and C1
+        shell: bash
+        run: |
+          cd experiments/agent-08
+          python game-presence/browser.py "$RUNNER_TEMP/connected" "$GITHUB_WORKSPACE/evidence" --browser ${{ matrix.browser }} 2>&1 | tee "$GITHUB_WORKSPACE/evidence/browser.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a08-game-${{ matrix.browser }}-${{ github.event.pull_request.head.sha }}
+          path: evidence
+          if-no-files-found: error

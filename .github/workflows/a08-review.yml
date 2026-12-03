@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   browser:
-    if: github.head_ref == 'work/a08-discovery' && github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.head_ref == 'work/a08-discovery' || github.head_ref == 'work/a08-game-presence') && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     defaults:
@@ -62,7 +62,7 @@ jobs:
           name: a08-browser-${{ github.event.pull_request.head.sha }}
           path: a08-evidence/
   integration:
-    if: github.head_ref == 'work/a08-discovery' && github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.head_ref == 'work/a08-discovery' || github.head_ref == 'work/a08-game-presence') && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     defaults:
@@ -131,7 +131,7 @@ jobs:
           name: a08-integration-${{ github.event.pull_request.head.sha }}
           path: a08-integration-evidence/
   turn:
-    if: github.head_ref == 'work/a08-discovery' && github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.head_ref == 'work/a08-discovery' || github.head_ref == 'work/a08-game-presence') && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     defaults:

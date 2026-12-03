@@ -1,5 +1,7 @@
 "use strict";
 const $=id=>document.getElementById(id);
+// Game atlas may also be named #map; only the legacy canvas activates lab input/render.
+const labMap=$("map") instanceof HTMLCanvasElement ? $("map") : null;
 const hex=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),x=>x.toString(16).padStart(2,"0")).join("");
 const valid=(s,n)=>typeof s==="string"&&s.length===n&&/^[0-9a-f]+$/.test(s);
 const MAX=8, LIMIT=1_000_000;
@@ -69,7 +71,7 @@ function readPose(s,p,m){
 }
 
 let run=null, pos=[0,0], generation=0, startupStatus="Disconnected";
-const metrics=()=>({sent:0,received:0,poses:0,rejected:0,rtt:null,rtc:[]});
+const metrics=()=>({sent:0,received:0,poses:0,rejected:0,rtt:null,rtc:[],rtcUnavailable:[]});
 function closePeer(s,id){const p=s.peers.get(id);if(!p)return;s.peers.delete(id);p.e1?.close();p.pc.close();}
 function failPeer(s,p,reason){
   if(run!==s||s.peers.get(p.id)!==p)return;
@@ -290,6 +292,8 @@ async function incoming(s,t){
 async function tick(s){
   if(run!==s)return;
   try{
+    // Never advertise synthetic origin before the first actual controller pose.
+    if(s.game&&!s.sample)return;
     if(performance.now()-s.lastLease>1000||!s.lastLease){
       const results=await Promise.allSettled(s.endpoints.map(e=>request(s,e,"/lease",s.game&&s.sample?s.sample.feet.filter((_,i)=>i!==1).map(x=>Math.floor(Number(x)/100)):pos)));
       if(run!==s)return;
@@ -329,35 +333,55 @@ setInterval(()=>{
     }
   }
 },200);
+// Select only explicitly chosen pairs; Firefox 141 exposes candidate-pair.selected.
+// Never infer selection from positive bytes, nomination or candidate type.
+function selectedIcePair(stats){
+  const standard=new Map(),legacy=new Map();
+  for(const row of stats.values()){
+    if(row.type==="transport"&&row.selectedCandidatePairId){
+      const pair=stats.get(row.selectedCandidatePairId);
+      if(pair?.type==="candidate-pair")standard.set(pair.id,pair);
+    }
+    if(row.type==="candidate-pair"&&row.selected===true)legacy.set(row.id,row);
+  }
+  if(standard.size===1)return {pair:standard.values().next().value,selection:"transport"};
+  if(standard.size===0&&legacy.size===1)return {pair:legacy.values().next().value,selection:"firefox-selected"};
+  return null;
+}
 // Collect actual selected ICE candidate-pair counters, without candidate IPs.
 let collecting=false;
 setInterval(async()=>{
   const s=run;if(!s||collecting)return;collecting=true;
   try{
-    const rows=[];
+    const rows=[],unavailable=[];
     for(const p of s.peers.values()){
       if(!p.hello)continue;
       try{
         const stats=await p.pc.getStats();
-        let pair=null;
-        for(const v of stats.values())if(v.type==="transport"&&v.selectedCandidatePairId)pair=stats.get(v.selectedCandidatePairId);
-        if(!pair)continue;
-        rows.push({peer:p.id,policy:p.policy,localType:stats.get(pair.localCandidateId)?.candidateType||null,remoteType:stats.get(pair.remoteCandidateId)?.candidateType||null,
+        const chosen=selectedIcePair(stats);
+        if(!chosen){
+          const entries=[...stats.values()];
+          unavailable.push({peer:p.id,transports:entries.filter(v=>v.type==="transport").length,
+            candidatePairs:entries.filter(v=>v.type==="candidate-pair").map(v=>({selected:v.selected===true,nominated:v.nominated===true,state:v.state??null})).slice(0,16)});
+          continue;
+        }
+        const {pair,selection}=chosen;
+        rows.push({peer:p.id,policy:p.policy,selection,localType:stats.get(pair.localCandidateId)?.candidateType||null,remoteType:stats.get(pair.remoteCandidateId)?.candidateType||null,
           bytesSent:pair.bytesSent??null,bytesReceived:pair.bytesReceived??null,rttMs:typeof pair.currentRoundTripTime==="number"?Math.round(pair.currentRoundTripTime*1000):null});
       }catch{}
     }
-    if(run===s)s.stats.rtc=rows;
+    if(run===s){s.stats.rtc=rows;s.stats.rtcUnavailable=unavailable;}
   }finally{collecting=false;}
 },1000);
 function move(x,z){pos=[Math.max(-LIMIT,Math.min(LIMIT,Math.round(x))),Math.max(-LIMIT,Math.min(LIMIT,Math.round(z)))];}
-if($("map"))document.addEventListener("keydown",e=>{
+if(labMap)document.addEventListener("keydown",e=>{
   if(["INPUT","TEXTAREA"].includes(e.target.tagName))return;
   const d={ArrowLeft:[-8,0],ArrowRight:[8,0],ArrowUp:[0,-8],ArrowDown:[0,8]}[e.key];if(d){e.preventDefault();move(pos[0]+d[0],pos[1]+d[1]);}
 });
-if($("map"))$("map").onclick=e=>{const r=e.target.getBoundingClientRect();move(pos[0]+(e.clientX-r.left)*640/r.width-320,pos[1]+(e.clientY-r.top)*320/r.height-160);};
+if(labMap)labMap.onclick=e=>{const r=e.target.getBoundingClientRect();move(pos[0]+(e.clientX-r.left)*640/r.width-320,pos[1]+(e.clientY-r.top)*320/r.height-160);};
 if($("start"))$("start").onclick=()=>void start();if($("stop"))$("stop").onclick=stop;
 function render(){
-  const s=run,c=$("map").getContext("2d");c.fillStyle="#333";c.fillRect(0,0,640,320);
+  const s=run,c=labMap.getContext("2d");c.fillStyle="#333";c.fillRect(0,0,640,320);
   c.strokeStyle="#555";for(let x=320-pos[0]%64;x<640;x+=64){c.beginPath();c.moveTo(x,0);c.lineTo(x,320);c.stroke();}
   for(let z=160-pos[1]%64;z<320;z+=64){c.beginPath();c.moveTo(0,z);c.lineTo(640,z);c.stroke();}
   function dot(x,z,color){c.fillStyle=color;c.fillRect(316+x-pos[0],156+z-pos[1],8,8);}
@@ -370,7 +394,7 @@ function render(){
   $("status").textContent=s?JSON.stringify({id:s.id,world:s.world,pos,bootstrap:Object.fromEntries(s.online),neighbors:s.desired.size,connections:s.peers.size,active,authenticated:[...s.peers.values()].filter(p=>p.hello).length,retries:s.retry.size,protocol:"C1 binary RTC / experimental HTTP discovery",proofProvider:s.auth.kind,metrics:s.stats,error:s.error},null,2):startupStatus;
   requestAnimationFrame(render);
 }
-if($("map"))render();
+if(labMap)render();
 
 // Browser integration boundary: no DOM requirement in game mode.
 // Offline play requires no call to connect. No secrets or peer IPs in snapshot.
