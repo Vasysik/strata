@@ -1,0 +1,50 @@
+name: STRATA exact west weather and three finished houses
+on:
+  push:
+    branches: [work/adot-atw2-finish-weather]
+    paths: [.github/workflows/adot-atw2-finish-weather.yml, tools/atw2-finish-weather/**]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  wx:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 21
+    strategy:
+      fail-fast: false
+      matrix: {browser: [chromium, firefox]}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Require accepted package and reproduce byte-exact joined renderer plus three houses
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          set -euxo pipefail
+          for run in 47001753380 47003086005; do test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .conclusion)" = success; done
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15670207181/zip" > visual-wrap.zip
+          echo '7626d5d687f94e7da013cf3f08b23c0628292385d773f587c2676983a92ab4eb  visual-wrap.zip' | sha256sum --strict -c -
+          unzip -p visual-wrap.zip STRATA-AGW2-contours-RC.zip > visual.zip
+          d=tools/atw2-finish-weather
+          python -B "$d/reproduce.py" visual.zip STRATA-ATW2-west-three-homes.zip
+          unzip -q STRATA-ATW2-west-three-homes.zip
+      - name: Ordinary launcher and adversarial no-motion GPU controls after keyboard walk
+        env: {BROWSER: '${{ matrix.browser }}', LIBGL_ALWAYS_SOFTWARE: '1', MOZ_WEBRENDER: '1'}
+        run: |
+          set -euxo pipefail
+          pip install playwright==1.55.0 pillow
+          python -m playwright install --with-deps "$BROWSER"
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          d=tools/atw2-finish-weather
+          xvfb-run -a -s '-screen 0 1600x1000x24' python -B "$d/test.py" STRATA-AGW2-local-dev evidence/ordinary "$BROWSER" ordinary
+          xvfb-run -a -s '-screen 0 1600x1000x24' python -B "$d/test.py" STRATA-AGW2-local-dev evidence/gpu "$BROWSER" gpu
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strata-atw2-verified-${{ matrix.browser }}
+          path: evidence
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success() && matrix.browser == 'chromium'
+        with: {name: strata-atw2-exact-ordinary-archive, path: STRATA-ATW2-west-three-homes.zip}
