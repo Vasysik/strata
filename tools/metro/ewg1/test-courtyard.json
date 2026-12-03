@@ -1,0 +1,445 @@
+{
+  "scope": "TEST-ONLY/fictional",
+  "hosts": [
+    {
+      "id": "works",
+      "role": "utility-source",
+      "born": 1,
+      "removed": null,
+      "demand": 0,
+      "birth_event": "works_born"
+    },
+    {
+      "id": "court",
+      "role": "dwelling",
+      "born": 2,
+      "removed": null,
+      "demand": 4,
+      "birth_event": "court_born"
+    },
+    {
+      "id": "annex",
+      "role": "dwelling",
+      "born": 3,
+      "removed": null,
+      "demand": 6,
+      "birth_event": "annex_born"
+    }
+  ],
+  "ports": [
+    {
+      "id": "sender",
+      "host": "works",
+      "role": "overhead-support",
+      "born": 1,
+      "removed": null,
+      "xyz": [
+        0,
+        10,
+        5
+      ],
+      "support_box": [
+        [
+          -1,
+          9,
+          4
+        ],
+        [
+          0,
+          11,
+          6
+        ]
+      ],
+      "face": [
+        0,
+        1
+      ],
+      "install_event": "sender_installed"
+    },
+    {
+      "id": "court-in",
+      "host": "court",
+      "role": "overhead-support",
+      "born": 2,
+      "removed": null,
+      "xyz": [
+        10,
+        10,
+        5
+      ],
+      "support_box": [
+        [
+          10,
+          9,
+          4
+        ],
+        [
+          11,
+          11,
+          6
+        ]
+      ],
+      "face": [
+        0,
+        -1
+      ],
+      "install_event": "court-in_installed"
+    },
+    {
+      "id": "court-out",
+      "host": "court",
+      "role": "overhead-support",
+      "born": 2,
+      "removed": null,
+      "xyz": [
+        13,
+        10,
+        5
+      ],
+      "support_box": [
+        [
+          12,
+          9,
+          4
+        ],
+        [
+          13,
+          11,
+          6
+        ]
+      ],
+      "face": [
+        0,
+        1
+      ],
+      "install_event": "court-out_installed"
+    },
+    {
+      "id": "annex-in",
+      "host": "annex",
+      "role": "overhead-support",
+      "born": 3,
+      "removed": null,
+      "xyz": [
+        24,
+        10,
+        5
+      ],
+      "support_box": [
+        [
+          24,
+          9,
+          4
+        ],
+        [
+          25,
+          11,
+          6
+        ]
+      ],
+      "face": [
+        0,
+        -1
+      ],
+      "install_event": "annex-in_installed"
+    }
+  ],
+  "edges": [
+    {
+      "id": "feed",
+      "from": "sender",
+      "to": "court-in",
+      "built": 2,
+      "retired": null,
+      "removed": null,
+      "art_drop": 2,
+      "project": "feed_purpose",
+      "construction": "feed_placed"
+    },
+    {
+      "id": "extension",
+      "from": "court-out",
+      "to": "annex-in",
+      "built": 3,
+      "retired": 5,
+      "removed": 7,
+      "art_drop": 2,
+      "project": "extension_purpose",
+      "construction": "extension_placed",
+      "retirement": "extension_disused",
+      "removal": "extension_gone"
+    }
+  ],
+  "events": [
+    {
+      "id": "works_born",
+      "type": "host-built",
+      "epoch": 1,
+      "subjects": [
+        "works"
+      ]
+    },
+    {
+      "id": "court_born",
+      "type": "host-built",
+      "epoch": 2,
+      "subjects": [
+        "court"
+      ]
+    },
+    {
+      "id": "annex_born",
+      "type": "host-built",
+      "epoch": 3,
+      "subjects": [
+        "annex"
+      ]
+    },
+    {
+      "id": "sender_installed",
+      "type": "support-installed",
+      "epoch": 1,
+      "subjects": [
+        "sender",
+        "works"
+      ]
+    },
+    {
+      "id": "court-in_installed",
+      "type": "support-installed",
+      "epoch": 2,
+      "subjects": [
+        "court-in",
+        "court"
+      ]
+    },
+    {
+      "id": "court-out_installed",
+      "type": "support-installed",
+      "epoch": 2,
+      "subjects": [
+        "court-out",
+        "court"
+      ]
+    },
+    {
+      "id": "annex-in_installed",
+      "type": "support-installed",
+      "epoch": 3,
+      "subjects": [
+        "annex-in",
+        "annex"
+      ]
+    },
+    {
+      "id": "feed_purpose",
+      "type": "shared-frontage-lighting",
+      "epoch": 2,
+      "subjects": [
+        "feed",
+        "works",
+        "court"
+      ]
+    },
+    {
+      "id": "feed_placed",
+      "type": "span-attached",
+      "epoch": 2,
+      "subjects": [
+        "feed",
+        "sender",
+        "court-in"
+      ]
+    },
+    {
+      "id": "extension_purpose",
+      "type": "shared-frontage-lighting",
+      "epoch": 3,
+      "subjects": [
+        "extension",
+        "court",
+        "annex"
+      ]
+    },
+    {
+      "id": "extension_placed",
+      "type": "span-attached",
+      "epoch": 3,
+      "subjects": [
+        "extension",
+        "court-out",
+        "annex-in"
+      ]
+    },
+    {
+      "id": "extension_disused",
+      "type": "service-ended",
+      "epoch": 5,
+      "subjects": [
+        "extension"
+      ]
+    },
+    {
+      "id": "extension_gone",
+      "type": "span-removed",
+      "epoch": 7,
+      "subjects": [
+        "extension"
+      ]
+    },
+    {
+      "id": "court_load",
+      "type": "bind-load",
+      "epoch": 2,
+      "subjects": [
+        "court",
+        "court-in"
+      ]
+    },
+    {
+      "id": "court_through",
+      "type": "bind-through",
+      "epoch": 3,
+      "subjects": [
+        "court",
+        "court-in",
+        "court-out"
+      ]
+    },
+    {
+      "id": "annex_load",
+      "type": "bind-load",
+      "epoch": 3,
+      "subjects": [
+        "annex",
+        "annex-in"
+      ]
+    },
+    {
+      "id": "works-on",
+      "type": "source-commissioned",
+      "epoch": 3,
+      "subjects": [
+        "works",
+        "sender"
+      ]
+    },
+    {
+      "id": "works-off",
+      "type": "source-closed",
+      "epoch": 6,
+      "subjects": [
+        "works",
+        "sender"
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "host": "works",
+      "port": "sender",
+      "on": 3,
+      "off": 6,
+      "commission": "works-on",
+      "shutdown": "works-off"
+    }
+  ],
+  "services": [
+    {
+      "host": "court",
+      "ports": [
+        "court-in"
+      ],
+      "role": "load",
+      "born": 2,
+      "closed": null,
+      "event": "court_load"
+    },
+    {
+      "host": "court",
+      "ports": [
+        "court-in",
+        "court-out"
+      ],
+      "role": "through",
+      "born": 3,
+      "closed": null,
+      "event": "court_through"
+    },
+    {
+      "host": "annex",
+      "ports": [
+        "annex-in"
+      ],
+      "role": "load",
+      "born": 3,
+      "closed": null,
+      "event": "annex_load"
+    }
+  ],
+  "survey": {
+    "completeness": "bounded-complete",
+    "dry": true,
+    "from": 1,
+    "until": 12,
+    "volume": [
+      [
+        -2,
+        0,
+        0
+      ],
+      [
+        26,
+        16,
+        10
+      ]
+    ],
+    "avoid": [
+      {
+        "id": "walk-envelope",
+        "box": [
+          [
+            3,
+            0,
+            3
+          ],
+          [
+            8,
+            4,
+            7
+          ]
+        ]
+      },
+      {
+        "id": "service-lane",
+        "box": [
+          [
+            15,
+            0,
+            3
+          ],
+          [
+            21,
+            6,
+            7
+          ]
+        ]
+      },
+      {
+        "id": "host-court-inner",
+        "box": [
+          [
+            11,
+            0,
+            0
+          ],
+          [
+            12,
+            14,
+            10
+          ]
+        ]
+      }
+    ]
+  }
+}

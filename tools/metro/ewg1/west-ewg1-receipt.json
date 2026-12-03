@@ -1,0 +1,75 @@
+{
+  "houses": [
+    {
+      "birth_epoch": 2,
+      "door": "aabe65a51d4df18310813ef607b112f1235a8882c82b4955153f601bfc95fc72",
+      "fixed_entry_reveals": 2,
+      "historic_demand_slots": 40,
+      "housing_event": "5be9587aaa3f72967409637f9b47caff1d24008fd01d2259e944134573193b0e",
+      "mouth_xz_cm": [
+        -103500,
+        51250
+      ],
+      "overhead_support_records": 0,
+      "parcel": "b4814ec6a268fc4a812365d40ce0fdfc4a92f125a650d7d004b14be05f27f18f",
+      "street": "b04c8114bc9375a6def456dfed2dc1dda4aaee938c9378a5b31456c0ce69c109"
+    },
+    {
+      "birth_epoch": 2,
+      "door": "c0c5793b6b3fd1c05269ca7e92be98a0d626f108760c08b43fc451be7692c5f6",
+      "fixed_entry_reveals": 2,
+      "historic_demand_slots": 40,
+      "housing_event": "2baafd1390bdb4d3ca42bcd3d5c0934d58a4c5354e0082d5e45b0e697233798b",
+      "mouth_xz_cm": [
+        -96500,
+        56250
+      ],
+      "overhead_support_records": 0,
+      "parcel": "736c04e29a43a9d422cb16c8b57da57d8622c946c4862d3aade24ad297d6c641",
+      "street": "f5dfffc84aa6886756170f0a002a1229a923303cfa41fd5caf834ae1829cfbd5"
+    }
+  ],
+  "lg1_machine_state_observed": null,
+  "missing": [
+    "two compatible overhead supports",
+    "dated shared purpose and observed attachment",
+    "dry clear 3D span survey",
+    "dated supply source"
+  ],
+  "modelled_fixture": {
+    "host": "b4814ec6a268fc4a812365d40ce0fdfc4a92f125a650d7d004b14be05f27f18f",
+    "id": "dc25708ee39b2ea119ca54501d64d960f0e07c80c98a1a40afe29645f2e7a183",
+    "operation": "off",
+    "supply": "unverified"
+  },
+  "pins": {
+    "archive": "1b3d72ae124ba2fb871f1c0491a7fa7917b1568ffc4ce4440e3db254124b4c17",
+    "assign": "941f6c874369ad999f7a02a90fef3839bad7102dd9eabb970fd5a07a1d3b6e63",
+    "cyl": "b692a8c8ab4ea8e1aa6e25112393e5bca2a2c68668ee8a014dbfa9fbd2ae455c",
+    "house1": "6ecfce6eae87666e94a2908f8eacef65488c7b0aa50e5681dbb7606c1fbf1402",
+    "house2": "9f573b1e761840be4f779363792680e66d5c11db8e8dd1d9a5b07f93cf91ce89",
+    "lg": "df01f8875fcc8709cb0d16c4cdeec265f2bf892d5e7981adca62eeb48c906548",
+    "pack": "f475c407fbe4197bf1ce852bb1379c621e1b53f2d556f64b5c629c6d4155c52f"
+  },
+  "planning_context": "93a79fb3fc71d693c5590dc91251e578e56de805f0d7da2f8450bf3472a3b7d0",
+  "runtime_light_emission": 0,
+  "runtime_meshes": 0,
+  "schema": "STRATA_DEV_EWG1_WEST",
+  "scope": "two specific west housing exports only",
+  "screen_scope": "XZ conservative lot envelopes and exact planned street centrelines only; not a cable, solid, 3D clearance or approved route",
+  "straight_mouth_to_mouth_crossed_street_centrelines": [
+    "43f3631caaa0cce1980b87a74f495ef45f3090eda2e13775374711c8553cff60",
+    "b04c8114bc9375a6def456dfed2dc1dda4aaee938c9378a5b31456c0ce69c109",
+    "d45f2132d8ee4e960c005dbc02a12363db3b3c42a6290d99b7c444c6ca2cd4ba",
+    "f5dfffc84aa6886756170f0a002a1229a923303cfa41fd5caf834ae1829cfbd5"
+  ],
+  "straight_mouth_to_mouth_lot_envelope_screen": [],
+  "verified_energized_sites": [],
+  "west_lot_roles": {
+    "housing": 377,
+    "public": 32,
+    "workshop": 49
+  },
+  "west_spans": [],
+  "world_mutated": false
+}

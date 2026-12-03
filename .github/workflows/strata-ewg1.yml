@@ -1,0 +1,18 @@
+name: STRATA EWG1 fictional wire graph
+on:
+  push:
+    branches: [work/ewg1-west-wire-graph]
+    paths: ['tools/metro/ewg1/**','.github/workflows/strata-ewg1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model-and-provenance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the two western houses and the separate fictional graph
+        working-directory: tools/metro/ewg1
+        run: |
+          python3 -B -m unittest -v test_wire_graph
+          python3 -B wire_graph.py | cmp west-ewg1-receipt.json -
