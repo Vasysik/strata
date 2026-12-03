@@ -1,0 +1,71 @@
+{
+  "schema": "STRATA/ATLAS/AW2/CHECK",
+  "browser": "158.0.8127.0",
+  "source": {
+    "stage": "dev-city-successor-agp1",
+    "canonicalWorld": false,
+    "E1": false,
+    "contextId": "93a79fb3fc71d693c5590dc91251e578e56de805f0d7da2f8450bf3472a3b7d0",
+    "sourceWorld": "c63284433e317fefb6fcf14055c5607ecfab348957570a9278c72cb30b87790f",
+    "terrain": "67abcc14e7c5dd0af5410b4bb9b2c4c9be74415d70d2fa1733a00898e1721c6c",
+    "pond": "e35bbad84cf1596aba1e6acf9e8e395a497ebca5027567e4ed6f4578d3fbff03",
+    "runtime": "e2a69ebcc08c462753fc2c440b3d36904b69ccb998795f17c35a5b89d177f80b",
+    "archive": "1b3d72ae124ba2fb871f1c0491a7fa7917b1568ffc4ce4440e3db254124b4c17",
+    "nature": "8db13e47e553de24a244dbb3328175013f7ae5cea5c6973037c7eaac66fc12c7",
+    "water": "08c8f8573d3cee36028b6fa09117b5237dc079fc35665c690adde27f4cd772a4",
+    "natureContext": "79dca800f5b26597ecb39b7cc487d525a1154a1d662cb798856e8cb0e8b7c17d",
+    "coordinateUnit": "absolute cm XYZ"
+  },
+  "verified": {
+    "dryVertices": 968,
+    "mixedVertices": 968,
+    "mixedRecords32": 32,
+    "dryPondSeamVertices": 22
+  },
+  "legs": 13,
+  "trail": [
+    [
+      -90000,
+      40000
+    ],
+    [
+      -90000,
+      31500
+    ]
+  ],
+  "visiblePixels": {
+    "on": {
+      "road": 663,
+      "bank": 195,
+      "player": 64
+    },
+    "off": {
+      "road": 0,
+      "bank": 0,
+      "player": 64
+    }
+  },
+  "firstFeetCm": [
+    -96250,
+    76522,
+    45340
+  ],
+  "secondFeetCm": [
+    -96174,
+    76520,
+    45340
+  ],
+  "pausePreservedTick": 3,
+  "negativeInputs": [
+    "wrong namespace",
+    "wrong profile",
+    "out-of-domain",
+    "off-domain initialized A03",
+    "damaged carrier",
+    "damaged pond",
+    "damaged A03 bytes",
+    "standalone/no host"
+  ],
+  "options": "M, route toggle, re-center, gameplay resume/move/reopen/resume",
+  "notAccepted": "No 004/current A10 changes, no complete road or traversable map."
+}
