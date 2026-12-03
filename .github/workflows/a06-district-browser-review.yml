@@ -1,0 +1,78 @@
+name: A06 district oriented actual game review
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/a06-district-browser-review.yml'
+      - 'experiments/agent-06/integration/district_oriented_review.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  oriented-review:
+    if: github.event_name != 'pull_request' || github.head_ref == 'work/a06-material-atlas'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch exact already built game packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/a06-play" evidence
+          gh api repos/Vasysik/strata/actions/artifacts/15554383794/zip > "$RUNNER_TEMP/old.zip"
+          gh api repos/Vasysik/strata/actions/artifacts/15556533038/zip > "$RUNNER_TEMP/new.zip"
+          echo "cc0f7f91b69677a2ecb9300a12b17f18916b4333ce550b4793c49c282dc97dd7  $RUNNER_TEMP/old.zip" | sha256sum -c
+          echo "8d4f41cc69674b4a0ec37ffbf97f86c6fb9a0b8a575f41f67895a1bac0425b84  $RUNNER_TEMP/new.zip" | sha256sum -c
+          python - <<'PY'
+          import hashlib,json,os,pathlib,zipfile
+          t=pathlib.Path(os.environ["RUNNER_TEMP"]);root=t/"a06-play"
+          def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+          for f,prefix,name in (("old.zip","site/","regression"),("new.zip","","candidate")):
+              with zipfile.ZipFile(t/f) as z:
+                  assert len(z.infolist())<=1024 and sum(x.file_size for x in z.infolist())<=256*1024**2
+                  assert len(set(z.namelist()))==len(z.namelist())
+                  for x in z.infolist():
+                      n=x.filename
+                      assert not pathlib.PurePosixPath(n).is_absolute() and ".." not in pathlib.PurePosixPath(n).parts and (x.external_attr>>16)&0o170000!=0o120000
+                      if not n.startswith(prefix) or n.endswith("/"):continue
+                      dst=root/name/n[len(prefix):];dst.parent.mkdir(parents=True,exist_ok=True);dst.write_bytes(z.read(n))
+              d=json.loads((root/name/"build.json").read_text())
+              assert all(sha(root/name/k)==v for k,v in d["assets"].items())
+              assert all(sha(root/name/"legacy"/k)==v for k,v in d["legacy"]["files"].items())
+          a,b=root/"regression",root/"candidate"
+          changed={p.relative_to(a).as_posix() for p in a.rglob("*") if p.is_file() and sha(p)!=sha(b/p.relative_to(a))}
+          assert changed=={"runtime.mjs","scene.json","build.json"}
+          assert sha(b/"district/district-materials.json")=="bc55c55925310db97e6ff097728d87f9d8d04ba54b26cef23d8b7d1a844987e2"
+          print("Actual game packages verified; no generation or source edits.")
+          PY
+      - name: Install Chromium dependencies
+        run: |
+          python -m pip install playwright==1.51.0 pillow==11.1.0
+          python -m playwright install --with-deps chromium
+      - name: Actual pointer and keyboard comparison
+        run: |
+          set -o pipefail
+          python -u experiments/agent-06/integration/district_oriented_review.py "$RUNNER_TEMP/a06-play" evidence/browser 2>&1 | tee evidence/review.log
+      - name: Evidence checksums
+        if: always()
+        run: |
+          python - <<'PY'
+          import hashlib,json,pathlib
+          p=pathlib.Path("evidence");p.mkdir(exist_ok=True)
+          (p/"hashes.json").write_text(json.dumps({f.relative_to(p).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in p.rglob("*") if f.is_file() and f.name!="hashes.json"},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a06-district-oriented-review-${{ github.event.pull_request.head.sha || github.sha }}
+          path: evidence/
+          if-no-files-found: error

@@ -1,0 +1,160 @@
+name: A06 chronological city material integration
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/a06-city-materials.yml'
+      - 'experiments/agent-06/integration/city_*'
+      - 'experiments/agent-06/integration/district_export.rs'
+      - 'experiments/agent-06/integration/district-materials.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: a06-city-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  district:
+    if: github.event_name != 'pull_request' || github.head_ref == 'work/a06-material-atlas'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: execution
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f6e3785e0c19d67ff539d3f21e2144ff99407418
+          path: root
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: dfecc6c43ab816c336d2f0ae506b355b4b5ae56d
+          path: a03
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b2a66d3d9bbfaa5b2dcc5c905de1a586220f5130
+          path: frozen-a06
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify frozen terrain and actual A04 development city
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence "$RUNNER_TEMP/a06"
+          gh api repos/Vasysik/strata/actions/artifacts/15550447795/zip > "$RUNNER_TEMP/a06/world.zip"
+          gh api repos/Vasysik/strata/actions/artifacts/15557725673/zip > "$RUNNER_TEMP/a06/city.zip"
+          echo "e79beed79dbd7f0f5860160147e725444d0030b35315b3565ea49290e097bf83  $RUNNER_TEMP/a06/world.zip" | sha256sum -c
+          echo "43bf8d02e023dd7c287368e219fc64df4343b29060735df3983ae41acd9a2a77  $RUNNER_TEMP/a06/city.zip" | sha256sum -c
+          python - <<'PY'
+          import csv,hashlib,io,json,os,pathlib,shutil,zipfile
+          t=pathlib.Path(os.environ["RUNNER_TEMP"])/"a06"
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          for archive,folder in (("world.zip","world"),("city.zip","city")):
+              with zipfile.ZipFile(t/archive) as z:
+                  assert len(z.infolist())<=1024 and sum(x.file_size for x in z.infolist())<=256*1024**2
+                  assert len(set(z.namelist()))==len(z.namelist())
+                  for x in z.infolist():
+                      assert not pathlib.PurePosixPath(x.filename).is_absolute() and ".." not in pathlib.PurePosixPath(x.filename).parts and (x.external_attr>>16)&0o170000!=0o120000
+                  if archive=="world.zip":
+                      hashes=json.loads(z.read("hashes.json"))
+                      assert len(hashes)==220 and set(z.namelist())==set(hashes)|{"hashes.json"}
+                      assert all(sha(z.read(k))==v for k,v in hashes.items())
+                  z.extractall(t/folder)
+          c=t/"city"
+          receipt={name.removeprefix("./"):h for h,name in (line.split(None,1) for line in (c/"SHA256SUMS").read_text().splitlines())}
+          assert len(receipt)==15 and all(sha((c/k).read_bytes())==v for k,v in receipt.items())
+          assert (c/"forward.tsv").read_bytes()==(c/"reverse.tsv").read_bytes()
+          assert (c/"source-sha.txt").read_text().strip()=="cb8bde8fd83374b3b122d8a8261af069f8cf7ca8"
+          assert sha((c/"city.json").read_bytes())=="94f0f42761ae6a3e0b3b259f5785c41c80789dd6f20210d68532fe1655dc994c"
+          w=t/"world"
+          assert sha(b"STRATA/world/C1\0"+(w/"genesis/manifest.bin").read_bytes())=="347321482b9cdf11462e106f343e8999c2f50c80b43db196adb5db752b96733b"
+          assert (w/"history/selected-terrain-query.bin").read_bytes()==(w/"selected-terrain-query.bin").read_bytes()
+          rows=list(csv.DictReader(io.StringIO((w/"S1-FREEZE-SOURCES.tsv").read_text()),delimiter="\t"))
+          roots={"01":pathlib.Path("root"),"03":pathlib.Path("a03"),"06":pathlib.Path("frozen-a06")}
+          pins={"01":"f6e3785e0c19d67ff539d3f21e2144ff99407418","03":"dfecc6c43ab816c336d2f0ae506b355b4b5ae56d","06":"b2a66d3d9bbfaa5b2dcc5c905de1a586220f5130"}
+          checked={}
+          for row in rows:
+              k=row["owner"]
+              if k in roots:
+                  p=roots[k]/row["path"]
+                  assert row["origin_commit"]==pins[k] and sha(p.read_bytes())==row["sha256"]
+                  checked[row["path"]]=row["sha256"]
+          dst=pathlib.Path("root/experiments/agent-03")
+          if dst.exists():shutil.rmtree(dst)
+          shutil.copytree("a03/experiments/agent-03",dst)
+          for row in rows:
+              if row["owner"]=="03":assert sha((pathlib.Path("root")/row["path"]).read_bytes())==row["sha256"]
+          pathlib.Path("evidence/source-verification.json").write_text(json.dumps(checked,indent=2))
+          print("Actual 004 archive 220/220; selected query frozen; verified",len(checked),"source files")
+          PY
+      - name: Build actual Rust material runtime and strict regression tests
+        run: |
+          set -euxo pipefail
+          rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy
+          cargo +1.85.1 test --locked --manifest-path root/Cargo.toml -p strata-decay 2>&1 | tee evidence/v3-tests.log
+          T="$RUNNER_TEMP/a06/link"
+          CARGO_PROFILE_RELEASE_LTO=false bash frozen-a06/experiments/agent-06/integration/build-query.sh root "$T" 2>&1 | tee evidence/query-build.log
+          CARGO_PROFILE_RELEASE_LTO=false cargo +1.85.1 build --locked --release --manifest-path root/Cargo.toml --target-dir "$T/target" -p strata-decay
+          S=execution/experiments/agent-06/integration/district_export.rs
+          args=(--edition=2021 -D warnings -L "dependency=$T/target/release/deps" -L "dependency=$T" --extern "strata_core=$T/target/release/libstrata_core.rlib" --extern "strata_world=$T/target/release/libstrata_world.rlib" --extern "strata_decay=$T/target/release/libstrata_decay.rlib" --extern "strata_a03_c1=$T/libstrata_a03_c1.rlib")
+          rustc +1.85.1 "${args[@]}" --test "$S" -o "$T/district-tests"
+          "$T/district-tests" 2>&1 | tee evidence/district-tests.log
+          rustc +1.85.1 "${args[@]}" -C opt-level=3 "$S" -o "$T/district-export"
+          sha256sum "$T/district-export" > evidence/native.sha256
+          rustc +1.85.1 -Vv > evidence/rustc.txt
+      - name: Export actual A04 city in both orders
+        run: |
+          set -euxo pipefail
+          W="$RUNNER_TEMP/a06/world"
+          C="$RUNNER_TEMP/a06/city/city.json"
+          T="$RUNNER_TEMP/a06/link"
+          I=execution/experiments/agent-06/integration
+          python "$I/city_pack.py" "$W/genesis" "$C" "$T/district-export" evidence/city --exposure 850
+          python "$I/city_pack.py" "$W/genesis" "$C" "$T/district-export" "$RUNNER_TEMP/a06/repeat" --reverse --exposure 850
+          diff -qr evidence/city "$RUNNER_TEMP/a06/repeat"
+          cp "$I/district-materials.mjs" evidence/city/
+          python - <<'PY'
+          import json,pathlib,hashlib
+          p=pathlib.Path("evidence/city")
+          d=json.loads((p/"city-materials.json").read_text())
+          assert d["canonical_world"] is False
+          assert len(d["profiles"])==63 and len(d["roads"])==50
+          assert len({x["albedo_sha256"] for x in d["profiles"]})==63
+          assert sum(x["abandoned"] for x in d["profiles"])==59
+          replaced=[x for x in d["profiles"] if x["birth_epoch"]!=x["lot_birth_epoch"]]
+          assert len(replaced)==3 and all(x["age_years"]==35 for x in replaced)
+          assert d["bindings"]==[]
+          pathlib.Path("evidence/export-receipt.json").write_text(json.dumps({"repeatEqual":True,"actualLots":63,"actualRoads":50,"actualPlans":0,"files":{f.relative_to(p).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in p.rglob("*") if f.is_file()}},indent=2))
+          PY
+      - name: Exercise all actual city pages with bounded cache and negative controls
+        run: |
+          set -o pipefail
+          node execution/experiments/agent-06/integration/city_cache_test.mjs evidence/city | tee evidence/cache-test.json
+      - name: Strict new adapter formatting
+        run: |
+          rustfmt +1.85.1 --edition 2021 --check execution/experiments/agent-06/integration/district_export.rs
+      - name: Record evidence hashes
+        if: always()
+        run: |
+          python - <<'PY'
+          import pathlib,hashlib,json
+          p=pathlib.Path("evidence");p.mkdir(exist_ok=True)
+          (p/"hashes.json").write_text(json.dumps({f.relative_to(p).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(p.rglob("*")) if f.is_file() and f.name!="hashes.json"},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a06-city-materials-${{ github.event.pull_request.head.sha || github.sha }}
+          path: evidence/
+          if-no-files-found: error

@@ -1,0 +1,184 @@
+name: A06 district material game integration
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/a06-district-materials.yml'
+      - 'experiments/agent-06/integration/district_*'
+      - 'experiments/agent-06/integration/district-materials.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: a06-district-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  district:
+    if: github.event_name != 'pull_request' || github.head_ref == 'work/a06-material-atlas'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: execution
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f6e3785e0c19d67ff539d3f21e2144ff99407418
+          path: root
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: dfecc6c43ab816c336d2f0ae506b355b4b5ae56d
+          path: a03
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b2a66d3d9bbfaa5b2dcc5c905de1a586220f5130
+          path: frozen-a06
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify frozen actual 004 world and A10 alpha
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence "$RUNNER_TEMP/a06"
+          gh api repos/Vasysik/strata/actions/artifacts/15550447795/zip > "$RUNNER_TEMP/a06/world.zip"
+          gh api repos/Vasysik/strata/actions/artifacts/15554383794/zip > "$RUNNER_TEMP/a06/game.zip"
+          echo "e79beed79dbd7f0f5860160147e725444d0030b35315b3565ea49290e097bf83  $RUNNER_TEMP/a06/world.zip" | sha256sum -c
+          echo "cc0f7f91b69677a2ecb9300a12b17f18916b4333ce550b4793c49c282dc97dd7  $RUNNER_TEMP/a06/game.zip" | sha256sum -c
+          python - <<'PY'
+          import csv,hashlib,io,json,os,pathlib,shutil,zipfile
+          t=pathlib.Path(os.environ["RUNNER_TEMP"])/"a06"
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          for archive,folder in (("world.zip","world"),("game.zip","game")):
+              with zipfile.ZipFile(t/archive) as z:
+                  assert len(z.infolist())<=1024 and sum(x.file_size for x in z.infolist())<=256*1024**2
+                  assert len(set(z.namelist()))==len(z.namelist())
+                  for x in z.infolist():
+                      assert not pathlib.PurePosixPath(x.filename).is_absolute() and ".." not in pathlib.PurePosixPath(x.filename).parts and (x.external_attr>>16)&0o170000!=0o120000
+                  if archive=="world.zip":
+                      hashes=json.loads(z.read("hashes.json"))
+                      assert len(hashes)==220 and set(z.namelist())==set(hashes)|{"hashes.json"}
+                      assert all(sha(z.read(k))==v for k,v in hashes.items())
+                  z.extractall(t/folder)
+          w=t/"world"
+          assert sha(b"STRATA/world/C1\0"+(w/"genesis/manifest.bin").read_bytes())=="347321482b9cdf11462e106f343e8999c2f50c80b43db196adb5db752b96733b"
+          assert (w/"history/selected-terrain-query.bin").read_bytes()==(w/"selected-terrain-query.bin").read_bytes()
+          rows=list(csv.DictReader(io.StringIO((w/"S1-FREEZE-SOURCES.tsv").read_text()),delimiter="\t"))
+          roots={"01":pathlib.Path("root"),"03":pathlib.Path("a03"),"06":pathlib.Path("frozen-a06")}
+          pins={"01":"f6e3785e0c19d67ff539d3f21e2144ff99407418","03":"dfecc6c43ab816c336d2f0ae506b355b4b5ae56d","06":"b2a66d3d9bbfaa5b2dcc5c905de1a586220f5130"}
+          checked={}
+          for row in rows:
+              k=row["owner"]
+              if k in roots:
+                  p=roots[k]/row["path"]
+                  assert row["origin_commit"]==pins[k] and sha(p.read_bytes())==row["sha256"]
+                  checked[row["path"]]=row["sha256"]
+          dst=pathlib.Path("root/experiments/agent-03")
+          if dst.exists():shutil.rmtree(dst)
+          shutil.copytree("a03/experiments/agent-03",dst)
+          for row in rows:
+              if row["owner"]=="03":assert sha((pathlib.Path("root")/row["path"]).read_bytes())==row["sha256"]
+          pathlib.Path("evidence/source-verification.json").write_text(json.dumps(checked,indent=2))
+          print("Actual 004 archive 220/220; selected query frozen; verified",len(checked),"source files")
+          PY
+      - name: Build actual Rust material runtime and strict regression tests
+        run: |
+          set -euxo pipefail
+          rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy
+          cargo +1.85.1 test --locked --manifest-path root/Cargo.toml -p strata-decay 2>&1 | tee evidence/v3-tests.log
+          T="$RUNNER_TEMP/a06/link"
+          CARGO_PROFILE_RELEASE_LTO=false bash frozen-a06/experiments/agent-06/integration/build-query.sh root "$T" 2>&1 | tee evidence/query-build.log
+          CARGO_PROFILE_RELEASE_LTO=false cargo +1.85.1 build --locked --release --manifest-path root/Cargo.toml --target-dir "$T/target" -p strata-decay
+          S=execution/experiments/agent-06/integration/district_export.rs
+          args=(--edition=2021 -D warnings -L "dependency=$T/target/release/deps" -L "dependency=$T" --extern "strata_core=$T/target/release/libstrata_core.rlib" --extern "strata_world=$T/target/release/libstrata_world.rlib" --extern "strata_decay=$T/target/release/libstrata_decay.rlib" --extern "strata_a03_c1=$T/libstrata_a03_c1.rlib")
+          rustc +1.85.1 "${args[@]}" --test "$S" -o "$T/district-tests"
+          "$T/district-tests" 2>&1 | tee evidence/district-tests.log
+          rustc +1.85.1 "${args[@]}" -C opt-level=3 "$S" -o "$T/district-export"
+          sha256sum "$T/district-export" > evidence/native.sha256
+          rustc +1.85.1 -Vv > evidence/rustc.txt
+      - name: Export actual 6 parcels twice in opposite order
+        run: |
+          set -euxo pipefail
+          W="$RUNNER_TEMP/a06/world"
+          T="$RUNNER_TEMP/a06/link"
+          I=execution/experiments/agent-06/integration
+          python "$I/district_pack.py" "$W/genesis" "$W/history" "$T/district-export" evidence/district --exposure 850 --plans "$W/building/building.c1"
+          python "$I/district_pack.py" "$W/genesis" "$W/history" "$T/district-export" "$RUNNER_TEMP/a06/repeat" --reverse --exposure 850 --plans "$W/building/building.c1"
+          diff -qr evidence/district "$RUNNER_TEMP/a06/repeat"
+          python - <<'PY'
+          import json,pathlib,hashlib
+          p=pathlib.Path("evidence/district")
+          d=json.loads((p/"district-materials.json").read_text())
+          assert len(d["profiles"])==6 and len(d["bindings"])==1
+          assert len({x["albedo_sha256"] for x in d["profiles"]})==6
+          assert {x["age_years"] for x in d["profiles"]}=={60,85,135}
+          assert all(x["abandoned"] and x["maintenance"]==150 for x in d["profiles"])
+          assert len(json.loads((p/d["bindings"][0]["acoustics"]["path"]).read_text())["rooms"])==115
+          pathlib.Path("evidence/export-receipt.json").write_text(json.dumps({"repeatEqual":True,"world":d["world"],"actualLots":6,"actualPlans":1,"files":{f.relative_to(p).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in p.rglob("*") if f.is_file()}},indent=2))
+          PY
+      - name: Upload material catalog before browser test
+        uses: actions/upload-artifact@v4
+        with:
+          name: a06-district-materials-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            evidence/district/
+            evidence/export-receipt.json
+            evidence/source-verification.json
+            evidence/native.sha256
+            evidence/district-tests.log
+            evidence/v3-tests.log
+          if-no-files-found: error
+      - name: Stage actual A10 game with proposed material loader
+        run: |
+          set -euxo pipefail
+          mkdir -p "$RUNNER_TEMP/a06/play"
+          cp -a "$RUNNER_TEMP/a06/game/site" "$RUNNER_TEMP/a06/play/regression"
+          python execution/experiments/agent-06/integration/district_game.py stage "$RUNNER_TEMP/a06/play/regression" evidence/district "$RUNNER_TEMP/a06/play/candidate"
+          node --check "$RUNNER_TEMP/a06/play/candidate/runtime.mjs"
+          node --check evidence/district/district-materials.mjs
+      - name: Browser test dependencies
+        run: |
+          python -m pip install playwright==1.51.0 pillow==11.1.0
+          python -m playwright install --with-deps chromium
+      - name: Actual A10 input, same geometry GPU readback, cache negative controls and screenshots
+        run: |
+          set -o pipefail
+          python -u execution/experiments/agent-06/integration/district_game.py smoke "$RUNNER_TEMP/a06/play" evidence/browser 2>&1 | tee evidence/browser.log
+      - name: Retain separate candidate game package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: a06-district-game-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/a06/play/candidate/
+          if-no-files-found: warn
+      - name: Check successor Rust formatting separately
+        if: always()
+        run: |
+          cp execution/experiments/agent-06/integration/district_export.rs evidence/district_export.formatted.rs
+          rustfmt +1.85.1 --edition 2021 evidence/district_export.formatted.rs
+          diff -u execution/experiments/agent-06/integration/district_export.rs evidence/district_export.formatted.rs > evidence/fmt.diff
+      - name: Finalize evidence
+        if: always()
+        run: |
+          python - <<'PY'
+          import pathlib,hashlib,json
+          p=pathlib.Path("evidence");p.mkdir(exist_ok=True)
+          hashes={f.relative_to(p).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(p.rglob("*")) if f.is_file() and f.name!="hashes.json"}
+          (p/"hashes.json").write_text(json.dumps(hashes,indent=2)+"\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a06-district-evidence-${{ github.event.pull_request.head.sha || github.sha }}
+          path: evidence/
+          if-no-files-found: error

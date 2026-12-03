@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STRATA / A02 + A06 S1 material review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#242725;color:#d9ded6;font:15px system-ui}
+main{max-width:1120px;padding:24px;margin:auto}h1{font-size:25px;margin:0}p{color:#bfc7bd}
+canvas{display:block;width:100%;height:auto;image-rendering:pixelated;background:#555}
+button{color:#e0e5df;background:#444a43;border:1px solid #788076;padding:9px 14px;cursor:pointer}
+button:disabled{opacity:.5}#status{overflow-wrap:anywhere}small{overflow-wrap:anywhere}
+</style><main><h1>STRATA / S1 surface review</h1>
+<p>Actual A02 renderer. Fixed A04 approach camera, identical A05 BuildingPlan and engineered A03 tiles. Neutral means versus procedural textures.</p>
+<button id="neutral" disabled>Before: neutral materials</button>
+<button id="textured" disabled>After: Rust textures</button>
+<p id="status">Loading verified producer records…</p>
+<canvas id="view" width="640" height="360"></canvas>
+<p id="details"></p><small id="source"></small>
+<p>Experimental art review only. No claim of A07 physics or production deployment.</p></main>
+<script type="module" src="./review.mjs"></script>
+</html>

@@ -1,0 +1,103 @@
+name: A06 actual playable city art and acoustics
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/a06-city-art-review.yml'
+      - 'experiments/agent-06/integration/city_art_*'
+      - 'experiments/agent-06/integration/city_acoustics.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: a06-city-art-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compose:
+    if: github.event_name != 'pull_request' || github.head_ref == 'work/a06-material-atlas'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Download exact playable game and A05 original producer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          mkdir -p evidence original geometry
+          gh api repos/Vasysik/strata/actions/artifacts/15595213517/zip > "$RUNNER_TEMP/game.zip"
+          gh api repos/Vasysik/strata/actions/artifacts/15591599822/zip > "$RUNNER_TEMP/geometry.zip"
+          echo "1dbf80af7c78ecce5b7795f44b21b98dc50c9d0edf5b2efe5ff9c6f72748146a  $RUNNER_TEMP/game.zip" | sha256sum -c
+          echo "f87392f3143797d47b139d4be0f0379b442069841931e5e74890743430110a8c  $RUNNER_TEMP/geometry.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/game.zip" -d original
+          unzip -q "$RUNNER_TEMP/geometry.zip" -d geometry
+      - name: Actual art and acoustic composition, repeat and verify unchanged records
+        run: |
+          set -euxo pipefail
+          python -m pip install numpy==2.2.6
+          I=experiments/agent-06/integration
+          python "$I/city_art_review.py" original geometry candidate > evidence/stage.json
+          python "$I/city_art_review.py" original geometry repeat > evidence/repeat.json
+          diff -qr candidate repeat
+          node --experimental-default-type=module --check candidate/render/renderer.js
+          node --check candidate/city-runtime.mjs
+          node "$I/city_art_verify.mjs" candidate original | tee evidence/admission.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a06-city-art-playable-${{ github.event.pull_request.head.sha || github.sha }}
+          path: candidate/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a06-city-art-intake-${{ github.event.pull_request.head.sha || github.sha }}
+          path: evidence/
+          if-no-files-found: warn
+  browser:
+    needs: compose
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 092cc7ec852f0d2ed19b0b22f22dd51ddc409e7d
+          persist-credentials: false
+          path: a10
+      - uses: actions/download-artifact@v4
+        with:
+          name: a06-city-art-playable-${{ github.event.pull_request.head.sha || github.sha }}
+          path: candidate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps ${{ matrix.browser }}
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+      - name: Unmodified A10 full keyboard route and actual GPU evidence
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
+        run: |
+          set -o pipefail
+          mkdir -p evidence
+          xvfb-run -a -s "-screen 0 1600x1000x24" python a10/experiments/agent-10/city-smoke.py candidate evidence --browser ${{ matrix.browser }} 2>&1 | tee evidence/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a06-city-art-${{ matrix.browser }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: evidence/
+          if-no-files-found: warn
