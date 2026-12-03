@@ -1,0 +1,37 @@
+<!doctype html><meta charset="utf-8"><html lang="ru"><title>STRATA • WW1 | геометрия мастерской</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#171d1c;color:#eeeede;font:14px Arial,sans-serif}.page{height:100vh;display:grid;grid-template-rows:81px 1fr 50px;padding:0 24px}header,footer{display:flex;align-items:center;justify-content:space-between}header b{font-size:22px;letter-spacing:1.6px}header span,footer{color:#bfc7ba}header em,.tag{font:12px monospace;letter-spacing:1px;color:#d4be86}.pair{display:grid;grid-template-columns:1.27fr 1fr;gap:12px}.shot{position:relative;min-width:0;background:#121715;overflow:hidden;border:1px solid #57605a}canvas{width:100%;height:100%;display:block;position:absolute}.caption{position:absolute;bottom:0;left:0;right:0;padding:24px 16px 14px;background:linear-gradient(transparent,#172021df);font-size:16px;pointer-events:none}.tag{display:block;color:#ede2bc;font-size:10px;margin-bottom:4px}small{font-size:12px;color:#adb6aa}</style>
+<div class="page"><header><div><b>STRATA / МАСТЕРСКАЯ</b><br><span>Западный квартал · участок 4a692fce</span></div><em>WW1 / ПРОВЕРКА ГЕОМЕТРИИ</em></header><main class="pair"><div class="shot"><canvas></canvas><div class="caption"><span class="tag">01 / РАБОЧИЙ ЗАЛ</span>Верстак у окна и приёмное окошко</div></div><div class="shot"><canvas></canvas><div class="caption"><span class="tag">02 / СКЛАД</span>Стеллажи и один оставшийся ящик</div></div></main><footer><span>Изолированный рендер исходной модели · не кадр из актуальной сборки</span><small>17,85 × 10,58 м · высота зала 5,20 м</small></footer></div>
+<script type="module">
+import {loadWorkshop} from './west-workshop-room.mjs';
+const room=await loadWorkshop(...await Promise.all(['native.json','west-workshop-fitout.json'].map(async p=>new Uint8Array(await(await fetch(p)).arrayBuffer()))));
+const x0=-99643,z0=43893.2,floor=76514,P=(u,v)=>[x0+u,z0-v,floor];
+const colors={'weathered-panel':'a1a392','scoured-concrete':'8b8b7b','soffit-concrete':'a9aa99','dusty-lime-render':'b9b99d','dusty-glass':'95b6a9','oxidised-window-steel':'455b53','oxidised-loading-door':'576959','worn-service-timber':'916e51','dull-iron':'565955','oiled-wood':'a17d50','chipped-mill-green':'557563','oiled-iron':'505456','dark-fibreboard':'655545','yellowed-paper':'ded2a6','faded-indigo':'646778','old-plywood':'af885f','concrete-plinth':'7d806e','flat-dark-roof':'5b635b','roof-fascia':'787d73','workshop-roof-monitor':'a1a397'};
+const vector=(a,b)=>a.map((p,i)=>p-b[i]),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],unit=a=>a.map(v=>v/Math.hypot(...a));
+const gls=Array.from(document.querySelectorAll('canvas'),c=>c.getContext('webgl',{preserveDrawingBuffer:true,antialias:true,alpha:false}));
+const vertex='attribute vec3 p,n,col;attribute float opacity;varying vec3 world,norm,tint;varying float alpha;uniform vec3 eye,rt,up,fw;uniform float asp;void main(){world=p;norm=n;tint=col;alpha=opacity;vec3 d=p-eye;float z=dot(d,fw);gl_Position=vec4(dot(d,rt)*1.12/asp,dot(d,up)*1.12,z*1.0002-2.,z);}';
+const fragment=`precision highp float;varying vec3 world,norm,tint;varying float alpha;void main(){vec3 n=gl_FrontFacing?norm:-norm;float light=.57+.34*abs(dot(n,normalize(vec3(.74,1.,.32))));float grain=fract(sin(dot(floor(world*0.26),vec3(.923,24.17,.648)))*1437.78);float daylight=.08*clamp(1.-world.x/1200.,0.,1.);vec3 c=tint*(light+daylight+(grain-.5)*.032);if(world.y<1.&&abs(n.y)>.8){float seam=min(mod(world.x+41.,260.),mod(-world.z+95.,260.));c*=.92+.08*smoothstep(.15,1.3,seam);}gl_FragColor=vec4(c,alpha);}`;
+function shader(gl,t,s){let q=gl.createShader(t);gl.shaderSource(q,s);gl.compileShader(q);if(!gl.getShaderParameter(q,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(q));return q}
+const programs=gls.map(gl=>{const p=gl.createProgram();gl.attachShader(p,shader(gl,gl.VERTEX_SHADER,vertex));gl.attachShader(p,shader(gl,gl.FRAGMENT_SHADER,fragment));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));return p});
+const eyes=[[955,162,-289],[1178,166,-939]],aims=[[385,140,-451],[1580,120,-773]];
+const modes=['loading','service','store'],poses=[[893,-85],[386,540],[1246,540]];
+function render(){
+ const view=room.current(),arr=[[],[]];
+ for(const mesh of view.meshes){const verts=mesh.positions_xzy_cm.map(([x,z,y])=>[x-x0,y-floor,z-z0]);
+ for(const [a,b,c,mat] of mesh.triangles_with_material){const tri=[verts[a],verts[b],verts[c]],n=unit(cross(vector(tri[1],tri[0]),vector(tri[2],tri[0])));
+ const col=(colors[mat]||'929786').match(/../g).map(s=>parseInt(s,16)/255);const trans=mat==='dusty-glass'?1:0;
+ for(const p of tri){arr[trans].push(...p,...n,...col,trans?.23:1)}}}
+ gls.forEach((gl,i)=>{const canvas=gl.canvas,prog=programs[i];canvas.width=canvas.clientWidth;canvas.height=canvas.clientHeight;gl.viewport(0,0,canvas.width,canvas.height);gl.useProgram(prog);
+ gl.clearColor(.67,.72,.69,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);
+ const f=unit(vector(aims[i],eyes[i])),r=unit(cross(f,[0,1,0])),u=cross(r,f);
+ for(const [name,v] of Object.entries({eye:eyes[i],rt:r,up:u,fw:f}))gl.uniform3fv(gl.getUniformLocation(prog,name),v);
+ gl.uniform1f(gl.getUniformLocation(prog,'asp'),canvas.width/canvas.height);
+ for(const [j,l] of arr.entries()){j?gl.enable(gl.BLEND):gl.disable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(!j);
+ const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(l),gl.STATIC_DRAW);
+ for(const [k,q,n] of [['p',0,3],['n',3,3],['col',6,3],['opacity',9,1]]){const loc=gl.getAttribLocation(prog,k);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,n,gl.FLOAT,false,40,q*4)}
+ gl.drawArrays(gl.TRIANGLES,0,l.length/10);gl.deleteBuffer(b)}gl.depthMask(true);gl.finish();
+ if(gl.getError()!==0)throw Error('GPU drawing failed')});
+}
+window.proofToggle=i=>{const res=room.toggle(modes[i],P(...poses[i]));if(res!=='OK')throw Error(res);render();return room.current().states};
+for(let i=0;i<3;i++)window.proofToggle(i);
+window.proofState=()=>room.current().states;window.proofReady=true;
+</script>
