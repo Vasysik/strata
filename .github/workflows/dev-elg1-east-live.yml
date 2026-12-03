@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         engine: [chromium, firefox]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 18
     env:
       P: experiments/agent-07/integration/east-life-elg1
