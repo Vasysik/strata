@@ -1,0 +1,41 @@
+name: RGX1 exact ordinary portable launch
+on:
+  push:
+    branches: [work/adot-a10-first-person-region]
+    paths: ['tools/rgx1-portable/**','.github/workflows/rgx1-portable.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  ordinary:
+    if: github.repository == 'Vasysik/strata' && github.ref == 'refs/heads/work/adot-a10-first-person-region'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix: {os: [windows-2022, ubuntu-24.04]}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/download-artifact@v4
+        with:
+          name: first-person-ground-chromium
+          run-id: 47005362709
+          github-token: ${{ github.token }}
+          path: immutable
+      - run: python -m pip install playwright pillow
+      - if: runner.os == 'Windows'
+        run: python -m playwright install chromium
+      - if: runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - name: Unpack user ZIP in a Cyrillic / spaced path; no patches, no QA, no pose or camera controls
+        run: python -Bu tools/rgx1-portable/noqa.py immutable/STRATA-RGX1.zip evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rgx1-ordinary-${{ matrix.os }}
+          path: evidence
+
