@@ -333,6 +333,9 @@ fn mul(a: [f32; 16], b: [f32; 16]) -> [f32; 16] {
     r
 }
 fn matrix(eye: V, target: V, aspect: f32) -> [f32; 16] {
+    matrix_far(eye, target, aspect, 260.)
+}
+fn matrix_far(eye: V, target: V, aspect: f32, far: f32) -> [f32; 16] {
     let back = unit(sub(eye, target));
     let right = unit(cross([0., 1., 0.], back));
     let up = cross(back, right);
@@ -354,7 +357,7 @@ fn matrix(eye: V, target: V, aspect: f32) -> [f32; 16] {
         -dot(back, eye),
         1.,
     ];
-    let (near, far) = (0.2, 260.);
+    let near = 0.2;
     let f = 1. / (60_f32.to_radians() / 2.).tan();
     let proj = [
         f / aspect,
@@ -423,6 +426,24 @@ pub extern "C" fn free_camera_ptr(
     })
 }
 
+/// Development visual horizon only. Same eye, yaw, pitch and near plane.
+#[no_mangle]
+pub extern "C" fn city_camera_ptr(yaw: f32, pitch: f32, aspect: f32) -> *const f32 {
+    if ![yaw, pitch, aspect].iter().all(|v| v.is_finite()) || !(0.5..=4.).contains(&aspect) {
+        return free_camera_ptr(0., 0., 0., 0., 0., 16. / 9.);
+    }
+    let pitch = pitch.clamp(-1.5, 1.5);
+    let target = [
+        yaw.sin() * pitch.cos(),
+        pitch.sin(),
+        -yaw.cos() * pitch.cos(),
+    ];
+    MATRIX.with(|m| {
+        *m.borrow_mut() = matrix_far([0.; 3], target, aspect, 750.);
+        m.borrow().as_ptr()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -461,6 +482,19 @@ mod tests {
         assert!(depth(-0.1) < -1.);
         assert!(depth(-300.) > 1.);
     }
+    #[test]
+    fn city_horizon_keeps_near_plane_and_extends_depth() {
+        let m = matrix_far([0.; 3], [0., 0., -1.], 1., 750.);
+        let depth = |z| {
+            let p = transform(m, [0., 0., z, 1.]);
+            p[2] / p[3]
+        };
+        assert!((depth(-0.2) + 1.).abs() < 0.0001);
+        assert!(depth(-260.) < depth(-700.));
+        assert!(depth(-700.) < 1.);
+        assert!(depth(-800.) > 1.);
+    }
+
     #[test]
     fn invalid_mesh_rejected() {
         assert!(!valid_mesh(&[]));

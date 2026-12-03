@@ -1,0 +1,91 @@
+name: A02 DEV-CITY-v1 runtime admission and GPU regression
+on:
+  push:
+    branches: [work/a02-world-streaming]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 6ca5d952ff516030e6efe0f88d2a5964eb4bdb3d
+          path: codec
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
+      - name: A02 strict build
+        working-directory: experiments/agent-02
+        run: |
+          set -euxo pipefail
+          cargo +1.85.1 fmt --all -- --check
+          cargo +1.85.1 test --locked --workspace
+          cargo +1.85.1 clippy --locked --workspace --all-targets -- -D warnings
+          cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown
+          node compat_test.mjs
+          for f in *.mjs renderer.js; do node --check "$f"; done
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 46785209041
+          name: a01-stream-runtime-ubuntu-24.04
+          github-token: ${{ github.token }}
+          path: a01
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 46767684477
+          name: s1-staged-a41f7f4315901734d5cfe12f14753b40792e7b2c
+          github-token: ${{ github.token }}
+          path: actual
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 46784987201
+          name: a10-development-client-8258bd920b40f86436ad121f01822ec0689d59ed
+          github-token: ${{ github.token }}
+          path: site
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 46783002176
+          name: a06-city-materials-9309ae6484638be3c68966c82b4cccc15cef6b8f
+          github-token: ${{ github.token }}
+          path: materials
+      - name: Explicit A01 codec test fixture
+        run: |
+          set -euxo pipefail
+          a=experiments/agent-02
+          mkdir -p codec/crates/strata-world/examples fixture evidence
+          cp "$a/dev-codec-fixture.rs" codec/crates/strata-world/examples/a02_dev_codec_fixture.rs
+          (cd codec && cargo +1.85.1 run --locked -p strata-world --example a02_dev_codec_fixture -- "$GITHUB_WORKSPACE/fixture") > fixture/vectors.txt
+          python "$a/dev-stage-test.py" "$a" site actual a01 materials fixture "$a/target/wasm32-unknown-unknown/release/strata_a02.wasm"
+      - name: Actual GPU regression in A10 client and explicit codec fixtures
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
+        run: |
+          set -euxo pipefail
+          a=experiments/agent-02
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps chromium firefox
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          python -m http.server 8080 --bind 127.0.0.1 --directory site > evidence/http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in {1..20}; do curl -fsS http://127.0.0.1:8080/ >/dev/null && break; sleep 1; done
+          python "$a/dev-browser-smoke.py" http://127.0.0.1:8080/ evidence/chromium chromium
+          xvfb-run -a -s "-screen 0 1600x1000x24" python "$a/dev-browser-smoke.py" http://127.0.0.1:8080/ evidence/firefox firefox
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a02-dev-runtime-${{ github.sha }}
+          path: |
+            site/render
+            evidence
+            fixture
+          if-no-files-found: warn

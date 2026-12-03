@@ -1,0 +1,75 @@
+name: A02 streamed actual 004 game regression
+on:
+  push:
+    branches: [work/a02-world-streaming]
+  pull_request:
+    branches: [main]
+    paths: ['experiments/agent-02/**','.github/workflows/a02-world-stream.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
+      - name: Strict renderer build and tests
+        working-directory: experiments/agent-02
+        run: |
+          set -euxo pipefail
+          cargo +1.85.1 fmt --all -- --check
+          cargo +1.85.1 test --locked --workspace
+          cargo +1.85.1 clippy --locked --workspace --all-targets -- -D warnings
+          cargo +1.85.1 build --locked --release --target wasm32-unknown-unknown
+          node compat_test.mjs
+          node --check renderer.js
+          node --check records.mjs
+          node --check world-stream.mjs
+          python -m py_compile stage_stream.py integrate_stream.py stream_game_smoke.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: s1-staged-a41f7f4315901734d5cfe12f14753b40792e7b2c
+          run-id: 46767684477
+          github-token: ${{ github.token }}
+          path: actual
+      - uses: actions/download-artifact@v4
+        with:
+          name: a10-offline-alpha-e999197905f8b03193042ae8600257567bc104c4
+          run-id: 46775751596
+          github-token: ${{ github.token }}
+          path: alpha
+      - name: Stage actual game with streaming
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MOZ_WEBRENDER: '1'
+        run: |
+          set -euxo pipefail
+          a=experiments/agent-02
+          python "$a/stage_stream.py" actual alpha/site/render/terrain
+          python "$a/integrate_stream.py" "$a" alpha/site "$a/target/wasm32-unknown-unknown/release/strata_a02.wasm"
+          python -m pip install playwright==1.55.0 pillow==11.1.0
+          python -m playwright install --with-deps chromium firefox
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          mkdir -p evidence
+          python -m http.server 8080 --bind 127.0.0.1 --directory alpha/site > evidence/http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in {1..20}; do curl -fsS http://127.0.0.1:8080/ >/dev/null && break; sleep 1; done
+          python "$a/stream_game_smoke.py" http://127.0.0.1:8080/ evidence/chromium chromium
+          xvfb-run -a -s "-screen 0 1600x1000x24" python "$a/stream_game_smoke.py" http://127.0.0.1:8080/ evidence/firefox firefox
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a02-stream-004-${{ github.sha }}
+          path: |
+            alpha/site
+            evidence
+          if-no-files-found: warn

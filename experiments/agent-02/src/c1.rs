@@ -141,6 +141,15 @@ impl MeshBatch {
     /// x/z at chunk minimum, inclusive mesh border. Hash equality is against a
     /// trusted producer-provided digest; not a second hash/serialization codec.
     pub fn validate(&self, expected: Id, limits: Limits) -> Result<(), Error> {
+        self.validate_origin(expected, limits, false)
+    }
+
+    pub(crate) fn validate_origin(
+        &self,
+        expected: Id,
+        limits: Limits,
+        development: bool,
+    ) -> Result<(), Error> {
         if expected == [0; 32] || self.source_hash == [0; 32] {
             return Err(Error::InvalidId);
         }
@@ -159,16 +168,20 @@ impl MeshBatch {
             return Err(Error::UnknownKind);
         }
         let base = chunk_origin(self.chunk)?;
-        if self.origin[0] != base[0] || self.origin[2] != base[2] || !limits.contains(self.origin) {
+        if (!development && (self.origin[0] != base[0] || self.origin[2] != base[2]))
+            || !limits.contains(self.origin)
+        {
             return Err(Error::OutOfBounds);
         }
         if self.vertices.is_empty() || self.indices.is_empty() || self.spans.is_empty() {
             return Err(Error::NonCanonical);
         }
         for vertex in &self.vertices {
-            if !(0..=CHUNK_CM).contains(&i64::from(vertex.cm[0]))
-                || !(0..=CHUNK_CM).contains(&i64::from(vertex.cm[2]))
-                || !limits.contains(global(self.origin, vertex.cm)?)
+            let point = global(self.origin, vertex.cm)?;
+            if !(0..=i128::from(CHUNK_CM)).contains(&(i128::from(point[0]) - i128::from(base[0])))
+                || !(0..=i128::from(CHUNK_CM))
+                    .contains(&(i128::from(point[2]) - i128::from(base[2])))
+                || !limits.contains(point)
             {
                 return Err(Error::OutOfBounds);
             }
@@ -205,7 +218,17 @@ impl MeshBatch {
         limits: Limits,
         camera_origin: Vec3Cm,
     ) -> Result<Vec<f32>, Error> {
-        self.validate(expected, limits)?;
+        self.to_gpu_origin(expected, limits, camera_origin, false)
+    }
+
+    fn to_gpu_origin(
+        &self,
+        expected: Id,
+        limits: Limits,
+        camera_origin: Vec3Cm,
+        development: bool,
+    ) -> Result<Vec<f32>, Error> {
+        self.validate_origin(expected, limits, development)?;
         let size = self.indices.len() * super::STRIDE;
         if size > super::MAX_FLOATS {
             return Err(Error::ResourceLimit);
@@ -238,7 +261,16 @@ impl MeshBatch {
     /// Same validated triangles, but the last attribute carries MaterialId
     /// instead of legacy grayscale. Positions are relative to batch origin.
     pub fn to_gpu_material(&self, expected: Id, limits: Limits) -> Result<Vec<f32>, Error> {
-        let mut out = self.to_gpu(expected, limits, self.origin)?;
+        self.to_gpu_material_origin(expected, limits, false)
+    }
+
+    pub(crate) fn to_gpu_material_origin(
+        &self,
+        expected: Id,
+        limits: Limits,
+        development: bool,
+    ) -> Result<Vec<f32>, Error> {
+        let mut out = self.to_gpu_origin(expected, limits, self.origin, development)?;
         for (v, &index) in out.chunks_exact_mut(super::STRIDE).zip(&self.indices) {
             v[6] = self.vertices[index as usize].material as u16 as f32;
         }
