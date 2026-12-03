@@ -49,7 +49,9 @@ try:
   assert cityfree['nature']=='2aaeaff215abd6e03078481658fea2171d00f9e78839c131c83578902f9f9932' and cityfree['hydro']=='dec9bfec8050a7a6d6a8101eca069bbfabd039da10bc5c1d2210a901d33d632b',cityfree
   assert [int(cityfree[k]) for k in ['x','z']]==at and feet()==initial
   assert abs(float(cityfree['heightCm']))>0;recenter();assert any(x.endswith('/terrain/nature_wasm.wasm') for x in urls)
-  resume();p.keyboard.down('w');p.wait_for_timeout(2000);p.keyboard.up('w');p.wait_for_timeout(200);f=show(button=True);second=feet()
+  resume();p.keyboard.down('w');p.wait_for_timeout(2000);p.keyboard.up('w');p.wait_for_timeout(200);f=show(button=True)
+  # The same iframe persists across close/open. Wait for the new host postMessage to commit; merely seeing any marker may sample the old open.
+  old=','.join(map(str,initial));f.locator(f'#west-player[data-feet]:not([data-feet=\"{old}\"])').wait_for(timeout=15000);second=feet()
   assert math.dist(initial,second)>30 and math.dist(initial,second)<3000,(initial,second)
   recenter();resume();assert not errs,errs
   receipt={'scope':'real gold first start, no QA, no simulated position or extra player', 'engine':BROWSER,'version':b.version,'initialFeetCm':initial,'walkFeetCm':second,'movementCm':round(math.dist(initial,second),1),'samePausedFeetAfterPan':True,'sampledNonExportedRegion':cityfree,'parentGold':'bc4aab31fd714f9af0225d53588f226b53bef5b19a050d2cf696b8e91d68ac3a','delta':'3 UI assets + launcher pins + readme; original simulation intact; not another city gameplay route','ordinaryLinks':len(links)}
