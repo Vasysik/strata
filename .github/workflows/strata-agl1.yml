@@ -25,7 +25,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: '22'}
       - name: Reproduce the exact previous game and trace receipts
-        env: {GH_TOKEN: ${{ github.token }}}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15670207181/zip" > upstream.zip
@@ -41,7 +42,8 @@ jobs:
           cp west/tools/metro/agw2-authored-connector.json route/tools/metro/west-one-world-preflight.json witnesses
           python -B "$d/pack.py" stage/STRATA-AGW2-local-dev result/STRATA-AGL1-local.zip > result/checksum.txt
       - name: Actual ordinary actor with WASD, E latch, two surface inspections on F
-        env: {BROWSER: ${{ matrix.browser }}}
+        env:
+          BROWSER: ${{ matrix.browser }}
         run: |
           set -eu
           pip install playwright==1.55.0
