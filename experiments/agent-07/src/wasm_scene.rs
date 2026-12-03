@@ -2,7 +2,7 @@
 use crate::{
     bridge::{self, MAX_BYTES},
     c1::Error,
-    scene::{Event, Scene},
+    scene::{Event, PreparedDistrict, Scene},
     Input,
 };
 use std::cell::RefCell;
@@ -11,6 +11,7 @@ struct State {
     upload: Vec<u8>,
     scene: Option<Scene>,
     event: Option<Event>,
+    pending: Option<PreparedDistrict>,
 }
 
 thread_local! {
@@ -18,6 +19,7 @@ thread_local! {
         upload: Vec::new(),
         scene: None,
         event: None,
+        pending: None,
     }) };
 }
 
@@ -55,10 +57,183 @@ pub extern "C" fn a07_scene_commit() -> u32 {
             Ok(scene) => {
                 s.scene = Some(scene);
                 s.event = None;
+                s.pending = None;
                 0
             }
             Err(error) => code(error), // old scene survives rejected transaction
         }
+    })
+}
+
+/// Separate v2 entry point: replace is never an implicit respawn.
+#[no_mangle]
+pub extern "C" fn a07_district_commit(replace: u32) -> u32 {
+    STATE.with(|state| {
+        let mut s = state.borrow_mut();
+        let bytes = std::mem::take(&mut s.upload);
+        let input = match bridge::decode_district(&bytes) {
+            Ok(input) => input,
+            Err(error) => return code(error),
+        };
+        match replace {
+            0 => match input.build() {
+                Ok(scene) => {
+                    s.scene = Some(scene);
+                    s.event = None;
+                    s.pending = None;
+                    0
+                }
+                Err(error) => code(error),
+            },
+            1 if s.pending.is_some() => 6,
+            1 => match s.scene.as_mut() {
+                Some(scene) => scene.replace_district(input).err().map_or(0, code),
+                None => 1,
+            },
+            _ => 2,
+        }
+    })
+}
+
+/// Stage against the actual A02 *inactive* GPU audit. Active scene is untouched.
+#[no_mangle]
+pub extern "C" fn a07_district_prepare() -> u32 {
+    STATE.with(|state| {
+        let mut s = state.borrow_mut();
+        let bytes = std::mem::take(&mut s.upload);
+        if s.pending.is_some() {
+            return 6;
+        }
+        let input = match bridge::decode_district(&bytes) {
+            Ok(input) => input,
+            Err(error) => return code(error),
+        };
+        let Some(scene) = &mut s.scene else {
+            return 1;
+        };
+        match scene.prepare_district(input) {
+            Ok(prepared) => {
+                s.pending = Some(prepared);
+                0
+            }
+            Err(error) => code(error),
+        }
+    })
+}
+
+/// Only for the output of the separate A01-linked development admission module.
+#[no_mangle]
+pub extern "C" fn a07_development_stage(mode: u32) -> u32 {
+    STATE.with(|state| {
+        let mut s = state.borrow_mut();
+        let bytes = std::mem::take(&mut s.upload);
+        if s.pending.is_some() {
+            return 6;
+        }
+        let (source, input) = match bridge::decode_development(&bytes) {
+            Ok(value) => value,
+            Err(error) => return code(error),
+        };
+        match mode {
+            0 => match input.build_development(source) {
+                Ok(scene) => {
+                    s.scene = Some(scene);
+                    s.event = None;
+                    0
+                }
+                Err(error) => code(error),
+            },
+            1 => {
+                let Some(scene) = &mut s.scene else {
+                    return 1;
+                };
+                match scene.prepare_development(input, source) {
+                    Ok(prepared) => {
+                        s.pending = Some(prepared);
+                        0
+                    }
+                    Err(error) => code(error),
+                }
+            }
+            _ => 2,
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn a07_district_prepared_revision() -> u32 {
+    STATE.with(|state| {
+        state
+            .borrow()
+            .pending
+            .as_ref()
+            .map_or(0, PreparedDistrict::revision)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn a07_district_validate_prepared(revision: u32) -> u32 {
+    STATE.with(|state| {
+        let s = state.borrow();
+        let (Some(scene), Some(prepared)) = (&s.scene, &s.pending) else {
+            return 1;
+        };
+        if prepared.revision() != revision {
+            return 3;
+        }
+        scene.validate_district(prepared).err().map_or(0, code)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn a07_district_commit_prepared(revision: u32) -> u32 {
+    STATE.with(|state| {
+        let mut s = state.borrow_mut();
+        if s.pending.as_ref().map(PreparedDistrict::revision) != Some(revision) {
+            return 3;
+        }
+        let prepared = s.pending.take().expect("checked revision");
+        match s.scene.as_mut() {
+            Some(scene) => scene.commit_district(prepared).err().map_or(0, code),
+            None => 1,
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn a07_district_abort(revision: u32) -> u32 {
+    STATE.with(|state| {
+        let mut s = state.borrow_mut();
+        if s.pending.as_ref().map(PreparedDistrict::revision) != Some(revision) {
+            return 3;
+        }
+        s.pending = None;
+        0
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn a07_district_revision() -> u32 {
+    STATE.with(|state| {
+        state
+            .borrow()
+            .scene
+            .as_ref()
+            .and_then(Scene::district_revision)
+            .unwrap_or(0)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn a07_district_blocked() -> u32 {
+    STATE.with(|state| {
+        u32::from(
+            state
+                .borrow()
+                .scene
+                .as_ref()
+                .is_some_and(Scene::stream_blocked),
+        )
     })
 }
 

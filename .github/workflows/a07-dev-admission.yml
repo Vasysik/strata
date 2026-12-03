@@ -1,0 +1,85 @@
+name: A07 DEV-CITY-v1 source admission
+on:
+  push:
+    branches: [work/a07-district-streaming]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  development:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 6ca5d952ff516030e6efe0f88d2a5964eb4bdb3d
+          path: .a01-codec
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown
+      - uses: actions/download-artifact@v4
+        with:
+          name: s1-staged-a41f7f4315901734d5cfe12f14753b40792e7b2c
+          run-id: 46767684477
+          github-token: ${{ github.token }}
+          path: actual
+      - uses: actions/download-artifact@v4
+        with:
+          name: strata-city-design-handoff-24702e128b99ccfa6bee864ada24fd5e921324f3
+          run-id: 46859096116
+          github-token: ${{ github.token }}
+          path: city
+      - uses: actions/download-artifact@v4
+        with:
+          name: a01-stream-runtime-ubuntu-24.04
+          run-id: 46785209041
+          github-token: ${{ github.token }}
+          path: codec
+      - uses: actions/download-artifact@v4
+        with:
+          name: a05-actual-city-geometry
+          run-id: 46860070223
+          github-token: ${{ github.token }}
+          path: geometry
+      - name: Strict A01-linked native and WASM builds
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/source.txt
+          git -C .a01-codec rev-parse HEAD > evidence/codec-source.txt
+          test "$(cat evidence/codec-source.txt)" = 6ca5d952ff516030e6efe0f88d2a5964eb4bdb3d
+          p=experiments/agent-07
+          cargo +1.85.1 fmt --manifest-path "$p/Cargo.toml" --all -- --check
+          cargo +1.85.1 test --manifest-path "$p/Cargo.toml" --locked
+          cargo +1.85.1 clippy --manifest-path "$p/Cargo.toml" --locked --all-targets -- -D warnings
+          cargo +1.85.1 build --manifest-path "$p/Cargo.toml" --locked --release --lib --target wasm32-unknown-unknown
+          q="$p/integration/dev-admission"
+          cargo +1.85.1 fmt --manifest-path "$q/Cargo.toml" --all -- --check
+          cargo +1.85.1 test --manifest-path "$q/Cargo.toml" --locked
+          cargo +1.85.1 clippy --manifest-path "$q/Cargo.toml" --locked --all-targets -- -D warnings
+          cargo +1.85.1 build --manifest-path "$q/Cargo.toml" --locked --release --lib --target wasm32-unknown-unknown
+          mkdir -p evidence/runtime
+          cp "$p/web/scene.mjs" "$p/web/development-physics.mjs" evidence/runtime/
+          cp "$p/target/wasm32-unknown-unknown/release/strata_a07_controller.wasm" evidence/runtime/
+          cp "$q/target/wasm32-unknown-unknown/release/strata_a07_dev_admission.wasm" evidence/runtime/
+          sha256sum evidence/runtime/* > evidence/runtime.sha256
+      - name: Actual 63-plan city, original terrain, native and WASM traversal
+        run: |
+          set -euxo pipefail
+          q=experiments/agent-07/integration/dev-admission
+          python3 "$q/prepare-city.py" actual geometry evidence/input
+          node "$q/run-city.mjs" evidence geometry
+          cargo +1.85.1 run --release --locked --manifest-path "$q/Cargo.toml" -- evidence/city evidence/input/route.tsv evidence/native.csv
+          python3 "$q/parity.py" evidence/city/route.csv evidence/native.csv | tee evidence/parity.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a07-dev-admission-${{ github.sha }}
+          path: evidence

@@ -1,0 +1,111 @@
+name: A07 district collision windows
+on:
+  push:
+    branches: [work/a07-district-streaming]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  district:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown
+      - uses: actions/download-artifact@v4
+        with:
+          name: s1-staged-a41f7f4315901734d5cfe12f14753b40792e7b2c
+          run-id: 46767684477
+          github-token: ${{ github.token }}
+          path: actual
+      - uses: actions/download-artifact@v4
+        with:
+          name: a07-actual-004-spawn-4ac9fbedb9dda0d44d030525a0b390267f3db0e2
+          run-id: 46770711414
+          github-token: ${{ github.token }}
+          path: baseline
+      - uses: actions/download-artifact@v4
+        with:
+          name: a02-actual-004-bd6e283c4226ad2d95c08f65bb6fed26d1f65755
+          run-id: 46774853362
+          github-token: ${{ github.token }}
+          path: gpu
+      - name: Verify frozen actual 004 input and previous GPU receipt
+        run: |
+          set -euxo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/source.txt
+          python - <<'PY'
+          import hashlib,json,pathlib
+          root=pathlib.Path('actual')
+          hashes=json.loads((root/'hashes.json').read_text())
+          assert len(hashes)==220
+          for name,digest in hashes.items():
+              assert hashlib.sha256((root/name).read_bytes()).hexdigest()==digest,name
+          build=json.loads(pathlib.Path('gpu/renderer/actual-build.json').read_text())
+          assert build['A07']=='4ac9fbedb9dda0d44d030525a0b390267f3db0e2'
+          for name,digest in build['files'].items():
+              assert hashlib.sha256((pathlib.Path('gpu/renderer')/name).read_bytes()).hexdigest()==digest,name
+          audit=json.loads(pathlib.Path('gpu/browser/gpu-audit.json').read_text())
+          catalog=json.loads(pathlib.Path('gpu/browser/renderer-sources.json').read_text())
+          assert audit['sourceCatalog']==catalog==json.loads((root/'building/renderer-sources-native.json').read_text())
+          assert audit['meshBytes']==1354080 and len(audit['batches'])==6
+          PY
+          echo '71e9453c104c576fdc5ac511dc6f951dd259d86914d617e33ee605988c932b62  gpu/browser/gpu-audit.json' | sha256sum -c
+          echo 'ec1a7cec0d175ba07635200002af814dfec3b0b9b018704b337d6d0a829f18f1  baseline/chromium/a07-s1-route.csv' | sha256sum -c
+          echo '65ef09e7b288a8101e97e1ba454cccab0c2148111d4729393c530cc865fe6605  baseline/scene.as07' | sha256sum -c
+      - name: Strict native and WASM gates
+        working-directory: experiments/agent-07
+        run: |
+          set -euxo pipefail
+          cargo +1.85.1 fmt --all -- --check
+          cargo +1.85.1 test --locked --workspace
+          cargo +1.85.1 build --locked --workspace
+          cargo +1.85.1 clippy --locked --workspace --all-targets -- -D warnings
+          cargo +1.85.1 build --locked --lib --target wasm32-unknown-unknown
+          cargo +1.85.1 build --locked --release --lib --target wasm32-unknown-unknown
+          node web/scene-smoke.mjs target/wasm32-unknown-unknown/release/strata_a07_controller.wasm
+      - name: Actual 004 native and WASM streamed collision window route
+        run: |
+          set -euxo pipefail
+          a=experiments/agent-07
+          mkdir -p evidence/physics-site
+          cp "$a"/web/* evidence/physics-site/
+          cp "$a/target/wasm32-unknown-unknown/release/strata_a07_controller.wasm" evidence/physics-site/
+          sha256sum evidence/physics-site/strata_a07_controller.wasm > evidence/wasm.sha256
+          echo '06cd95de5264498c5f9e1c120ab83ad1bf3b056adc0de470ea5670539ab421fb  baseline/physics-site/strata_a07_controller.wasm' | sha256sum -c
+          cp baseline/physics-site/strata_a07_controller.wasm evidence/physics-site/accepted-004.wasm
+          node "$a/integration/district-regression.mjs" evidence/physics-site/strata_a07_controller.wasm evidence/physics-site/accepted-004.wasm actual/building gpu/browser/renderer-sources.json evidence/node
+          cmp evidence/node/legacy.as07 baseline/scene.as07
+          cmp evidence/node/route.csv baseline/chromium/a07-s1-route.csv
+          cargo +1.85.1 run --manifest-path "$a/Cargo.toml" --locked --release --example district_004 -- "$PWD/evidence/node" "$PWD/baseline/route.csv" "$PWD/evidence/native-route.csv"
+          cmp evidence/native-route.csv baseline/native/a07-trace.csv
+      - name: Actual Chromium and Firefox WASM, same immutable route
+        run: |
+          set -euxo pipefail
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps chromium firefox
+          python -m http.server 8087 --directory evidence/physics-site > evidence/http.log 2>&1 &
+          for i in {1..20}; do curl -fsS http://127.0.0.1:8087/district-regression.mjs >/dev/null && break; sleep 1; done
+          python experiments/agent-07/web/smoke.py http://127.0.0.1:8087/ evidence/physics.png
+          for browser in chromium firefox; do
+            python experiments/agent-07/web/district-regression.py http://127.0.0.1:8087/ actual/building gpu/browser/renderer-sources.json evidence/"$browser" --browser "$browser"
+          done
+          cmp evidence/chromium/route.csv baseline/chromium/a07-s1-route.csv
+          python experiments/agent-07/integration/district-parity.py baseline/chromium/a07-s1-route.csv evidence/firefox/route.csv > evidence/firefox-parity.json
+          python - <<'PY'
+          import json,pathlib
+          read=lambda p:json.loads(pathlib.Path(p).read_text())
+          assert read('evidence/node/result.json')==read('evidence/chromium/result.json')==read('evidence/firefox/result.json')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a07-district-${{ github.sha }}
+          path: evidence
