@@ -1,0 +1,42 @@
+name: WTC1 actual West city to procedural terrain
+on:
+  push:
+    branches: [work/adot-a07-west-terrain-connector-v1]
+permissions:
+  contents: read
+jobs:
+  physical:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.85.1
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compile exact source, same original West, reversible dry shoulder
+        shell: bash
+        run: |
+          set -euo pipefail
+          R=/tmp/strata-world-join-core
+          mkdir -p "$R/source" "$R/input" "$R/ordinary"
+          cp -a "$GITHUB_WORKSPACE/." "$R/source/"
+          export CARGO_HOME=/tmp/strata-agp1-repro-v1/cargo CARGO_TARGET_DIR="$R/target"
+          D=$R/source/experiments/agent-07/integration/west-terrain-connector-v1
+          export RUSTUP_TOOLCHAIN=1.85.1
+          cargo build --release --locked --manifest-path "$D/Cargo.toml" --example replay-tape
+          cargo build --release --locked --target wasm32-unknown-unknown --manifest-path "$D/Cargo.toml"
+          test "$(sha256sum "$D/fixture.tar.xz"|cut -d' ' -f1)" = 384c3f0e9205b250c847ab3ed3582952e6a76b9c3a67cd31a093e94a1ce06f0e
+          tar xfJ "$D/fixture.tar.xz" -C "$R/input"
+          WB="$R/target/wasm32-unknown-unknown/release/strata_a07_west_terrain_connector_v1.wasm"
+          node "$D/route.mjs" "$WB" "$R/input" "$R/ordinary" | tee "$R/route.log"
+          "$R/target/release/examples/replay-tape" "$R/ordinary/tape" | tee "$R/native.json"
+          cp "$WB" "$R/wtc1.wasm"; sha256sum "$R/wtc1.wasm"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wtc1-controller-native-wasm
+          path: |
+            /tmp/strata-world-join-core/wtc1.wasm
+            /tmp/strata-world-join-core/native.json
+            /tmp/strata-world-join-core/route.log

@@ -812,3 +812,6 @@ mod tests {
         assert!(d.pos.0 <= -3.1 - RADIUS + EPS);
     }
 }
+
+#[cfg(feature="dev-west-edge")]
+pub mod successor_west_edge;
