@@ -1,0 +1,38 @@
+name: A03 transport corridor engineering
+on:
+  push:
+    branches: [work/a03-city-terrain]
+    paths:
+      - experiments/agent-03/city-stream/city-transport.py
+      - .github/workflows/a03-city-transport.yml
+  pull_request:
+    paths:
+      - experiments/agent-03/city-stream/city-transport.py
+      - .github/workflows/a03-city-transport.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  transport:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch exact actual inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/Vasysik/strata/actions/artifacts/15556991807/zip > runtime.zip
+          gh api repos/Vasysik/strata/actions/artifacts/15558456533/zip > design.zip
+          gh api repos/Vasysik/strata/actions/artifacts/15558679532/zip > engineering.zip
+          gh api repos/Vasysik/strata/actions/artifacts/15558808538/zip > review.zip
+      - name: Engineer independent corridor from actual source
+        run: |
+          python3 experiments/agent-03/city-stream/city-transport.py runtime.zip design.zip engineering.zip review.zip transport
+          python3 experiments/agent-03/city-stream/city-transport.py runtime.zip design.zip engineering.zip review.zip repeat
+          diff -r transport repeat
+          git diff --exit-code -- crates/strata-terrain/src Cargo.lock experiments/agent-03/city-stream/terrain-stream.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a03-transport-engineering
+          path: transport

@@ -1,0 +1,48 @@
+name: A03 city engineering surfaces
+on:
+  push:
+    branches: [work/a03-city-terrain]
+    paths:
+      - experiments/agent-03/city-stream/city-engineering.py
+      - experiments/agent-03/city-stream/city-design-review.py
+      - .github/workflows/a03-city-engineering.yml
+  pull_request:
+    paths:
+      - experiments/agent-03/city-stream/city-engineering.py
+      - experiments/agent-03/city-stream/city-design-review.py
+      - .github/workflows/a03-city-engineering.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  engineering:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch exact verified inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/Vasysik/strata/actions/artifacts/15557725673/zip > city.zip
+          gh api repos/Vasysik/strata/actions/artifacts/15556991807/zip > runtime.zip
+      - name: Exact geometry and reverse traversal
+        run: |
+          python3 experiments/agent-03/city-stream/city-engineering.py city.zip runtime.zip engineering
+          python3 experiments/agent-03/city-stream/city-engineering.py city.zip runtime.zip reverse --reverse
+          diff -r engineering reverse
+          git diff --exit-code -- crates/strata-terrain/src Cargo.lock experiments/agent-03/city-stream/terrain-stream.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a03-city-engineering-surfaces
+          path: engineering
+      - name: Review actual A04 selected designs and terminal alignment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/Vasysik/strata/actions/artifacts/15558456533/zip > design.zip
+          python3 experiments/agent-03/city-stream/city-design-review.py city.zip runtime.zip design.zip design-review
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a03-city-design-review
+          path: design-review
