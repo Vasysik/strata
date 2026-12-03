@@ -1,0 +1,213 @@
+{
+  "native_wasm": "PASS",
+  "wasm_sha256": "9cead9dbd31f73ec2ef19c4bd08b151c6dd278ff8869e913b61391e5f5f73c7b",
+  "fixtures": [
+    "manifest corruption rejected for all three",
+    "terrain [4,2] corruption rejected for all three",
+    "terrain [5,2] corruption rejected for all three",
+    "ELG1 source model corruption rejected for all three",
+    "trailing corruption rejected for all three",
+    "truncated corruption rejected for all three"
+  ],
+  "source_route_comparison": "Identical prefix before actual contact. No forced motion, recovery or alternate road.",
+  "receipts": {
+    "continue": {
+      "denial": null,
+      "final_feet": [
+        475.9242550173056,
+        748.0500999999999,
+        287.5
+      ],
+      "last_tick": 724,
+      "max_xz_step_m": 0.03330488173452295,
+      "max_y_step_m": 0.05257963373617258,
+      "policy": "continue",
+      "prisms": 41,
+      "reached": [
+        {
+          "feet": [
+            500,
+            748.2639,
+            287.5
+          ],
+          "material": 1,
+          "name": "road",
+          "tick": 0
+        },
+        {
+          "feet": [
+            492.2832550173103,
+            748.0500999999999,
+            287.5
+          ],
+          "material": 2,
+          "name": "frontage-mid",
+          "tick": 232
+        },
+        {
+          "feet": [
+            490.8867550173099,
+            748.0500999999999,
+            287.5
+          ],
+          "material": 2,
+          "name": "outside-gate",
+          "tick": 274
+        },
+        {
+          "feet": [
+            484.270005017308,
+            748.0500999999999,
+            287.5
+          ],
+          "material": 2,
+          "name": "old-hall",
+          "tick": 473
+        },
+        {
+          "feet": [
+            475.9242550173056,
+            748.0500999999999,
+            287.5
+          ],
+          "material": 2,
+          "name": "annex",
+          "tick": 724
+        }
+      ],
+      "recoveries": 0,
+      "status": "PASS",
+      "travel_m": 24.075744982694403
+    },
+    "freeze-annex": {
+      "denial": {
+        "feet": [
+          479.35609999999997,
+          748.0500999999999,
+          287.5
+        ],
+        "grounded": true,
+        "owner": "4fd0cf09c88a303e71da0cc26014a0728cbef4b26fed36d56f2f3ae657f5de82",
+        "role": "stage-one-rear-wall",
+        "separation_m": 0.30009999999998627,
+        "stationary_ticks": 30,
+        "tick": 651
+      },
+      "final_feet": [
+        479.35609999999997,
+        748.0500999999999,
+        287.5
+      ],
+      "last_tick": 651,
+      "max_xz_step_m": 0.03330488173452295,
+      "max_y_step_m": 0.05257963373617258,
+      "policy": "freeze-annex",
+      "prisms": 33,
+      "reached": [
+        {
+          "feet": [
+            500,
+            748.2639,
+            287.5
+          ],
+          "material": 1,
+          "name": "road",
+          "tick": 0
+        },
+        {
+          "feet": [
+            492.2832550173103,
+            748.0500999999999,
+            287.5
+          ],
+          "material": 2,
+          "name": "frontage-mid",
+          "tick": 232
+        },
+        {
+          "feet": [
+            490.8867550173099,
+            748.0500999999999,
+            287.5
+          ],
+          "material": 2,
+          "name": "outside-gate",
+          "tick": 274
+        },
+        {
+          "feet": [
+            484.270005017308,
+            748.0500999999999,
+            287.5
+          ],
+          "material": 2,
+          "name": "old-hall",
+          "tick": 473
+        }
+      ],
+      "recoveries": 0,
+      "status": "PASS",
+      "travel_m": 20.64390000000003
+    },
+    "retire": {
+      "denial": {
+        "feet": [
+          490.20009999999996,
+          748.0500999999999,
+          287.5
+        ],
+        "grounded": true,
+        "owner": "aa50a696f725e3284dd15ac5514ad33550a9fcd91a019d570acda76241aae78a",
+        "role": "closure-shut-forecourt-gate",
+        "separation_m": 0.30009999999998627,
+        "stationary_ticks": 30,
+        "tick": 325
+      },
+      "final_feet": [
+        490.20009999999996,
+        748.0500999999999,
+        287.5
+      ],
+      "last_tick": 325,
+      "max_xz_step_m": 0.03330488173452295,
+      "max_y_step_m": 0.05257963373617258,
+      "policy": "retire",
+      "prisms": 107,
+      "reached": [
+        {
+          "feet": [
+            500,
+            748.2639,
+            287.5
+          ],
+          "material": 1,
+          "name": "road",
+          "tick": 0
+        },
+        {
+          "feet": [
+            492.2832550173103,
+            748.0500999999999,
+            287.5
+          ],
+          "material": 2,
+          "name": "frontage-mid",
+          "tick": 232
+        },
+        {
+          "feet": [
+            490.8867550173099,
+            748.0500999999999,
+            287.5
+          ],
+          "material": 2,
+          "name": "outside-gate",
+          "tick": 274
+        }
+      ],
+      "recoveries": 0,
+      "status": "PASS",
+      "travel_m": 9.799900000000036
+    }
+  }
+}
