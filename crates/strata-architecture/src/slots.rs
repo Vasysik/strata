@@ -12,6 +12,10 @@ fn number(value: &str, max: u64) -> Result<u64, &'static str> {
 // 8 bits section, 8 floor, 8 side, 8 role, 16 subslot a, 16 subslot b.
 // Section index +1, floor ordinal +2; zero means absent.
 fn label_slot(label: &str) -> Result<u64, &'static str> {
+    label_slot_limit(label, 9)
+}
+
+fn label_slot_limit(label: &str, max_floor: i32) -> Result<u64, &'static str> {
     let parts: Vec<_> = label.split('/').collect();
     let mut section = 0;
     let mut floor = 0;
@@ -27,7 +31,7 @@ fn label_slot(label: &str) -> Result<u64, &'static str> {
             .ok_or("missing floor")?
             .parse()
             .map_err(|_| "floor")?;
-        if !(-1..=9).contains(&f) {
+        if !(-1..=max_floor).contains(&f) {
             return Err("floor range");
         }
         floor = (f + 2) as u64;
@@ -118,6 +122,23 @@ pub fn slot(stage: Stage, label: &str) -> Result<u64, &'static str> {
             Ok(a | (b >> 32))
         }
         _ => Err("unsupported slot stage"),
+    }
+}
+
+/// Provisional successor slot registry. Frozen C1 slot function stays strict.
+pub(crate) fn candidate_slot(stage: Stage, label: &str) -> Result<u64, &'static str> {
+    match stage {
+        Stage::Component | Stage::Room => label_slot_limit(label, 16),
+        Stage::Portal => {
+            let (a, b) = label.split_once("->").ok_or("portal endpoints")?;
+            let a = label_slot_limit(a, 16)?;
+            let b = label_slot_limit(b, 16)?;
+            if a as u32 != 0 || b as u32 != 0 || a == b {
+                return Err("portal endpoint slot");
+            }
+            Ok(a | (b >> 32))
+        }
+        _ => slot(stage, label),
     }
 }
 

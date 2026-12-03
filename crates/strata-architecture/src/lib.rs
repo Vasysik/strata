@@ -1,5 +1,7 @@
 //! A05 canonical panel-nine producer. One legacy local grammar, one C1 projection.
 //! A01 owns all record codecs; callers verify A03 natural anchor and A04 lineage.
+pub mod design;
+pub mod district;
 pub mod panel;
 mod slots;
 

@@ -1,0 +1,101 @@
+name: A05 actual development city geometry
+on:
+  pull_request:
+    paths:
+      - 'crates/strata-architecture/**'
+      - 'experiments/agent-05/city/**'
+      - '.github/workflows/a05-actual-city.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  actual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 6ca5d952ff516030e6efe0f88d2a5964eb4bdb3d
+          path: codec
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2a9454dce2c9524713b254ee45e3f31e29013e8b
+          path: renderer
+          persist-credentials: false
+      - run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown
+      - name: Fetch and verify exact inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p archives
+          for pair in '15558456533 city' '15558679532 engineering' '15558808538 selected' '15558908868 codec' '15591599822 baseline'; do
+            read -r id name <<< "$pair"
+            gh api "repos/Vasysik/strata/actions/artifacts/$id/zip" > "archives/$name.zip"
+          done
+          python3 experiments/agent-05/city/prepare.py prepare archives inputs .
+      - name: Build exact A01 + A05 + A02 in disposable checkout
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/head.txt
+          cp -a crates/strata-architecture/. codec/crates/strata-architecture/
+          cargo +1.85.1 build --locked --manifest-path codec/Cargo.toml --release -p strata-world --bin dev_city
+          CARGO_PROFILE_RELEASE_LTO=false cargo +1.85.1 build --locked --manifest-path codec/Cargo.toml --release -p strata-architecture -p strata-world -p strata-core -p strata-math
+          cargo +1.85.1 build --locked --manifest-path renderer/experiments/agent-02/Cargo.toml --release
+          target=codec/target/release
+          rt=renderer/experiments/agent-02/target/release
+          rustup run 1.85.1 rustc --edition=2021 -D warnings -L "dependency=$target/deps" -L "dependency=$rt/deps" --extern "strata_architecture=$target/libstrata_architecture.rlib" --extern "strata_world=$target/libstrata_world.rlib" --extern "strata_core=$target/libstrata_core.rlib" --extern "strata_math=$target/libstrata_math.rlib" --extern "strata_a02=$rt/libstrata_a02.rlib" experiments/agent-05/city/export.rs -o export-city
+          mkdir -p city-output reverse-output
+          for dir in city-output reverse-output; do
+            codec/target/release/dev_city context inputs/source-manifest.bin inputs/city.json inputs/grammar.txt "$dir/context"
+            cp inputs/{city.json,grammar.txt,engineering.json,selected-support.json,review.json,road-surface.json,rail-proposal.json,inputs.json,source-manifest.bin} "$dir/"
+          done
+          ./export-city inputs city-output forward 2>&1 | tee evidence/export.log
+          ./export-city inputs reverse-output reverse 2>&1 | tee evidence/reverse.log
+          python3 experiments/agent-05/city/prepare.py verify inputs city-output
+          python3 experiments/agent-05/city/prepare.py verify inputs reverse-output
+          for dir in city-output reverse-output; do
+            python3 experiments/agent-05/city/audit-functional.py archives/baseline.zip "$dir" | tee "evidence/$dir-functional.log"
+            cp experiments/agent-05/city/architecture-assets.mjs "$dir/"
+            python3 -c 'import hashlib,json,pathlib,sys; p=pathlib.Path(sys.argv[1]); (p/"SHA256SUMS.json").write_text(json.dumps({f.relative_to(p).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(p.rglob("*")) if f.is_file() and f.name!="SHA256SUMS.json"},sort_keys=True,separators=(",",":"))+"\n")' "$dir"
+          done
+          diff -r city-output reverse-output
+      - name: Actual demand-driven asset acquisition with A01 WASM
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import zipfile,pathlib
+          p=pathlib.Path('codec-runtime');p.mkdir()
+          with zipfile.ZipFile('archives/codec.zip') as z:
+              for name in ['development.mjs','strata_web.wasm']:
+                  matches=[x for x in z.namelist() if x.rsplit('/',1)[-1]==name]
+                  assert len(matches)==1,(name,matches)
+                  (p/name).write_bytes(z.read(matches[0]))
+          PY
+          node experiments/agent-05/city/lazy-test.mjs city-output codec-runtime | tee evidence/lazy.json
+      - name: Strict formatting and locked architecture
+        run: |
+          set -uo pipefail
+          rc=0
+          rustup run 1.85.1 rustfmt --edition 2021 --check experiments/agent-05/city/export.rs 2>&1 | tee evidence/export-fmt.log || rc=1
+          cargo +1.85.1 fmt -p strata-architecture -- --check 2>&1 | tee evidence/fmt.log || rc=1
+          cargo +1.85.1 test --locked --release -p strata-architecture 2>&1 | tee evidence/tests.log || rc=1
+          cargo +1.85.1 clippy --locked -p strata-architecture --all-targets -- -D warnings 2>&1 | tee evidence/clippy.log || rc=1
+          cargo +1.85.1 build --locked --release -p strata-architecture --target wasm32-unknown-unknown 2>&1 | tee evidence/wasm.log || rc=1
+          exit "$rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: a05-actual-city-evidence
+          path: evidence/
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: a05-actual-city-geometry
+          path: city-output/
+          if-no-files-found: error
