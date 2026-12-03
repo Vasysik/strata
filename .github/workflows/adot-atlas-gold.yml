@@ -1,0 +1,54 @@
+name: STRATA connected district and on-demand map
+on:
+  push:
+    branches: [work/adot-a10-atlas-gold]
+    paths: ['tools/atlas-gold/**', '.github/workflows/adot-atlas-gold.yml']
+  workflow_dispatch:
+permissions: {contents: read, actions: read}
+jobs:
+  atlas:
+    if: github.repository == 'Vasysik/strata' && github.ref == 'refs/heads/work/adot-a10-atlas-gold'
+    strategy:
+      fail-fast: false
+      matrix: {browser: [chromium, firefox]}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: client, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: 85dbd56975b5291ecc5866ecf7b8b4e69df9774f, path: provider, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Rebuild original map sidecar and attach to exact gold public launcher, no changes to fallback starts or simulation
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          set -euxo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47005230303" --jq .conclusion)" = success
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15671009359/zip" > combined-w.zip
+          echo 'bdf41de2003db23fc8c876928417d628823786f502e77f65b6c737a405def15a  combined-w.zip' | sha256sum --strict -c -
+          unzip -p combined-w.zip STRATA-West-and-Pond-local-dev.zip > combined.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15671350083/zip" > pond-w.zip
+          echo 'f339b13909e9ada207457e557e46c44344a19380a19d86dd65c1ae2660e4e803  pond-w.zip' | sha256sum --strict -c -
+          unzip -p pond-w.zip evidence/STRATA-AGP1-city-to-pond.zip > pond.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15611285551/zip" > nature-w.zip
+          echo 'a2a754318a63a9c16ed88e634a0b603616b3b81174f7eac3b1b1df969be6aa7c  nature-w.zip' | sha256sum --strict -c -
+          unzip -p nature-w.zip nature_wasm.wasm > nature.wasm
+          python -B provider/experiments/agent-03/nature-successor/atlas-west/build-west-atlas.py pond.zip nature.wasm donor
+          python -B client/tools/atlas-gold/compose.py combined.zip donor/player/terrain built STRATA-West-Pond-Atlas.zip
+          echo '10e26fa6ebe563f346f44eae9b46f8a994743516b2e5a1c264995c8760cb41b6  STRATA-West-Pond-Atlas.zip' | sha256sum --strict -c -
+      - name: Ordinary controls, real paused player, pan to unarchived region and sample, walk, reopen, resume
+        env: {BROWSER: '${{ matrix.browser }}'}
+        run: |
+          set -euxo pipefail
+          unzip -q STRATA-West-Pond-Atlas.zip
+          pip install playwright==1.55.0
+          python -m playwright install --with-deps "$BROWSER"
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          xvfb-run -a -s '-screen 0 1600x1000x24' python -B client/tools/atlas-gold/check.py STRATA-West-Pond-Atlas "$BROWSER" evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'atlas-gold-${{ matrix.browser }}', path: evidence, if-no-files-found: warn}
+      - uses: actions/upload-artifact@v4
+        if: success() && matrix.browser == 'chromium'
+        with: {name: atlas-gold-candidate, path: STRATA-West-Pond-Atlas.zip}

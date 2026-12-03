@@ -1,0 +1,12 @@
+{
+  "nature-regions.mjs": "e755316e19af2392b8a00e70b45e10b43e38ea10fd29feb3d8abfa869ec197da",
+  "nature_wasm.wasm": "80174742bf496cb80bb8f68145cf5d065a20ca96835281ef83cb5d2eb1895fa5",
+  "region-ground.mjs": "a1c63c77e85ed230c8c41d917715ff88c8f7cbea80888e1fb1174123b49ea80b",
+  "west-atlas/atlas-data.mjs": "0a7c5057cf0e23682566f3b0ced1effcc5db365a5f1b5fb50e47854800b1b728",
+  "west-atlas/atlas-view.mjs": "4c1798645f8edd758f3cccc387ce5f1e173a59439d38acfb4e1266be5147c465",
+  "west-atlas/atlas-worker.mjs": "22bc62269180e2028ca9a3303d3d2e2722f520fd0621992df0ef6d57289d7e41",
+  "west-atlas/index.html": "1a0706ae45dd334b87e11af4c8bae329a2a1e26d3657aa2c4bda98e9c85ce50f",
+  "west-atlas/west-host.mjs": "940e7cd2560eb7914c705d2830a8945899b9ed001daa33fd1dcac6e5583d05a1",
+  "west-atlas/west-source.mjs": "e7ad82d6081363dd5ce4de5de7bd688027ab5d1237259ae33ab0f07342480d33",
+  "west-atlas/west-view.mjs": "7e99089c8e63611d5e5f02795985121c34578e5c1368b039d7637d3132e58c37"
+}
